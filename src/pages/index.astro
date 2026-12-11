@@ -1,4 +1,252 @@
 ---
-// Nanti halaman ini bisa menjadi halaman publik pemesanan kopi.
-return Astro.redirect("/dashboard");
+import { inArray } from "drizzle-orm";
+import { z } from "zod";
+import Layout from "../layouts/Layout.astro";
+import { getDb } from "../db/client";
+import { saleAddons, sales } from "../db/schema";
+import { getActiveAddons, getActiveMenu } from "../db/queries";
+import { rupiah, todayWIB } from "../lib/format";
+import { firstIssue, setFlash, takeFlash } from "../lib/flash";
+
+// Halaman publik pemesanan (tanpa login). Admin masuk lewat tombol di header.
+const db = getDb();
+
+const OrderInput = z.object({
+  buyerName: z.string().trim().min(1, "Nama pemesan wajib diisi").max(80),
+  notes: z.string().trim().max(200).optional(),
+});
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  // Honeypot: bot mengisi kolom tersembunyi ini.
+  if (String(form.get("website") ?? "") !== "") return Astro.redirect("/");
+
+  const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
+  const [menu, addonList] = await Promise.all([getActiveMenu(db), getActiveAddons(db)]);
+
+  type Line = { item: (typeof menu)[number]; qty: number; variant: string | null; addons: typeof addonList };
+  const lines: Line[] = [];
+  let error: string | null = parsed.success ? null : firstIssue(parsed.error);
+
+  for (const item of menu) {
+    if (error) break;
+    const qty = Math.floor(Number(form.get(`qty_${item.id}`) || 0));
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    if (qty > 50) {
+      error = `Jumlah ${item.name} maksimal 50.`;
+      break;
+    }
+    const chosen = item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? ""));
+    const bad = item.options.findIndex((g, i) => !g.choices.includes(chosen[i]));
+    if (bad >= 0) {
+      error = `Pilih ${item.options[bad].name.toLowerCase()} untuk ${item.name}.`;
+      break;
+    }
+    const ids = new Set(form.getAll(`addon_${item.id}`).map(String));
+    lines.push({
+      item,
+      qty,
+      variant: chosen.length ? chosen.join(" · ") : null,
+      addons: addonList.filter((a) => ids.has(String(a.id))),
+    });
+  }
+  if (!error && lines.length === 0) error = "Pilih minimal satu menu.";
+
+  if (error || !parsed.success) {
+    setFlash(Astro.cookies, { type: "error", message: error ?? "Input tidak valid" });
+    return Astro.redirect("/");
+  }
+
+  const saleDate = todayWIB();
+  const created: number[] = [];
+  try {
+    for (const l of lines) {
+      const [row] = await db
+        .insert(sales)
+        .values({
+          buyerName: parsed.data.buyerName,
+          menuItemId: l.item.id,
+          itemName: l.item.name,
+          variant: l.variant,
+          itemPrice: l.item.price,
+          qty: l.qty,
+          notes: parsed.data.notes ?? null,
+          saleDate,
+          source: "order",
+        })
+        .returning({ id: sales.id });
+      created.push(row.id);
+      if (l.addons.length) {
+        await db.insert(saleAddons).values(
+          l.addons.map((a) => ({ saleId: row.id, addonId: a.id, addonName: a.name, addonPrice: a.price })),
+        );
+      }
+    }
+  } catch (e) {
+    // Batalkan baris yang sempat tersimpan agar pesanan tidak setengah masuk.
+    if (created.length) await db.delete(sales).where(inArray(sales.id, created));
+    throw e;
+  }
+  const total = lines.reduce((n, l) => n + (l.item.price + l.addons.reduce((s, a) => s + a.price, 0)) * l.qty, 0);
+  setFlash(Astro.cookies, {
+    type: "success",
+    message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu (${rupiah(total)}) sudah kami terima.`,
+  });
+  return Astro.redirect("/");
+}
+
+const flash = takeFlash(Astro.cookies);
+const [menu, addonList] = await Promise.all([getActiveMenu(db), getActiveAddons(db)]);
+const isAdmin = !!Astro.locals.user;
 ---
+
+<Layout title="Pesan" flash={flash} bare>
+  <header class="-mx-4 mb-5 bg-maroon-800 pt-[env(safe-area-inset-top)] text-cream-50 sm:-mx-6">
+    <div class="mx-auto flex h-14 max-w-3xl items-center justify-between px-4 sm:px-6">
+      <span class="flex items-center gap-2 text-xl font-bold tracking-tight"><span aria-hidden="true">☕</span> Fotokopi</span>
+      <a
+        href={isAdmin ? "/dashboard" : "/login"}
+        class="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-maroon-600 px-3 text-sm hover:bg-maroon-700"
+      >
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 20a8 8 0 0 1 16 0" />
+        </svg>
+        {isAdmin ? "Ke Dashboard" : "Masuk Admin"}
+      </a>
+    </div>
+  </header>
+
+  <div class="mx-auto max-w-3xl pb-32">
+    <div class="mb-4">
+      <h1 class="text-2xl font-bold tracking-tight text-maroon-800">Pesan Kopi</h1>
+      <p class="text-sm text-stone-500">Pilih menu, isi namamu, lalu kirim pesanan.</p>
+    </div>
+
+    {menu.length === 0 && <p class="card px-4 py-10 text-center text-stone-500">Menu belum tersedia.</p>}
+
+    {
+      menu.length > 0 && (
+        <form method="post" id="order-form" class="space-y-4">
+          <div class="hidden" aria-hidden="true">
+            <input name="website" tabindex="-1" autocomplete="off" />
+          </div>
+
+          <ul class="space-y-3">
+            {menu.map((m) => (
+              <li class="card p-4" data-item data-price={m.price}>
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="font-semibold">{m.name}</p>
+                    {m.description && <p class="text-sm text-stone-500">{m.description}</p>}
+                    <p class="mt-0.5 text-sm font-medium text-maroon-700 tabular-nums">{rupiah(m.price)}</p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <button type="button" class="btn-secondary w-11 px-0 text-xl" data-step="-1" aria-label={`Kurangi ${m.name}`}>−</button>
+                    <input
+                      class="input w-14 text-center"
+                      type="number"
+                      inputmode="numeric"
+                      name={`qty_${m.id}`}
+                      min="0"
+                      max="50"
+                      value="0"
+                      aria-label={`Jumlah ${m.name}`}
+                    />
+                    <button type="button" class="btn-secondary w-11 px-0 text-xl" data-step="1" aria-label={`Tambah ${m.name}`}>+</button>
+                  </div>
+                </div>
+
+                <div class="mt-3 space-y-3 border-t border-cream-200 pt-3" data-details hidden>
+                  {m.options.length > 0 && (
+                    <div class="grid grid-cols-2 gap-3">
+                      {m.options.map((g, i) => (
+                        <div>
+                          <label class="label" for={`opt_${m.id}_${i}`}>{g.name}</label>
+                          <select class="input" id={`opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`}>
+                            {g.choices.map((c) => <option value={c}>{c}</option>)}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {addonList.length > 0 && (
+                    <fieldset>
+                      <legend class="label">Add on</legend>
+                      <div class="grid gap-2 sm:grid-cols-2">
+                        {addonList.map((a) => (
+                          <label class="flex min-h-11 items-center gap-3 rounded-lg border border-stone-300 px-3 has-[:checked]:border-maroon-500 has-[:checked]:bg-maroon-50">
+                            <input type="checkbox" name={`addon_${m.id}`} value={a.id} data-price={a.price} class="h-5 w-5 accent-maroon-700" />
+                            <span class="flex-1">{a.name}</span>
+                            <span class="text-sm text-stone-500 tabular-nums">+{rupiah(a.price)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <section class="card space-y-4 p-4">
+            <div>
+              <label class="label" for="buyer_name">Nama pemesan</label>
+              <input class="input" id="buyer_name" name="buyer_name" required maxlength="80" autocomplete="name" autocapitalize="words" />
+            </div>
+            <div>
+              <label class="label" for="notes">Catatan (opsional)</label>
+              <input class="input" id="notes" name="notes" maxlength="200" autocomplete="off" />
+            </div>
+          </section>
+
+          <div class="fixed inset-x-0 bottom-0 z-20 border-t border-cream-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgb(0_0_0/0.06)]">
+            <div class="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+              <div>
+                <p class="text-xs text-stone-500"><span id="count">0</span> item</p>
+                <p class="text-lg font-bold tabular-nums" id="total">{rupiah(0)}</p>
+              </div>
+              <button class="btn-primary px-6" id="submit" disabled>Kirim Pesanan</button>
+            </div>
+          </div>
+        </form>
+      )
+    }
+  </div>
+</Layout>
+
+<script>
+  const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+  const form = document.getElementById("order-form") as HTMLFormElement | null;
+
+  function recalc() {
+    if (!form) return;
+    let total = 0;
+    let count = 0;
+    form.querySelectorAll<HTMLElement>("[data-item]").forEach((li) => {
+      const qtyInput = li.querySelector<HTMLInputElement>('input[type="number"]')!;
+      const qty = Math.max(0, Math.min(50, Math.floor(Number(qtyInput.value) || 0)));
+      const details = li.querySelector<HTMLElement>("[data-details]")!;
+      details.hidden = qty === 0;
+      li.querySelectorAll<HTMLSelectElement>("select").forEach((s) => (s.disabled = qty === 0));
+      const addons = [...li.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].reduce(
+        (n, c) => n + Number(c.dataset.price),
+        0,
+      );
+      total += (Number(li.dataset.price) + addons) * qty;
+      count += qty;
+    });
+    document.getElementById("total")!.textContent = rp.format(total);
+    document.getElementById("count")!.textContent = String(count);
+    (document.getElementById("submit") as HTMLButtonElement).disabled = count === 0;
+  }
+
+  form?.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-step]");
+    if (!btn) return;
+    const input = btn.parentElement!.querySelector<HTMLInputElement>("input")!;
+    input.value = String(Math.max(0, Math.min(50, (Number(input.value) || 0) + Number(btn.dataset.step))));
+    recalc();
+  });
+  form?.addEventListener("input", recalc);
+  recalc();
+</script>
