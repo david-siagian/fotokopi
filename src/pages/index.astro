@@ -643,7 +643,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       .map(
         (l) => `<li class="flex justify-between gap-4 rounded-2xl bg-white px-4 py-3">
           <span><span class="font-medium">${l.qty}× ${esc(itemById(l.id)!.name)}</span>${detail(l) ? `<span class="block text-stone-500">${esc(detail(l))}</span>` : ""}</span>
-          <span class="shrink-0 font-medium tabular-nums">${rp.format(unit(l) * l.qty)}</span>
         </li>`,
       )
       .join("");
