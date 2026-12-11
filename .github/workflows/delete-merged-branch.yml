@@ -1,10 +1,14 @@
 name: Delete Merged Branch
 
-# Setelah sebuah PR di-merge ke dev atau main, branch asalnya dihapus.
+# Menghapus branch kerja setelah digabung ke dev atau main.
+#  - Lewat PR  : PR di-merge ke dev/main.
+#  - Tanpa PR  : `git merge --no-ff <branch>` lalu push ke dev/main.
 # Branch dev dan main tidak pernah dihapus (mis. saat merge dev → main).
 on:
   pull_request:
     types: [closed]
+    branches: [dev, main]
+  push:
     branches: [dev, main]
 
 permissions:
@@ -12,10 +16,10 @@ permissions:
   actions: write    # memicu cleanup-preview.yml
 
 jobs:
-  delete-branch:
-    # Hanya PR yang benar-benar di-merge, berasal dari repo ini (bukan fork),
-    # dan branch asalnya bukan dev/main.
+  # ---------- Merge lewat PR ----------
+  delete-after-pr:
     if: >-
+      github.event_name == 'pull_request' &&
       github.event.pull_request.merged == true &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref != 'dev' &&
@@ -26,17 +30,48 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BRANCH: ${{ github.event.pull_request.head.ref }}
     steps:
-      - name: Delete branch
+      - name: Delete branch & preview
         run: |
           case "$BRANCH" in
             dev|main) echo "::notice::$BRANCH dilindungi, tidak dihapus."; exit 0 ;;
           esac
           echo "Menghapus branch: $BRANCH"
-          # Abaikan jika branch sudah terhapus (mis. oleh pengaturan "auto-delete head branches").
           gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/${BRANCH}" \
             || echo "::notice::Branch $BRANCH sudah tidak ada."
+          # Penghapusan lewat GITHUB_TOKEN tidak memicu event `delete`,
+          # jadi cleanup preview Cloudflare dijalankan secara eksplisit.
+          gh workflow run cleanup-preview.yml --repo "${{ github.repository }}" --ref dev -f branch="$BRANCH"
 
-      # Penghapusan lewat GITHUB_TOKEN tidak memicu event `delete`,
-      # sehingga cleanup preview Cloudflare dijalankan secara eksplisit.
-      - name: Cleanup preview
-        run: gh workflow run cleanup-preview.yml --repo "${{ github.repository }}" --ref dev -f branch="$BRANCH"
+  # ---------- Merge langsung (tanpa PR) ----------
+  delete-after-push:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BEFORE: ${{ github.event.before }}
+      AFTER: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Delete merged branches
+        run: |
+          if [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "::notice::Rentang commit tidak dikenali (branch baru/force-push), dilewati."
+            exit 0
+          fi
+          # Merge commit pada jalur utama push ini; parent kedua = ujung branch yang digabung.
+          for MERGE in $(git rev-list --merges --first-parent "$BEFORE..$AFTER"); do
+            TIP=$(git rev-parse "$MERGE^2")
+            git for-each-ref --format='%(refname:strip=3)' --points-at "$TIP" refs/remotes/origin | while read -r BRANCH; do
+              case "$BRANCH" in
+                HEAD|dev|main) continue ;;
+              esac
+              echo "Menghapus branch: $BRANCH (digabung di ${MERGE:0:7})"
+              gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/${BRANCH}" \
+                || echo "::notice::Branch $BRANCH sudah tidak ada."
+              gh workflow run cleanup-preview.yml --repo "${{ github.repository }}" --ref dev -f branch="$BRANCH"
+            done
+          done
