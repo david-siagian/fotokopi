@@ -5,7 +5,7 @@ import Layout from "../layouts/Layout.astro";
 import { getDb } from "../db/client";
 import { saleAddons, sales } from "../db/schema";
 import { getActiveAddons, getActiveMenu } from "../db/queries";
-import { rupiah, todayWIB } from "../lib/format";
+import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
 import { firstIssue, setFlash, takeFlash } from "../lib/flash";
 
 // Halaman publik pemesanan (tanpa login). Admin masuk lewat tombol di header.
@@ -62,7 +62,8 @@ if (Astro.request.method === "POST") {
     return Astro.redirect("/");
   }
 
-  const saleDate = todayWIB();
+  // Pesanan dibuat hari ini untuk dibuat/diambil besok.
+  const saleDate = shiftDate(todayWIB(), 1);
   const created: number[] = [];
   try {
     for (const l of lines) {
@@ -118,6 +119,7 @@ const catalog = {
   menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options })),
   addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
 };
+const tomorrow = shiftDate(todayWIB(), 1);
 const closeIcon = "M6 6l12 12M18 6L6 18";
 ---
 
@@ -140,7 +142,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   <main class="mx-auto max-w-xl px-5 pb-36">
     <section class="rise pt-8 pb-7">
       <p class="text-sm font-medium text-stone-500">{greeting}</p>
-      <h1 class="mt-1 text-[2rem] leading-[1.15] font-semibold tracking-tight text-balance">Mau ngopi apa hari ini?</h1>
+      <h1 class="mt-1 text-[2rem] leading-[1.15] font-semibold tracking-tight text-balance">Mau ngopi apa besok?</h1>
+      <p class="mt-2 text-sm text-stone-500">Pesanan untuk besok, {weekdayName(tomorrow)} {shortDate(tomorrow)}.</p>
     </section>
 
     {menu.length === 0 && <p class="rounded-3xl bg-white px-6 py-12 text-center text-stone-500">Menu belum tersedia. Mampir lagi nanti ya.</p>}
