@@ -13,3 +13,13 @@
 - Jangan force-push ke `dev`.
 - Jika terjadi konflik saat merge, hentikan dan tanyakan ke user sebelum menyelesaikannya.
 - Jangan membuat pull request kecuali diminta secara eksplisit.
+
+## Aturan tampilan (UI)
+
+- **Jangan pernah memakai kontrol bawaan browser** untuk dropdown/filter pilihan, tanggal, waktu, dan sejenisnya. Tampilannya harus seragam dengan komponen yang sudah ada:
+  - Dropdown: `<select class="input">` biasa (otomatis diganti tampilannya oleh `SelectEnhance`, termasuk yang dibuat belakangan lewat JS). Format opsi "Nama — Rp20.000" menampilkan harga di kanan.
+  - Tanggal: `DateField` (`src/components/DateField.astro`), bukan `<input type="date">` telanjang.
+  - Konfirmasi hapus/status: `DeleteButton` / `StatusConfirm` (dialog sendiri), bukan `confirm()`, `alert()`, atau `prompt()`.
+  - Lembar isian: `Sheet`.
+- Untuk kontrol baru yang belum ada komponennya (mis. waktu, bulan, `datalist`, `type="color"`, `type="file"`, `type="range"`), buat komponen kustom dengan gaya yang sama lebih dulu; jangan jatuh ke tampilan bawaan browser.
+- Elemen asli boleh tetap ada tersembunyi di balik komponen kustom untuk pengiriman form dan validasi, selama yang terlihat dan dipakai pengguna adalah komponen kustom.
