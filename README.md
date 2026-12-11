@@ -10,7 +10,6 @@ Dibangun dengan **Astro 7 (SSR) + TypeScript**, berjalan di **Cloudflare Workers
 | `/dashboard` | Daftar pembeli per hari (default hari ini, WIB): nama, item + varian, harga item, add on, keterangan, tanggal beli, total. Pilih tanggal lewat date picker atau tombol ◀ ▶. Form tambah penjualan (harga otomatis mengikuti item). Tabel distribusi item terjual. |
 | `/dashboard/modal` | Pengeluaran modal (bahan / alat / operasional), filter kategori dan bulan, subtotal per kategori. |
 | `/dashboard/rekap` | Rekap semua hari (1 tanggal per baris): transaksi, cup, penjualan, modal per tanggal, selisih harian, laba kumulatif. **Laba bersih = total penjualan − total modal.** |
-| `/dashboard/pengguna` | Kelola akun admin: tambah, ganti password, hapus. |
 | `/dashboard/menu` | Ubah nama, harga, varian (Hot/Iced, Beans), dan status aktif menu serta add on. |
 
 Catatan desain:
@@ -80,7 +79,6 @@ npm run db:migrate:remote
 ### Akun admin
 
 - Buka `/daftar` di aplikasi untuk membuat **admin pertama**. Halaman ini hanya aktif selama belum ada akun, jadi **buat segera setelah deploy** sebelum orang lain menemukannya.
-- Setelah itu, tambah akun, ganti password, atau hapus akun dari menu **Pengguna** (`/dashboard/pengguna`).
 - Cadangan lewat terminal: `npm run user:create -- <username> [--preview|--remote]`.
 
 ### Deploy manual (darurat)

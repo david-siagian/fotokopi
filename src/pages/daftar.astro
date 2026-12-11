@@ -6,8 +6,8 @@ import { countUsers, createFirstUser, createSession, USERNAME_RE } from "../lib/
 import { firstIssue } from "../lib/flash";
 
 const db = getDb();
-// Hanya terbuka selama belum ada akun. Setelahnya, akun baru dibuat dari /dashboard/pengguna.
-if ((await countUsers(db)) > 0) return Astro.redirect(Astro.locals.user ? "/dashboard/pengguna" : "/login");
+// Hanya terbuka selama belum ada akun. Setelahnya, tidak ada menu untuk menambah akun.
+if ((await countUsers(db)) > 0) return Astro.redirect(Astro.locals.user ? "/dashboard" : "/login");
 
 const Input = z
   .object({
