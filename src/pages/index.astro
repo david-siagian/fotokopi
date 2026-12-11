@@ -4,7 +4,7 @@ import { z } from "zod";
 import Layout from "../layouts/Layout.astro";
 import { getDb } from "../db/client";
 import { saleAddons, sales } from "../db/schema";
-import { getActiveAddons, getActiveMenu } from "../db/queries";
+import { getActiveAddons, getActiveMenu, getSalesByDate, groupOrders } from "../db/queries";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
 import { firstIssue, setFlash, takeFlash } from "../lib/flash";
 
@@ -101,7 +101,11 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies);
-const [menu, addonList] = await Promise.all([getActiveMenu(db), getActiveAddons(db)]);
+const batchDate = shiftDate(todayWIB(), 1);
+const [menu, addonList, batchRows] = await Promise.all([getActiveMenu(db), getActiveAddons(db), getSalesByDate(db, batchDate)]);
+// Daftar pemesan batch besok: hanya nama & jumlah cup (publik, tanpa harga/catatan).
+const batchOrders = groupOrders(batchRows).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
+const batchCups = batchOrders.reduce((n, o) => n + o.cups, 0);
 const isAdmin = !!Astro.locals.user;
 
 const initials = (s: string) =>
@@ -209,6 +213,27 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
             ))}
           </ul>
         </>
+      )
+    }
+    {
+      batchOrders.length > 0 && (
+        <details open class="rise mt-7 overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4">
+            <span class="font-semibold">Sudah pesan untuk besok</span>
+            <span class="text-sm text-stone-500">
+              {batchOrders.length} pemesan · {batchCups} cup ▾
+            </span>
+          </summary>
+          <ol class="divide-y divide-stone-100 border-t border-black/5">
+            {batchOrders.map((o, i) => (
+              <li class="flex items-baseline gap-3 px-5 py-2.5 text-sm">
+                <span class="w-5 shrink-0 text-stone-400 tabular-nums">{i + 1}</span>
+                <span class="min-w-0 flex-1 truncate font-medium">{o.buyerName}</span>
+                <span class="shrink-0 text-stone-500 tabular-nums">{o.cups} cup</span>
+              </li>
+            ))}
+          </ol>
+        </details>
       )
     }
   </main>
