@@ -137,15 +137,23 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         <img src="/logo-mark.png" alt="" width="38" height="32" class="h-8 w-auto" />
         <span class="leading-none">Fotokopi</span>
       </a>
+      <div class="-mr-2 flex items-center">
+      <a
+        href="/struktur"
+        class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900"
+      >
+        Struktur
+      </a>
       <a
         href={isAdmin ? "/dashboard/pesanan" : "/login"}
-        class="-mr-2 inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900"
+        class="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900"
       >
         <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 20a8 8 0 0 1 16 0"></path>
         </svg>
         {isAdmin ? "Dashboard" : "Admin"}
       </a>
+      </div>
     </div>
   </header>
 
