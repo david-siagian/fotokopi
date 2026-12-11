@@ -14,8 +14,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply fotokopi-db --config wrangler.jsonc --remote",
     "db:migrate:preview": "wrangler d1 migrations apply fotokopi-preview-db --config wrangler.jsonc --env preview --remote",
     "user:create": "node scripts/create-user.mjs",
-    "deploy": "astro build && wrangler deploy",
-    "preview:deploy": "astro build && wrangler preview"
+    "deploy": "astro build && wrangler deploy"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.4.11",

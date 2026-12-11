@@ -34,25 +34,31 @@ npm run dev                       # http://localhost:4321 → buka /daftar untuk
 | `main` (produksi) | `kedai.fotokopi.workers.dev` | `fotokopi-db` |
 | branch lain, mis. `dev` | `<nama-branch>-kedai.fotokopi.workers.dev` | `fotokopi-preview-db` (dipakai bersama semua preview) |
 
-Nama branch diubah jadi huruf kecil dengan minus: `Fitur/Baru_Menu` → `fitur-baru-menu-kedai.fotokopi.workers.dev` (dipotong 50 karakter).
+Penamaan alamat per branch diatur Cloudflare.
 Konfigurasinya di `wrangler.jsonc`: bagian utama = produksi, blok `previews` = database preview.
 
-### CI/CD (GitHub Actions)
+### Deploy (Cloudflare Workers Builds)
 
-Setiap push ke branch mana pun, `.github/workflows/build.yml` menjalankan type check dan build, lalu:
+Deploy dikerjakan Cloudflare, bukan GitHub Actions. Di dashboard: *Workers & Pages → kedai → Settings → Builds*, hubungkan repo ini lalu isi:
 
-- **`main`**: migrasi `fotokopi-db` → `wrangler deploy` ke alamat utama.
-- **`dev`**: migrasi `fotokopi-preview-db` → `wrangler preview` (alamat `dev-kedai…`).
-- **branch lain**: `wrangler preview` saja, **tanpa migrasi**, karena database preview dipakai bersama.
-
-`wrangler preview` masih berstatus open beta. Deploy hanya jalan kalau secret berikut sudah diisi di GitHub (Settings → Secrets and variables → Actions). Kalau belum, workflow hanya build.
-
-| Secret | Isi |
+| Pengaturan | Isi |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | API token Cloudflare dengan izin *Workers Scripts: Edit* dan *D1: Edit* |
-| `CLOUDFLARE_ACCOUNT_ID` | Account ID Cloudflare (dashboard → Workers & Pages) |
+| Build command | `npm run build` |
+| Deploy command (branch produksi `main`) | `npx wrangler deploy` |
+| Non-production branch deploy command | `npx wrangler versions upload` (biarkan default) |
 
-Hasil build juga tersimpan sebagai artifact selama 7 hari. Preview branch yang sudah tidak dipakai bisa dihapus dengan `npx wrangler preview delete --name <nama-branch>`.
+> **Jangan** mengisi perintah branch non-produksi dengan `wrangler deploy`. Perintah itu akan menimpa deployment produksi dengan kode branch tersebut. `versions upload` hanya membuat versi preview dengan alamat `<nama-branch>-kedai…`.
+
+Build command wajib `npm run build`: tanpa itu `wrangler deploy` gagal dengan "Missing entry-point to Worker script", karena file worker dibuat oleh build Astro.
+
+GitHub Actions (`.github/workflows/build.yml`) hanya menjalankan type check dan build di setiap push sebagai pemeriksaan. Tidak ada secret Cloudflare yang dibutuhkan di GitHub.
+
+**Migrasi database tidak otomatis.** Jalankan manual setiap ada file baru di `migrations/`:
+
+```bash
+npm run db:migrate:preview   # fotokopi-preview-db
+npm run db:migrate:remote    # fotokopi-db (produksi)
+```
 
 ### Setup sekali di Cloudflare
 
@@ -74,10 +80,9 @@ npm run db:migrate:remote
 - Setelah itu, tambah akun, ganti password, atau hapus akun dari menu **Pengguna** (`/dashboard/pengguna`).
 - Cadangan lewat terminal: `npm run user:create -- <username> [--preview|--remote]`.
 
-### Deploy manual
+### Deploy manual (darurat)
 
 ```bash
-npm run preview:deploy   # preview dari branch git saat ini
 npm run deploy           # produksi (fotokopi-db)
 ```
 
