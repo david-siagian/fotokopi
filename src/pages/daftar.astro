@@ -7,7 +7,7 @@ import { firstIssue } from "../lib/flash";
 
 const db = getDb();
 // Hanya terbuka selama belum ada akun. Setelahnya, tidak ada menu untuk menambah akun.
-if ((await countUsers(db)) > 0) return Astro.redirect(Astro.locals.user ? "/dashboard" : "/login");
+if ((await countUsers(db)) > 0) return Astro.redirect(Astro.locals.user ? "/dashboard/pesanan" : "/login");
 
 const Input = z
   .object({
@@ -29,7 +29,7 @@ if (Astro.request.method === "POST") {
     const id = await createFirstUser(db, parsed.data.username, parsed.data.password);
     if (id) {
       await createSession(db, Astro.cookies, id);
-      return Astro.redirect("/dashboard");
+      return Astro.redirect("/dashboard/pesanan");
     }
     return Astro.redirect("/login");
   }

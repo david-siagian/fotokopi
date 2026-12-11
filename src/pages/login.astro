@@ -3,9 +3,9 @@ import Layout from "../layouts/Layout.astro";
 import { getDb } from "../db/client";
 import { authenticate, countUsers, createSession } from "../lib/auth";
 
-const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard";
+const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard/pesanan";
 // Hanya izinkan redirect ke path internal.
-const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard";
+const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard/pesanan";
 
 if (Astro.locals.user) return Astro.redirect(next);
 // Belum ada akun sama sekali: arahkan membuat admin pertama.
