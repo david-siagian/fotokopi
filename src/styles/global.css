@@ -17,28 +17,28 @@
 }
 
 @utility btn {
-  @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-base font-medium transition select-none focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none active:scale-[0.98] disabled:opacity-50 md:min-h-0 md:px-3.5 md:text-sm;
+  @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-base font-medium transition select-none focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none active:scale-[0.98] disabled:opacity-50 md:min-h-0 md:px-3.5 md:text-sm;
 }
 @utility btn-primary {
   @apply btn bg-maroon-700 text-white hover:bg-maroon-800;
 }
 @utility btn-secondary {
-  @apply btn border border-stone-300 bg-white text-stone-800 hover:bg-stone-50;
+  @apply btn bg-white text-stone-800 ring-1 ring-black/10 hover:bg-stone-50;
 }
 @utility btn-danger {
   @apply btn min-w-11 px-2 py-1 text-red-700 hover:bg-red-50 md:min-w-0;
 }
 @utility card {
-  @apply rounded-2xl border border-cream-200 bg-white shadow-sm;
+  @apply rounded-3xl bg-white shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)];
 }
 @utility card-title {
   @apply text-base font-semibold text-stone-900;
 }
 @utility label {
-  @apply mb-1.5 block text-sm font-medium text-stone-700;
+  @apply mb-1.5 block text-sm font-medium text-stone-500;
 }
 @utility input {
-  @apply min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base text-stone-900 shadow-xs outline-none focus:border-maroon-500 focus:ring-2 focus:ring-maroon-200 md:min-h-0 md:text-sm;
+  @apply min-h-11 w-full rounded-xl border-0 bg-white px-3.5 py-2 text-base text-stone-900 ring-1 ring-black/10 outline-none transition placeholder:text-stone-400 focus:ring-2 focus:ring-maroon-500/50 md:min-h-0 md:text-sm;
 }
 @utility num {
   @apply text-right whitespace-nowrap tabular-nums;
@@ -46,18 +46,21 @@
 @utility data-table {
   @apply w-full text-left text-sm;
   & thead th {
-    @apply border-b border-cream-200 bg-cream-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap text-stone-600 uppercase;
+    @apply border-b border-black/5 px-4 py-3 text-xs font-medium tracking-wide whitespace-nowrap text-stone-400 uppercase;
   }
   & tbody td {
-    @apply border-b border-stone-100 px-3 py-2.5 align-top text-stone-800;
+    @apply border-b border-black/5 px-4 py-3 align-top text-stone-800;
+  }
+  & tbody tr:last-child td {
+    @apply border-b-0;
   }
   & tfoot td {
-    @apply border-t-2 border-cream-200 bg-cream-50 px-3 py-2.5 font-semibold text-stone-900;
+    @apply border-t border-black/10 px-4 py-3 font-semibold text-stone-900;
   }
 }
 
 @utility fab {
-  @apply fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-maroon-700 text-3xl leading-none text-white shadow-lg shadow-maroon-900/30 active:scale-95;
+  @apply fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-stone-900 text-3xl leading-none text-white shadow-xl shadow-black/25 transition hover:bg-maroon-700 active:scale-90;
   bottom: calc(4.75rem + env(safe-area-inset-bottom));
 }
 

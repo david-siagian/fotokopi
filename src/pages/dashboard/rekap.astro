@@ -52,7 +52,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
   </section>
 
   <section class="card overflow-hidden">
-    <div class="border-b border-cream-200 px-4 py-3">
+    <div class="border-b border-black/5 px-4 py-3">
       <h2 class="card-title">Rekap per Tanggal</h2>
       <p class="text-sm text-stone-500">Ketuk tanggal untuk melihat daftar pembeli hari itu.</p>
     </div>
@@ -67,7 +67,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
           const cum = cumulative.get(r.date) ?? 0;
           return (
             <li>
-              <a href={`/dashboard?date=${r.date}`} class="block px-4 py-3 active:bg-cream-50">
+              <a href={`/dashboard?date=${r.date}`} class="block px-4 py-3 active:bg-stone-50">
                 <div class="flex items-baseline justify-between gap-3">
                   <p class="font-semibold text-maroon-700">{shortDate(r.date)}</p>
                   <p class:list={["font-semibold tabular-nums", signed(diff)]}>{rupiah(diff)}</p>
@@ -97,10 +97,10 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
     </ul>
     {
       rows.length > 0 && (
-        <div class="space-y-1 border-t-2 border-cream-200 bg-cream-50 px-4 py-3 font-semibold md:hidden">
+        <div class="space-y-1 border-t border-black/10 px-4 py-3 font-semibold md:hidden">
           <div class="flex justify-between"><span>Total penjualan</span><span class="tabular-nums">{rupiah(totals.revenue)}</span></div>
           <div class="flex justify-between"><span>Total modal</span><span class="tabular-nums">{rupiah(totals.capital)}</span></div>
-          <div class:list={["flex justify-between border-t border-cream-200 pt-1", signed(netProfit)]}><span>Laba bersih</span><span class="tabular-nums">{rupiah(netProfit)}</span></div>
+          <div class:list={["flex justify-between border-t border-black/5 pt-1", signed(netProfit)]}><span>Laba bersih</span><span class="tabular-nums">{rupiah(netProfit)}</span></div>
         </div>
       )
     }
@@ -126,7 +126,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
                 const diff = r.revenue - r.capital;
                 const cum = cumulative.get(r.date) ?? 0;
                 return (
-                  <tr class="hover:bg-cream-50">
+                  <tr class="hover:bg-stone-50">
                     <td class="whitespace-nowrap">
                       <a class="font-medium text-maroon-700 hover:underline" href={`/dashboard?date=${r.date}`}>
                         {shortDate(r.date)}

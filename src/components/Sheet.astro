@@ -8,14 +8,27 @@ const { id, title } = Astro.props;
 ---
 
 <dialog id={id} class="sheet" aria-labelledby={`${id}-title`}>
-  <div class="sticky top-0 z-10 flex items-center justify-between border-b border-cream-200 bg-white px-4 py-3">
-    <h2 id={`${id}-title`} class="text-lg font-semibold">{title}</h2>
-    <button type="button" data-sheet-close class="btn-secondary w-11 px-0" aria-label="Tutup">✕</button>
+  <div class="sticky top-0 z-10 bg-white/90 backdrop-blur">
+    <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
+    <div class="flex items-center justify-between px-4 pt-3 pb-2">
+      <h2 id={`${id}-title`} class="text-xl font-semibold tracking-tight">{title}</h2>
+      <button type="button" data-sheet-close class="grid size-9 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
+        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+    </div>
   </div>
-  <div class="px-4 pt-4 pb-4"><slot /></div>
+  <div class="px-4 pt-2 pb-4"><slot /></div>
 </dialog>
 
 <script>
+  function closeSheet(d: HTMLDialogElement) {
+    if (!d.open || d.classList.contains("closing")) return;
+    d.classList.add("closing");
+    setTimeout(() => {
+      d.close();
+      d.classList.remove("closing");
+    }, 170);
+  }
   document.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     const opener = t.closest<HTMLElement>("[data-sheet-open]");
@@ -24,11 +37,25 @@ const { id, title } = Astro.props;
       (document.getElementById(opener.dataset.sheetOpen!) as HTMLDialogElement | null)?.showModal();
       return;
     }
-    if (t.closest("[data-sheet-close]")) {
-      t.closest("dialog")?.close();
+    const closer = t.closest("[data-sheet-close]");
+    if (closer) {
+      const d = closer.closest("dialog");
+      if (d) closeSheet(d);
       return;
     }
     // Klik di latar belakang (target = dialog itu sendiri) menutup lembar.
-    if (t instanceof HTMLDialogElement && t.classList.contains("sheet")) t.close();
+    if (t instanceof HTMLDialogElement && t.classList.contains("sheet")) closeSheet(t);
   });
+  // Esc ikut memakai animasi tutup.
+  document.addEventListener(
+    "cancel",
+    (e) => {
+      const d = e.target;
+      if (d instanceof HTMLDialogElement && d.classList.contains("sheet")) {
+        e.preventDefault();
+        closeSheet(d);
+      }
+    },
+    true,
+  );
 </script>

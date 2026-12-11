@@ -29,17 +29,15 @@ if (Astro.request.method === "POST") {
 ---
 
 <Layout title="Masuk" bare>
-  <div class="flex min-h-dvh items-center justify-center py-10">
+  <div class="flex min-h-dvh items-center justify-center px-4 py-10">
     <div class="w-full max-w-sm">
       <div class="mb-6 text-center">
-        <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-maroon-800 text-2xl text-cream-50">
-          ☕
-        </div>
-        <h1 class="text-2xl font-bold text-maroon-800">Fotokopi</h1>
-        <p class="text-sm text-stone-500">Masuk ke dashboard penjualan</p>
+        <p class="text-2xl font-bold tracking-tight">fotokopi<span class="text-maroon-600">.</span></p>
+        <h1 class="mt-6 text-[1.75rem] font-semibold tracking-tight">Masuk</h1>
+        <p class="mt-1 text-sm text-stone-500">Dashboard penjualan kedai</p>
       </div>
-      <form method="post" class="card space-y-4 p-6">
-        {error && <p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>}
+      <form method="post" class="card space-y-4 p-6 sm:p-7">
+        {error && <p class="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700" role="alert">{error}</p>}
         <div>
           <label class="label" for="username">Username</label>
           <input class="input" id="username" name="username" autocomplete="username" required value={username} autofocus />
@@ -48,7 +46,7 @@ if (Astro.request.method === "POST") {
           <label class="label" for="password">Password</label>
           <input class="input" id="password" name="password" type="password" autocomplete="current-password" required />
         </div>
-        <button class="btn-primary w-full">Masuk</button>
+        <button class="btn-primary h-12 w-full text-base md:min-h-12 md:text-base">Masuk</button>
       </form>
     </div>
   </div>
