@@ -1,0 +1,42 @@
+name: Delete Merged Branch
+
+# Setelah sebuah PR di-merge ke dev atau main, branch asalnya dihapus.
+# Branch dev dan main tidak pernah dihapus (mis. saat merge dev → main).
+on:
+  pull_request:
+    types: [closed]
+    branches: [dev, main]
+
+permissions:
+  contents: write   # menghapus branch
+  actions: write    # memicu cleanup-preview.yml
+
+jobs:
+  delete-branch:
+    # Hanya PR yang benar-benar di-merge, berasal dari repo ini (bukan fork),
+    # dan branch asalnya bukan dev/main.
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != 'dev' &&
+      github.event.pull_request.head.ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - name: Delete branch
+        run: |
+          case "$BRANCH" in
+            dev|main) echo "::notice::$BRANCH dilindungi, tidak dihapus."; exit 0 ;;
+          esac
+          echo "Menghapus branch: $BRANCH"
+          # Abaikan jika branch sudah terhapus (mis. oleh pengaturan "auto-delete head branches").
+          gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/${BRANCH}" \
+            || echo "::notice::Branch $BRANCH sudah tidak ada."
+
+      # Penghapusan lewat GITHUB_TOKEN tidak memicu event `delete`,
+      # sehingga cleanup preview Cloudflare dijalankan secara eksplisit.
+      - name: Cleanup preview
+        run: gh workflow run cleanup-preview.yml --repo "${{ github.repository }}" --ref dev -f branch="$BRANCH"
