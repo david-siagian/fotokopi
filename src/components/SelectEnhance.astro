@@ -175,4 +175,14 @@
   }
 
   document.querySelectorAll<HTMLSelectElement>("select.input").forEach(enhance);
+
+  // <select> yang dibuat belakangan lewat JS (mis. isi lembar edit) ikut diganti tampilannya.
+  new MutationObserver((muts) => {
+    for (const m of muts)
+      m.addedNodes.forEach((n) => {
+        if (!(n instanceof HTMLElement)) return;
+        if (n.matches("select.input")) enhance(n as HTMLSelectElement);
+        n.querySelectorAll<HTMLSelectElement>("select.input").forEach(enhance);
+      });
+  }).observe(document.body, { childList: true, subtree: true });
 </script>
