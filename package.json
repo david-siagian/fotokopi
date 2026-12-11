@@ -1,0 +1,33 @@
+{
+  "name": "fotokopi-dashboard",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro build && wrangler dev",
+    "check": "astro check",
+    "types": "wrangler types --include-runtime=false",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate:local": "wrangler d1 migrations apply fotokopi-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply fotokopi-db --remote",
+    "user:create": "node scripts/create-user.mjs",
+    "deploy": "astro build && wrangler deploy"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.11",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.5.0",
+    "drizzle-orm": "^0.45.4",
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^6.0.3",
+    "wrangler": "^4.173.1"
+  }
+}

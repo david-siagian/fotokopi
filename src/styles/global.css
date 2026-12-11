@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+@theme {
+  --color-maroon-50: #fbf3f1;
+  --color-maroon-100: #f5e1dc;
+  --color-maroon-200: #e9bfb6;
+  --color-maroon-500: #a8343a;
+  --color-maroon-600: #8c252c;
+  --color-maroon-700: #721c23;
+  --color-maroon-800: #5a161c;
+  --color-maroon-900: #3f0f13;
+  --color-cream-50: #fdf9f4;
+  --color-cream-100: #f7eee2;
+  --color-cream-200: #eedcc5;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-maroon-700 text-white hover:bg-maroon-800;
+}
+@utility btn-secondary {
+  @apply btn border border-stone-300 bg-white text-stone-800 hover:bg-stone-50;
+}
+@utility btn-danger {
+  @apply btn px-2 py-1 text-red-700 hover:bg-red-50;
+}
+@utility card {
+  @apply rounded-2xl border border-cream-200 bg-white shadow-sm;
+}
+@utility card-title {
+  @apply text-base font-semibold text-stone-900;
+}
+@utility label {
+  @apply mb-1 block text-sm font-medium text-stone-700;
+}
+@utility input {
+  @apply w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 shadow-xs outline-none focus:border-maroon-500 focus:ring-2 focus:ring-maroon-200;
+}
+@utility num {
+  @apply text-right whitespace-nowrap tabular-nums;
+}
+@utility data-table {
+  @apply w-full text-left text-sm;
+  & thead th {
+    @apply border-b border-cream-200 bg-cream-50 px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap text-stone-600 uppercase;
+  }
+  & tbody td {
+    @apply border-b border-stone-100 px-3 py-2.5 align-top text-stone-800;
+  }
+  & tfoot td {
+    @apply border-t-2 border-cream-200 bg-cream-50 px-3 py-2.5 font-semibold text-stone-900;
+  }
+}

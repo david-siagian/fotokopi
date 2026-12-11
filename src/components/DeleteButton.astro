@@ -1,0 +1,24 @@
+---
+interface Props {
+  intent: string;
+  id: number;
+  confirm: string;
+}
+const { intent, id, confirm } = Astro.props;
+---
+
+<form method="post" class="inline" data-confirm={confirm}>
+  <input type="hidden" name="intent" value={intent} />
+  <input type="hidden" name="id" value={id} />
+  <button class="btn-danger" aria-label="Hapus" title="Hapus">✕</button>
+</form>
+
+<script>
+  document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((f) => {
+    if (f.dataset.bound) return;
+    f.dataset.bound = "1";
+    f.addEventListener("submit", (e) => {
+      if (!window.confirm(f.dataset.confirm)) e.preventDefault();
+    });
+  });
+</script>

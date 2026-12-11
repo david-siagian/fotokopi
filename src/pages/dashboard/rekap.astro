@@ -1,0 +1,121 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import StatCard from "../../components/StatCard.astro";
+import { getDb } from "../../db/client";
+import { getRecap } from "../../db/queries";
+import { number, rupiah, shortDate } from "../../lib/format";
+
+const rows = await getRecap(getDb());
+
+// Laba kumulatif dihitung dari tanggal paling awal; tabel ditampilkan dari yang terbaru.
+const cumulative = new Map<string, number>();
+let running = 0;
+for (const r of [...rows].reverse()) {
+  running += r.revenue - r.capital;
+  cumulative.set(r.date, running);
+}
+
+const totals = rows.reduce(
+  (t, r) => ({
+    transactions: t.transactions + r.transactions,
+    cups: t.cups + r.cups,
+    revenue: t.revenue + r.revenue,
+    capital: t.capital + r.capital,
+  }),
+  { transactions: 0, cups: 0, revenue: 0, capital: 0 },
+);
+const netProfit = totals.revenue - totals.capital;
+const salesDays = rows.filter((r) => r.transactions > 0).length;
+const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-700" : "text-stone-500");
+---
+
+<Layout title="Rekapitulasi">
+  <div class="mb-6">
+    <p class="text-sm font-medium text-maroon-700">Semua hari</p>
+    <h1 class="text-2xl font-bold tracking-tight">Rekapitulasi</h1>
+  </div>
+
+  <section class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <StatCard label="Total penjualan" value={rupiah(totals.revenue)} hint={`${number(totals.transactions)} transaksi · ${number(totals.cups)} cup`} />
+    <StatCard label="Total modal" value={rupiah(totals.capital)} />
+    <StatCard
+      label="Laba bersih"
+      value={rupiah(netProfit)}
+      hint="Total penjualan − total modal"
+      tone={netProfit >= 0 ? "positive" : "negative"}
+    />
+    <StatCard
+      label="Rata-rata omzet / hari jualan"
+      value={rupiah(salesDays ? Math.round(totals.revenue / salesDays) : 0)}
+      hint={`${salesDays} hari berjualan`}
+    />
+  </section>
+
+  <section class="card overflow-hidden">
+    <div class="border-b border-cream-200 px-4 py-3">
+      <h2 class="card-title">Rekap per Tanggal</h2>
+      <p class="text-sm text-stone-500">Klik tanggal untuk melihat daftar pembeli hari itu.</p>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Tanggal</th>
+            <th class="num">Transaksi</th>
+            <th class="num">Cup</th>
+            <th class="num">Penjualan</th>
+            <th class="num">Modal</th>
+            <th class="num">Selisih Harian</th>
+            <th class="num">Laba Kumulatif</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            rows.length === 0 && (
+              <tr>
+                <td colspan="7" class="py-10 text-center text-stone-500">Belum ada data penjualan atau modal.</td>
+              </tr>
+            )
+          }
+          {
+            rows.map((r) => {
+              const diff = r.revenue - r.capital;
+              const cum = cumulative.get(r.date) ?? 0;
+              return (
+                <tr class="hover:bg-cream-50">
+                  <td class="whitespace-nowrap">
+                    <a class="font-medium text-maroon-700 hover:underline" href={`/dashboard?date=${r.date}`}>
+                      {shortDate(r.date)}
+                    </a>
+                  </td>
+                  <td class="num">{number(r.transactions)}</td>
+                  <td class="num">{number(r.cups)}</td>
+                  <td class="num">{rupiah(r.revenue)}</td>
+                  <td class="num">{r.capital ? rupiah(r.capital) : <span class="text-stone-400">–</span>}</td>
+                  <td class:list={["num font-medium", signed(diff)]}>{rupiah(diff)}</td>
+                  <td class:list={["num", signed(cum)]}>{rupiah(cum)}</td>
+                </tr>
+              );
+            })
+          }
+        </tbody>
+        {
+          rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td>Total</td>
+                <td class="num">{number(totals.transactions)}</td>
+                <td class="num">{number(totals.cups)}</td>
+                <td class="num">{rupiah(totals.revenue)}</td>
+                <td class="num">{rupiah(totals.capital)}</td>
+                <td class:list={["num", signed(netProfit)]} colspan="2">
+                  Laba bersih: {rupiah(netProfit)}
+                </td>
+              </tr>
+            </tfoot>
+          )
+        }
+      </table>
+    </div>
+  </section>
+</Layout>

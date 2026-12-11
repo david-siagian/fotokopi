@@ -1,0 +1,98 @@
+import { sql } from "drizzle-orm";
+import { integer, real, sqliteTable, text, index } from "drizzle-orm/sqlite-core";
+
+/** Grup pilihan untuk sebuah menu, mis. { name: "Beans", choices: ["Sissyphus Blend", "Machoffee"] } */
+export type MenuOptionGroup = { name: string; choices: string[] };
+
+const createdAt = () =>
+  integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`);
+
+export const users = sqliteTable("users", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  username: text("username").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: createdAt(),
+});
+
+export const sessions = sqliteTable("sessions", {
+  /** SHA-256 dari token di cookie; token mentah tidak pernah disimpan. */
+  id: text("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+});
+
+export const menuItems = sqliteTable("menu_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  description: text("description"),
+  price: integer("price").notNull(),
+  options: text("options", { mode: "json" }).$type<MenuOptionGroup[]>().notNull().default([]),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const addons = sqliteTable("addons", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  price: integer("price").notNull(),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+});
+
+/** Satu baris = satu item yang dibeli. Nama & harga disalin (snapshot) saat transaksi. */
+export const sales = sqliteTable(
+  "sales",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    buyerName: text("buyer_name").notNull(),
+    menuItemId: integer("menu_item_id").references(() => menuItems.id, { onDelete: "set null" }),
+    itemName: text("item_name").notNull(),
+    variant: text("variant"),
+    itemPrice: integer("item_price").notNull(),
+    qty: integer("qty").notNull().default(1),
+    notes: text("notes"),
+    /** Tanggal beli, format YYYY-MM-DD (WIB). */
+    saleDate: text("sale_date").notNull(),
+    /** Asal data: 'dashboard' sekarang, 'order' untuk fitur pesan kopi nanti. */
+    source: text("source").notNull().default("dashboard"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sales_sale_date_idx").on(t.saleDate)],
+);
+
+export const saleAddons = sqliteTable(
+  "sale_addons",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    saleId: integer("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "cascade" }),
+    addonId: integer("addon_id").references(() => addons.id, { onDelete: "set null" }),
+    addonName: text("addon_name").notNull(),
+    addonPrice: integer("addon_price").notNull(),
+  },
+  (t) => [index("sale_addons_sale_id_idx").on(t.saleId)],
+);
+
+export const EXPENSE_CATEGORIES = ["bahan", "alat", "operasional"] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const capitalExpenses = sqliteTable(
+  "capital_expenses",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    category: text("category", { enum: EXPENSE_CATEGORIES }).notNull(),
+    name: text("name").notNull(),
+    qty: real("qty"),
+    unit: text("unit"),
+    /** Total biaya (Rupiah) untuk baris ini. */
+    amount: integer("amount").notNull(),
+    expenseDate: text("expense_date").notNull(),
+    notes: text("notes"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("capital_expenses_date_idx").on(t.expenseDate)],
+);

@@ -1,0 +1,53 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { getDb } from "../db/client";
+import { authenticate, createSession } from "../lib/auth";
+
+const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard";
+// Hanya izinkan redirect ke path internal.
+const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard";
+
+if (Astro.locals.user) return Astro.redirect(next);
+
+let error: string | null = null;
+let username = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  username = String(form.get("username") ?? "").trim();
+  const password = String(form.get("password") ?? "");
+  const db = getDb();
+  const user = username && password ? await authenticate(db, username, password) : null;
+  if (user) {
+    await createSession(db, Astro.cookies, user.id);
+    return Astro.redirect(next);
+  }
+  error = "Username atau password salah.";
+  Astro.response.status = 401;
+}
+---
+
+<Layout title="Masuk" bare>
+  <div class="flex min-h-screen items-center justify-center py-10">
+    <div class="w-full max-w-sm">
+      <div class="mb-6 text-center">
+        <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-maroon-800 text-2xl text-cream-50">
+          ☕
+        </div>
+        <h1 class="text-2xl font-bold text-maroon-800">Fotokopi</h1>
+        <p class="text-sm text-stone-500">Masuk ke dashboard penjualan</p>
+      </div>
+      <form method="post" class="card space-y-4 p-6">
+        {error && <p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>}
+        <div>
+          <label class="label" for="username">Username</label>
+          <input class="input" id="username" name="username" autocomplete="username" required value={username} autofocus />
+        </div>
+        <div>
+          <label class="label" for="password">Password</label>
+          <input class="input" id="password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button class="btn-primary w-full">Masuk</button>
+      </form>
+    </div>
+  </div>
+</Layout>

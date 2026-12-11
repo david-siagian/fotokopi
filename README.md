@@ -1,0 +1,55 @@
+# Fotokopi: Dashboard Penjualan Kopi
+
+Dashboard untuk mencatat penjualan kopi harian, modal, dan rekap laba bersih.
+Dibangun dengan **Astro 7 (SSR) + TypeScript**, berjalan di **Cloudflare Workers** dengan database **Cloudflare D1** (via Drizzle ORM) dan styling **Tailwind CSS v4**.
+
+## Fitur
+
+| Halaman | Isi |
+|---|---|
+| `/dashboard` | Daftar pembeli per hari (default hari ini, WIB): nama, item + varian, harga item, add on, keterangan, tanggal beli, total. Pilih tanggal lewat date picker atau tombol ◀ ▶. Form tambah penjualan (harga otomatis mengikuti item). Tabel distribusi item terjual. |
+| `/dashboard/modal` | Pengeluaran modal (bahan / alat / operasional), filter kategori dan bulan, subtotal per kategori. |
+| `/dashboard/rekap` | Rekap semua hari (1 tanggal per baris): transaksi, cup, penjualan, modal per tanggal, selisih harian, laba kumulatif. **Laba bersih = total penjualan − total modal.** |
+| `/dashboard/menu` | Ubah nama, harga, varian (Hot/Iced, Beans), dan status aktif menu serta add on. |
+
+Catatan desain:
+- Satu baris penjualan = satu item (beli 2 menu berbeda dicatat 2 baris; menu yang sama bisa memakai kolom jumlah).
+- Nama dan harga item/add on **disalin saat transaksi**, jadi perubahan harga tidak mengubah data lama.
+- Semua halaman `/dashboard/*` wajib login (username + password, sesi di D1, cookie httpOnly).
+  Halaman publik (mis. pemesanan kopi oleh pembeli anonim) nanti cukup dibuat di luar `/dashboard`. Kolom `sales.source` sudah disiapkan untuk menandai pesanan dari sana.
+
+## Menjalankan secara lokal
+
+```bash
+npm install
+npm run db:migrate:local          # buat tabel + menu awal di D1 lokal
+npm run user:create -- admin      # buat akun (password ditanyakan)
+npm run dev                       # http://localhost:4321
+```
+
+## Deploy ke Cloudflare
+
+```bash
+npx wrangler login
+npx wrangler d1 create fotokopi-db          # salin database_id ke wrangler.jsonc
+npm run db:migrate:remote
+npm run user:create -- admin --remote
+npm run deploy
+```
+
+## Struktur
+
+```
+src/
+  db/schema.ts        skema tabel (Drizzle)
+  db/queries.ts       query penjualan, distribusi, modal, rekap
+  db/client.ts        koneksi D1
+  lib/auth.ts         hash password (PBKDF2) dan sesi
+  lib/format.ts       format Rupiah dan tanggal WIB
+  middleware.ts       proteksi /dashboard
+  pages/              login, dashboard (penjualan), modal, rekap, menu
+migrations/           SQL migrasi D1 (0001 berisi menu dari poster)
+scripts/create-user.mjs
+```
+
+Ubah skema: edit `src/db/schema.ts` → `npm run db:generate` → `npm run db:migrate:local`.

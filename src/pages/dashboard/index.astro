@@ -1,0 +1,429 @@
+---
+import { and, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
+import Layout from "../../layouts/Layout.astro";
+import StatCard from "../../components/StatCard.astro";
+import DeleteButton from "../../components/DeleteButton.astro";
+import { getDb } from "../../db/client";
+import { addons, menuItems, saleAddons, sales } from "../../db/schema";
+import {
+  addonDistribution,
+  getActiveAddons,
+  getActiveMenu,
+  getExpenseTotalByDate,
+  getSalesByDate,
+  itemDistribution,
+} from "../../db/queries";
+import { isIsoDate, longDate, number, percent, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
+import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+
+const db = getDb();
+const today = todayWIB();
+const qDate = Astro.url.searchParams.get("date");
+const date = isIsoDate(qDate) ? qDate : today;
+
+const SaleInput = z.object({
+  buyerName: z.string().trim().min(1, "Nama pembeli wajib diisi").max(80),
+  menuItemId: z.coerce.number().int().positive("Pilih item"),
+  qty: z.coerce.number().int().min(1, "Jumlah minimal 1").max(100),
+  notes: z.string().trim().max(200).optional(),
+  saleDate: z.string().refine(isIsoDate, "Tanggal tidak valid"),
+  addonIds: z.array(z.coerce.number().int().positive()).max(20),
+});
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = form.get("intent");
+  let redirectDate = date;
+
+  if (intent === "create_sale") {
+    const parsed = SaleInput.safeParse({
+      buyerName: form.get("buyer_name"),
+      menuItemId: form.get("menu_item_id"),
+      qty: form.get("qty") || 1,
+      notes: form.get("notes") || undefined,
+      saleDate: form.get("sale_date"),
+      addonIds: form.getAll("addon_ids"),
+    });
+    if (!parsed.success) {
+      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+    } else {
+      const input = parsed.data;
+      redirectDate = input.saleDate;
+      const item = await db.query.menuItems.findFirst({
+        where: and(eq(menuItems.id, input.menuItemId), eq(menuItems.isActive, true)),
+      });
+      // Pilihan varian (mis. Hot/Iced, Beans) harus salah satu dari daftar menu.
+      const chosen = (item?.options ?? []).map((_, i) => String(form.get(`opt_${input.menuItemId}_${i}`) ?? ""));
+      const badOption = item?.options.findIndex((g, i) => !g.choices.includes(chosen[i])) ?? -1;
+
+      if (!item) {
+        setFlash(Astro.cookies, { type: "error", message: "Item tidak ditemukan atau tidak aktif." });
+      } else if (badOption >= 0) {
+        setFlash(Astro.cookies, { type: "error", message: `Pilih ${item.options[badOption].name.toLowerCase()} untuk ${item.name}.` });
+      } else {
+        const chosenAddons = input.addonIds.length
+          ? await db
+              .select()
+              .from(addons)
+              .where(and(inArray(addons.id, [...new Set(input.addonIds)]), eq(addons.isActive, true)))
+          : [];
+        const [created] = await db
+          .insert(sales)
+          .values({
+            buyerName: input.buyerName,
+            menuItemId: item.id,
+            itemName: item.name,
+            variant: chosen.length ? chosen.join(" · ") : null,
+            itemPrice: item.price,
+            qty: input.qty,
+            notes: input.notes ?? null,
+            saleDate: input.saleDate,
+          })
+          .returning({ id: sales.id });
+        if (chosenAddons.length) {
+          try {
+            await db.insert(saleAddons).values(
+              chosenAddons.map((a) => ({ saleId: created.id, addonId: a.id, addonName: a.name, addonPrice: a.price })),
+            );
+          } catch (e) {
+            await db.delete(sales).where(eq(sales.id, created.id));
+            throw e;
+          }
+        }
+        setFlash(Astro.cookies, { type: "success", message: `Penjualan untuk ${input.buyerName} tersimpan.` });
+      }
+    }
+  } else if (intent === "delete_sale") {
+    const id = Number(form.get("id"));
+    if (Number.isInteger(id) && id > 0) {
+      await db.delete(sales).where(eq(sales.id, id));
+      setFlash(Astro.cookies, { type: "success", message: "Penjualan dihapus." });
+    }
+  }
+  return Astro.redirect(`/dashboard?date=${redirectDate}`);
+}
+
+const flash = takeFlash(Astro.cookies);
+const [rows, menu, addonList, capitalToday] = await Promise.all([
+  getSalesByDate(db, date),
+  getActiveMenu(db),
+  getActiveAddons(db),
+  getExpenseTotalByDate(db, date),
+]);
+const distribution = itemDistribution(rows);
+const addonDist = addonDistribution(rows);
+const revenue = rows.reduce((n, r) => n + r.total, 0);
+const cups = rows.reduce((n, r) => n + r.qty, 0);
+const buyers = new Set(rows.map((r) => r.buyerName.toLowerCase())).size;
+const maxQty = Math.max(1, ...distribution.map((d) => d.qty));
+const isToday = date === today;
+---
+
+<Layout title="Penjualan Harian" flash={flash}>
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <p class="text-sm font-medium text-maroon-700">{isToday ? "Hari ini" : "Penjualan tanggal"}</p>
+      <h1 class="text-2xl font-bold tracking-tight">{longDate(date)}</h1>
+    </div>
+    <form method="get" class="flex flex-wrap items-center gap-2" id="date-form">
+      <a class="btn-secondary" href={`/dashboard?date=${shiftDate(date, -1)}`} aria-label="Hari sebelumnya">◀</a>
+      <label class="sr-only" for="date">Pilih tanggal</label>
+      <input class="input w-auto" type="date" id="date" name="date" value={date} max={today} />
+      <a
+        class:list={["btn-secondary", date >= today && "pointer-events-none opacity-40"]}
+        href={`/dashboard?date=${shiftDate(date, 1)}`}
+        aria-label="Hari berikutnya"
+        aria-disabled={date >= today ? "true" : undefined}>▶</a
+      >
+      {!isToday && <a class="btn-secondary" href="/dashboard">Hari ini</a>}
+    </form>
+  </div>
+
+  <section class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <StatCard label="Omzet" value={rupiah(revenue)} hint={`${rows.length} transaksi`} />
+    <StatCard label="Cup terjual" value={number(cups)} hint={`${buyers} pembeli`} />
+    <StatCard label="Modal keluar hari ini" value={rupiah(capitalToday)} />
+    <StatCard
+      label="Selisih hari ini"
+      value={rupiah(revenue - capitalToday)}
+      hint="Omzet − modal tanggal ini"
+      tone={revenue - capitalToday >= 0 ? "positive" : "negative"}
+    />
+  </section>
+
+    <form method="post" class="card mb-6 p-4" id="sale-form">
+      <h2 class="card-title mb-4">Tambah Penjualan</h2>
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <input type="hidden" name="intent" value="create_sale" />
+      <div>
+        <label class="label" for="buyer_name">Nama pembeli</label>
+        <input class="input" id="buyer_name" name="buyer_name" required maxlength="80" autocomplete="off" />
+      </div>
+      <div>
+        <label class="label" for="menu_item_id">Item</label>
+        <select class="input" id="menu_item_id" name="menu_item_id" required>
+          <option value="">Pilih menu…</option>
+          {
+            menu.map((m) => (
+              <option value={m.id} data-price={m.price}>
+                {m.name} — {rupiah(m.price)}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      {
+        menu.map((m) =>
+          m.options.length > 0 ? (
+            <fieldset class="grid grid-cols-2 gap-3 sm:col-span-2" data-options-for={m.id} hidden>
+              {m.options.map((g, i) => (
+                <div>
+                  <label class="label" for={`opt_${m.id}_${i}`}>
+                    {g.name}
+                  </label>
+                  <select class="input" id={`opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`} required disabled>
+                    {g.choices.map((c) => (
+                      <option value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </fieldset>
+          ) : null,
+        )
+      }
+      {
+        addonList.length > 0 && (
+          <fieldset class="sm:col-span-2">
+            <legend class="label">Add on</legend>
+            <div class="space-y-1.5">
+              {addonList.map((a) => (
+                <label class="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="addon_ids" value={a.id} data-price={a.price} class="h-4 w-4 accent-maroon-700" />
+                  <span class="flex-1">{a.name}</span>
+                  <span class="text-stone-500 tabular-nums">+{rupiah(a.price)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )
+      }
+      <div class="grid grid-cols-2 gap-3 sm:col-span-2">
+        <div>
+          <label class="label" for="qty">Jumlah</label>
+          <input class="input" type="number" id="qty" name="qty" min="1" max="100" value="1" required />
+        </div>
+        <div>
+          <label class="label" for="sale_date">Tanggal beli</label>
+          <input class="input" type="date" id="sale_date" name="sale_date" value={date} max={today} required />
+        </div>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="label" for="notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
+        <textarea class="input" id="notes" name="notes" rows="2" maxlength="200" placeholder="mis. less sugar, bayar QRIS"
+        ></textarea>
+      </div>
+      <div class="flex items-end gap-3 sm:col-span-2">
+        <div class="flex flex-1 items-center justify-between rounded-lg bg-cream-50 px-3 py-2">
+          <span class="text-sm text-stone-600">Total</span>
+          <span class="text-lg font-semibold tabular-nums" id="sale-total">{rupiah(0)}</span>
+        </div>
+        <button class="btn-primary py-2.5">Simpan Penjualan</button>
+      </div>
+      </div>
+    </form>
+
+  <div class="space-y-6">
+    <section class="card overflow-hidden">
+      <div class="flex items-center justify-between border-b border-cream-200 px-4 py-3">
+        <h2 class="card-title">Daftar Pembeli</h2>
+        <span class="text-sm text-stone-500">{rows.length} baris</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="w-8">#</th>
+              <th>Nama Pembeli</th>
+              <th>Item</th>
+              <th class="num">Harga Item</th>
+              <th>Add On</th>
+              <th>Keterangan</th>
+              <th>Tanggal Beli</th>
+              <th class="num">Total</th>
+              <th><span class="sr-only">Aksi</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              rows.length === 0 && (
+                <tr>
+                  <td colspan="9" class="py-10 text-center text-stone-500">
+                    Belum ada penjualan pada tanggal ini.
+                  </td>
+                </tr>
+              )
+            }
+            {
+              rows.map((r, i) => (
+                <tr class="hover:bg-cream-50">
+                  <td class="text-stone-400 tabular-nums">{i + 1}</td>
+                  <td class="font-medium">{r.buyerName}</td>
+                  <td>
+                    <div class="whitespace-nowrap">
+                      {r.itemName}
+                      {r.qty > 1 && <span class="ml-1 rounded bg-maroon-50 px-1.5 text-xs font-semibold text-maroon-700">×{r.qty}</span>}
+                    </div>
+                    {r.variant && <div class="text-xs text-stone-500">{r.variant}</div>}
+                  </td>
+                  <td class="num">{rupiah(r.itemPrice)}</td>
+                  <td>
+                    {r.addons.length === 0 ? (
+                      <span class="text-stone-400">–</span>
+                    ) : (
+                      <ul class="space-y-0.5">
+                        {r.addons.map((a) => (
+                          <li class="whitespace-nowrap">
+                            {a.name} <span class="text-xs text-stone-500">+{rupiah(a.price)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
+                  <td class="max-w-56 text-stone-600">{r.notes ?? <span class="text-stone-400">–</span>}</td>
+                  <td class="whitespace-nowrap text-stone-600">
+                    {shortDate(r.saleDate)}
+                    <div class="text-xs text-stone-400">input {timeWIB(r.createdAt)}</div>
+                  </td>
+                  <td class="num font-semibold">{rupiah(r.total)}</td>
+                  <td class="text-right">
+                    <DeleteButton intent="delete_sale" id={r.id} confirm={`Hapus penjualan ${r.buyerName} (${r.itemName})?`} />
+                  </td>
+                </tr>
+              ))
+            }
+          </tbody>
+          {
+            rows.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td colspan="7">Total</td>
+                  <td class="num">{rupiah(revenue)}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            )
+          }
+        </table>
+      </div>
+    </section>
+
+    <section class="card overflow-hidden">
+      <div class="border-b border-cream-200 px-4 py-3">
+        <h2 class="card-title">Distribusi Item Terjual</h2>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th class="num">Qty</th>
+              <th class="w-2/5">Porsi</th>
+              <th class="num">Omzet</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              distribution.length === 0 && (
+                <tr>
+                  <td colspan="4" class="py-8 text-center text-stone-500">Belum ada data.</td>
+                </tr>
+              )
+            }
+            {
+              distribution.map((d) => (
+                <tr>
+                  <td>
+                    <div class="font-medium">{d.name}</div>
+                    {d.variants.length > 0 && (
+                      <div class="text-xs text-stone-500">{d.variants.map((v) => `${v.name} (${v.qty})`).join(", ")}</div>
+                    )}
+                  </td>
+                  <td class="num">{number(d.qty)}</td>
+                  <td>
+                    <div class="flex items-center gap-2">
+                      <div class="h-2.5 flex-1 rounded-full bg-cream-100">
+                        <div class="h-2.5 rounded-full bg-maroon-600" style={`width:${(d.qty / maxQty) * 100}%`} />
+                      </div>
+                      <span class="w-12 text-right text-xs text-stone-600 tabular-nums">{percent(d.share)}</span>
+                    </div>
+                  </td>
+                  <td class="num">{rupiah(d.revenue)}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+          {
+            distribution.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  <td class="num">{number(cups)}</td>
+                  <td />
+                  <td class="num">{rupiah(revenue)}</td>
+                </tr>
+              </tfoot>
+            )
+          }
+        </table>
+      </div>
+      {
+        addonDist.length > 0 && (
+          <div class="border-t border-cream-200 px-4 py-3 text-sm">
+            <span class="font-medium text-stone-700">Add on: </span>
+            {addonDist.map((a, i) => (
+              <span class="text-stone-600">
+                {i > 0 && " · "}
+                {a.name} ×{a.qty} ({rupiah(a.revenue)})
+              </span>
+            ))}
+          </div>
+        )
+      }
+    </section>
+  </div>
+</Layout>
+
+<script>
+  const dateInput = document.querySelector<HTMLInputElement>("#date");
+  dateInput?.addEventListener("change", () => {
+    if (dateInput.value) (document.querySelector("#date-form") as HTMLFormElement).submit();
+  });
+
+  const form = document.querySelector<HTMLFormElement>("#sale-form");
+  if (form) {
+    const item = form.querySelector<HTMLSelectElement>("#menu_item_id")!;
+    const qty = form.querySelector<HTMLInputElement>("#qty")!;
+    const totalEl = form.querySelector<HTMLElement>("#sale-total")!;
+    const fmt = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+
+    const update = () => {
+      // Tampilkan hanya pilihan varian milik item terpilih; yang tersembunyi di-disable agar tidak terkirim.
+      form.querySelectorAll<HTMLFieldSetElement>("[data-options-for]").forEach((fs) => {
+        const active = fs.dataset.optionsFor === item.value;
+        fs.hidden = !active;
+        fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
+      });
+      const base = Number(item.selectedOptions[0]?.dataset.price ?? 0);
+      const extra = [...form.querySelectorAll<HTMLInputElement>("input[name=addon_ids]:checked")].reduce(
+        (n, c) => n + Number(c.dataset.price ?? 0),
+        0,
+      );
+      totalEl.textContent = fmt.format((base + extra) * Math.max(1, Number(qty.value) || 1));
+    };
+    form.addEventListener("input", update);
+    form.addEventListener("change", update);
+    update();
+  }
+</script>

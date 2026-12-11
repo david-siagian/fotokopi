@@ -1,0 +1,229 @@
+---
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import Layout from "../../layouts/Layout.astro";
+import StatCard from "../../components/StatCard.astro";
+import DeleteButton from "../../components/DeleteButton.astro";
+import { getDb } from "../../db/client";
+import { capitalExpenses, EXPENSE_CATEGORIES, type ExpenseCategory } from "../../db/schema";
+import { getExpenses } from "../../db/queries";
+import { isIsoDate, number, rupiah, shortDate, todayWIB } from "../../lib/format";
+import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+
+const db = getDb();
+const today = todayWIB();
+
+const CATEGORY_LABEL: Record<ExpenseCategory, string> = {
+  bahan: "Bahan",
+  alat: "Alat",
+  operasional: "Operasional",
+};
+const CATEGORY_STYLE: Record<ExpenseCategory, string> = {
+  bahan: "bg-amber-50 text-amber-800",
+  alat: "bg-sky-50 text-sky-800",
+  operasional: "bg-violet-50 text-violet-800",
+};
+
+const ExpenseInput = z.object({
+  category: z.enum(EXPENSE_CATEGORIES, { message: "Pilih kategori" }),
+  name: z.string().trim().min(1, "Nama pengeluaran wajib diisi").max(100),
+  qty: z.coerce.number().positive("Jumlah harus lebih dari 0").max(1_000_000).optional(),
+  unit: z.string().trim().max(20).optional(),
+  amount: z.coerce.number().int("Biaya harus bilangan bulat").min(0, "Biaya tidak boleh negatif").max(1_000_000_000),
+  expenseDate: z.string().refine(isIsoDate, "Tanggal tidak valid"),
+  notes: z.string().trim().max(200).optional(),
+});
+
+const qCategory = Astro.url.searchParams.get("kategori");
+const category = (EXPENSE_CATEGORIES as readonly string[]).includes(qCategory ?? "") ? (qCategory as ExpenseCategory) : undefined;
+const qMonth = Astro.url.searchParams.get("bulan");
+const month = qMonth && /^\d{4}-\d{2}$/.test(qMonth) ? qMonth : undefined;
+const selfUrl = `/dashboard/modal${Astro.url.search}`;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = form.get("intent");
+  if (intent === "create_expense") {
+    const parsed = ExpenseInput.safeParse({
+      category: form.get("category"),
+      name: form.get("name"),
+      qty: form.get("qty") || undefined,
+      unit: form.get("unit") || undefined,
+      amount: form.get("amount"),
+      expenseDate: form.get("expense_date"),
+      notes: form.get("notes") || undefined,
+    });
+    if (!parsed.success) {
+      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+    } else {
+      const v = parsed.data;
+      await db.insert(capitalExpenses).values({
+        category: v.category,
+        name: v.name,
+        qty: v.qty ?? null,
+        unit: v.unit ?? null,
+        amount: v.amount,
+        expenseDate: v.expenseDate,
+        notes: v.notes ?? null,
+      });
+      setFlash(Astro.cookies, { type: "success", message: `Modal "${v.name}" tersimpan.` });
+    }
+  } else if (intent === "delete_expense") {
+    const id = Number(form.get("id"));
+    if (Number.isInteger(id) && id > 0) {
+      await db.delete(capitalExpenses).where(eq(capitalExpenses.id, id));
+      setFlash(Astro.cookies, { type: "success", message: "Pengeluaran dihapus." });
+    }
+  }
+  return Astro.redirect(selfUrl);
+}
+
+const flash = takeFlash(Astro.cookies);
+// Ringkasan per kategori mengikuti filter bulan (bukan filter kategori).
+const [rows, monthRows] = await Promise.all([getExpenses(db, { category, month }), getExpenses(db, { month })]);
+const byCategory = Object.fromEntries(EXPENSE_CATEGORIES.map((c) => [c, 0])) as Record<ExpenseCategory, number>;
+for (const r of monthRows) byCategory[r.category] += r.amount;
+const grandTotal = monthRows.reduce((n, r) => n + r.amount, 0);
+const listTotal = rows.reduce((n, r) => n + r.amount, 0);
+
+const filterHref = (c?: ExpenseCategory) => {
+  const p = new URLSearchParams();
+  if (c) p.set("kategori", c);
+  if (month) p.set("bulan", month);
+  const s = p.toString();
+  return `/dashboard/modal${s ? `?${s}` : ""}`;
+};
+---
+
+<Layout title="Modal" flash={flash}>
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <p class="text-sm font-medium text-maroon-700">Pengeluaran</p>
+      <h1 class="text-2xl font-bold tracking-tight">Modal</h1>
+    </div>
+    <form method="get" class="flex items-center gap-2">
+      {category && <input type="hidden" name="kategori" value={category} />}
+      <label class="text-sm text-stone-600" for="bulan">Bulan</label>
+      <input class="input w-auto" type="month" id="bulan" name="bulan" value={month ?? ""} />
+      <button class="btn-secondary">Terapkan</button>
+      {month && <a class="btn-secondary" href={filterHref(category)}>Semua bulan</a>}
+    </form>
+  </div>
+
+  <section class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <StatCard label={month ? "Total modal bulan ini" : "Total modal"} value={rupiah(grandTotal)} hint={`${monthRows.length} catatan`} />
+    {EXPENSE_CATEGORIES.map((c) => <StatCard label={CATEGORY_LABEL[c]} value={rupiah(byCategory[c])} />)}
+  </section>
+
+  <div class="grid gap-6 xl:grid-cols-[1fr_360px]">
+    <section class="card min-w-0 overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-cream-200 px-4 py-3">
+        <h2 class="card-title">Daftar Pengeluaran Modal</h2>
+        <nav class="flex gap-1 text-sm">
+          <a href={filterHref()} class:list={["rounded-md px-2.5 py-1", !category ? "bg-maroon-700 text-white" : "hover:bg-cream-100"]}>Semua</a>
+          {
+            EXPENSE_CATEGORIES.map((c) => (
+              <a href={filterHref(c)} class:list={["rounded-md px-2.5 py-1", category === c ? "bg-maroon-700 text-white" : "hover:bg-cream-100"]}>
+                {CATEGORY_LABEL[c]}
+              </a>
+            ))
+          }
+        </nav>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Tanggal</th>
+              <th>Kategori</th>
+              <th>Nama</th>
+              <th class="num">Jumlah</th>
+              <th class="num">Biaya</th>
+              <th>Keterangan</th>
+              <th><span class="sr-only">Aksi</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              rows.length === 0 && (
+                <tr>
+                  <td colspan="7" class="py-10 text-center text-stone-500">Belum ada pengeluaran.</td>
+                </tr>
+              )
+            }
+            {
+              rows.map((r) => (
+                <tr class="hover:bg-cream-50">
+                  <td class="whitespace-nowrap">{shortDate(r.expenseDate)}</td>
+                  <td>
+                    <span class:list={["rounded-full px-2 py-0.5 text-xs font-medium", CATEGORY_STYLE[r.category]]}>{CATEGORY_LABEL[r.category]}</span>
+                  </td>
+                  <td class="font-medium">{r.name}</td>
+                  <td class="num text-stone-600">{r.qty != null ? `${number(r.qty)} ${r.unit ?? ""}` : "–"}</td>
+                  <td class="num font-semibold">{rupiah(r.amount)}</td>
+                  <td class="max-w-56 text-stone-600">{r.notes ?? <span class="text-stone-400">–</span>}</td>
+                  <td class="text-right">
+                    <DeleteButton intent="delete_expense" id={r.id} confirm={`Hapus pengeluaran "${r.name}"?`} />
+                  </td>
+                </tr>
+              ))
+            }
+          </tbody>
+          {
+            rows.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td colspan="4">Total{category ? ` ${CATEGORY_LABEL[category]}` : ""}</td>
+                  <td class="num">{rupiah(listTotal)}</td>
+                  <td colspan="2" />
+                </tr>
+              </tfoot>
+            )
+          }
+        </table>
+      </div>
+    </section>
+
+    <aside>
+      <form method="post" class="card space-y-4 p-4 xl:sticky xl:top-4">
+        <h2 class="card-title">Tambah Pengeluaran</h2>
+        <input type="hidden" name="intent" value="create_expense" />
+        <div>
+          <label class="label" for="category">Kategori</label>
+          <select class="input" id="category" name="category" required>
+            {EXPENSE_CATEGORIES.map((c) => <option value={c} selected={c === (category ?? "bahan")}>{CATEGORY_LABEL[c]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label class="label" for="name">Nama</label>
+          <input class="input" id="name" name="name" required maxlength="100" placeholder="mis. Susu UHT, Gelas cup 16oz, Grinder" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label" for="qty">Jumlah <span class="font-normal text-stone-400">(opsional)</span></label>
+            <input class="input" type="number" id="qty" name="qty" min="0" step="any" />
+          </div>
+          <div>
+            <label class="label" for="unit">Satuan</label>
+            <input class="input" id="unit" name="unit" maxlength="20" placeholder="liter, pcs, kg" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="label" for="amount">Total biaya (Rp)</label>
+            <input class="input" type="number" id="amount" name="amount" min="0" step="1" required />
+          </div>
+          <div>
+            <label class="label" for="expense_date">Tanggal</label>
+            <input class="input" type="date" id="expense_date" name="expense_date" value={today} required />
+          </div>
+        </div>
+        <div>
+          <label class="label" for="notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
+          <textarea class="input" id="notes" name="notes" rows="2" maxlength="200"></textarea>
+        </div>
+        <button class="btn-primary w-full">Simpan Modal</button>
+      </form>
+    </aside>
+  </div>
+</Layout>

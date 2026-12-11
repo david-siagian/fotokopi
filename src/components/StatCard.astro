@@ -1,0 +1,23 @@
+---
+interface Props {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: "default" | "positive" | "negative";
+}
+const { label, value, hint, tone = "default" } = Astro.props;
+---
+
+<div class="card p-4">
+  <p class="text-sm text-stone-500">{label}</p>
+  <p
+    class:list={[
+      "mt-1 text-2xl font-semibold tabular-nums",
+      tone === "positive" && "text-emerald-700",
+      tone === "negative" && "text-red-700",
+    ]}
+  >
+    {value}
+  </p>
+  {hint && <p class="mt-0.5 text-xs text-stone-500">{hint}</p>}
+</div>
