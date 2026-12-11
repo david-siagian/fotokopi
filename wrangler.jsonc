@@ -1,11 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "fotokopi-dashboard",
+  "name": "kedai",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
 
-  // PRODUKSI (default): database fotokopi-db
+  // PRODUKSI (branch main, alamat utama kedai.fotokopi.workers.dev): database fotokopi-db
   "d1_databases": [
     {
       "binding": "DB",
@@ -28,10 +28,12 @@
     ]
   },
 
+  // Alamat preview per branch: <nama-branch>-kedai.fotokopi.workers.dev
+  "preview_urls": true,
+
   "env": {
-    // PREVIEW (branch dev): database fotokopi-preview-db, worker bernama kedai
+    // Hanya dipakai perintah D1 (migrasi / user:create) untuk menjangkau database preview.
     "preview": {
-      "name": "kedai",
       "d1_databases": [
         {
           "binding": "DB",

@@ -29,29 +29,30 @@ npm run dev                       # http://localhost:4321 → buka /daftar untuk
 
 ## Environment dan database
 
-| Environment | Branch | Database D1 | Worker |
-|---|---|---|---|
-| Produksi | `main` | `fotokopi-db` | `fotokopi-dashboard` |
-| Preview | `dev` | `fotokopi-preview-db` | `kedai` |
+| Branch | Alamat | Database D1 |
+|---|---|---|
+| `main` (produksi) | `kedai.fotokopi.workers.dev` | `fotokopi-db` |
+| branch lain, mis. `dev` | `<nama-branch>-kedai.fotokopi.workers.dev` | `fotokopi-preview-db` (dipakai bersama semua preview) |
 
-Keduanya didefinisikan di `wrangler.jsonc` (preview = `env.preview`).
+Nama branch diubah jadi huruf kecil dengan minus: `Fitur/Baru_Menu` → `fitur-baru-menu-kedai.fotokopi.workers.dev` (dipotong 50 karakter).
+Konfigurasinya di `wrangler.jsonc`: bagian utama = produksi, blok `previews` = database preview.
 
-### CI/CD preview (GitHub Actions)
+### CI/CD (GitHub Actions)
 
-Setiap push ke `dev`, `.github/workflows/build.yml` otomatis:
+Setiap push ke branch mana pun, `.github/workflows/build.yml` menjalankan type check dan build, lalu:
 
-1. `npm ci`, `npm run check` (type check), `npm run build` dengan `CLOUDFLARE_ENV=preview`
-2. Migrasi D1 `fotokopi-preview-db` (`npm run db:migrate:preview`)
-3. `wrangler deploy` ke worker `kedai`
+- **`main`**: migrasi `fotokopi-db` → `wrangler deploy` ke alamat utama.
+- **`dev`**: migrasi `fotokopi-preview-db` → `wrangler preview` (alamat `dev-kedai…`).
+- **branch lain**: `wrangler preview` saja, **tanpa migrasi**, karena database preview dipakai bersama.
 
-Langkah 2 dan 3 hanya jalan kalau secret berikut sudah diisi di GitHub (Settings → Secrets and variables → Actions). Kalau belum, workflow hanya build.
+`wrangler preview` masih berstatus open beta. Deploy hanya jalan kalau secret berikut sudah diisi di GitHub (Settings → Secrets and variables → Actions). Kalau belum, workflow hanya build.
 
 | Secret | Isi |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | API token Cloudflare dengan izin *Workers Scripts: Edit* dan *D1: Edit* (template "Edit Cloudflare Workers" + izin D1). KV dan Images tidak dipakai |
+| `CLOUDFLARE_API_TOKEN` | API token Cloudflare dengan izin *Workers Scripts: Edit* dan *D1: Edit* |
 | `CLOUDFLARE_ACCOUNT_ID` | Account ID Cloudflare (dashboard → Workers & Pages) |
 
-Hasil build juga tersimpan sebagai artifact selama 7 hari. Workflow bisa dijalankan manual dari tab Actions.
+Hasil build juga tersimpan sebagai artifact selama 7 hari. Preview branch yang sudah tidak dipakai bisa dihapus dengan `npx wrangler preview delete --name <nama-branch>`.
 
 ### Setup sekali di Cloudflare
 
@@ -76,8 +77,8 @@ npm run db:migrate:remote
 ### Deploy manual
 
 ```bash
-npm run deploy:preview   # fotokopi-preview-db
-npm run deploy           # fotokopi-db (produksi)
+npm run preview:deploy   # preview dari branch git saat ini
+npm run deploy           # produksi (fotokopi-db)
 ```
 
 ## Struktur
