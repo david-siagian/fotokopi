@@ -93,10 +93,9 @@ if (Astro.request.method === "POST") {
     if (created.length) await db.delete(sales).where(inArray(sales.id, created));
     throw e;
   }
-  const summary = lines.map((l) => `${l.qty} ${l.item.name}`).join(", ");
   setFlash(Astro.cookies, {
     type: "success",
-    message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu ${summary} sudah kami terima.`,
+    message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.`,
   });
   return Astro.redirect("/");
 }
