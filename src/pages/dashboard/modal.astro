@@ -37,8 +37,6 @@ const ExpenseInput = z.object({
 
 const qCategory = Astro.url.searchParams.get("kategori");
 const category = (EXPENSE_CATEGORIES as readonly string[]).includes(qCategory ?? "") ? (qCategory as ExpenseCategory) : undefined;
-const qMonth = Astro.url.searchParams.get("bulan");
-const month = qMonth && /^\d{4}-\d{2}$/.test(qMonth) ? qMonth : undefined;
 const selfUrl = `/dashboard/modal${Astro.url.search}`;
 
 if (Astro.request.method === "POST") {
@@ -80,8 +78,8 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies);
-// Ringkasan per kategori mengikuti filter bulan (bukan filter kategori).
-const [rows, monthRows] = await Promise.all([getExpenses(db, { category, month }), getExpenses(db, { month })]);
+// Ringkasan per kategori tidak mengikuti filter kategori.
+const [rows, monthRows] = await Promise.all([getExpenses(db, { category }), getExpenses(db, {})]);
 const byCategory = Object.fromEntries(EXPENSE_CATEGORIES.map((c) => [c, 0])) as Record<ExpenseCategory, number>;
 for (const r of monthRows) byCategory[r.category] += r.amount;
 const grandTotal = monthRows.reduce((n, r) => n + r.amount, 0);
@@ -90,7 +88,6 @@ const listTotal = rows.reduce((n, r) => n + r.amount, 0);
 const filterHref = (c?: ExpenseCategory) => {
   const p = new URLSearchParams();
   if (c) p.set("kategori", c);
-  if (month) p.set("bulan", month);
   const s = p.toString();
   return `/dashboard/modal${s ? `?${s}` : ""}`;
 };
@@ -105,16 +102,8 @@ const filterHref = (c?: ExpenseCategory) => {
     <button type="button" class="btn-primary hidden md:inline-flex" data-sheet-open="expense-sheet">+ Tambah Modal</button>
   </div>
 
-  <form method="get" class="mb-4 flex items-center gap-2">
-    {category && <input type="hidden" name="kategori" value={category} />}
-    <label class="sr-only" for="bulan">Bulan</label>
-    <input class="input min-w-0 flex-1 md:w-auto md:flex-none" type="month" id="bulan" name="bulan" value={month ?? ""} />
-    <button class="btn-secondary shrink-0">Terapkan</button>
-    {month && <a class="btn-secondary shrink-0" href={filterHref(category)}>Semua</a>}
-  </form>
-
   <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-    <StatCard label={month ? "Total modal bulan ini" : "Total modal"} value={rupiah(grandTotal)} hint={`${monthRows.length} catatan`} />
+    <StatCard label="Total modal" value={rupiah(grandTotal)} hint={`${monthRows.length} catatan`} />
     {EXPENSE_CATEGORIES.map((c) => <StatCard label={CATEGORY_LABEL[c]} value={rupiah(byCategory[c])} />)}
   </section>
 
