@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "build:ci": "node scripts/ci-build.mjs",
     "preview": "astro build && wrangler dev",
     "check": "astro check",
     "types": "wrangler types --include-runtime=false",
@@ -15,7 +14,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply fotokopi-db --config wrangler.jsonc --remote",
     "db:migrate:preview": "wrangler d1 migrations apply fotokopi-preview-db --config wrangler.jsonc --env preview --remote",
     "user:create": "node scripts/create-user.mjs",
-    "deploy": "astro build && wrangler deploy"
+    "deploy": "astro build && wrangler deploy",
+    "preview:deploy": "astro build && wrangler preview"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.4.11",
