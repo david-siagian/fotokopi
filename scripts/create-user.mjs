@@ -2,14 +2,16 @@
 // Membuat akun dashboard, atau mengganti password akun yang sudah ada.
 // Pemakaian:
 //   npm run user:create -- <username>            (database lokal)
-//   npm run user:create -- <username> --remote   (database Cloudflare)
+//   npm run user:create -- <username> --remote   (fotokopi-db, produksi)
+//   npm run user:create -- <username> --preview   (fotokopi-preview-db)
 // Password ditanyakan secara interaktif agar tidak tersimpan di riwayat shell.
 import { execFileSync } from "node:child_process";
 import { pbkdf2Sync, randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
-const remote = args.includes("--remote");
+const preview = args.includes("--preview");
+const remote = args.includes("--remote") || preview;
 const username = args.find((a) => !a.startsWith("--"));
 
 if (!username || !/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) {
@@ -63,7 +65,7 @@ const sql = [
   `DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = '${username}');`,
 ].join(" ");
 
-execFileSync("npx", ["wrangler", "d1", "execute", "fotokopi-db", remote ? "--remote" : "--local", "--command", sql], {
-  stdio: "inherit",
-});
-console.log(`\nUser "${username}" siap dipakai (${remote ? "remote" : "lokal"}).`);
+const dbName = preview ? "fotokopi-preview-db" : "fotokopi-db";
+const target = [dbName, ...(preview ? ["--env", "preview"] : []), remote ? "--remote" : "--local"];
+execFileSync("npx", ["wrangler", "d1", "execute", ...target, "--command", sql], { stdio: "inherit" });
+console.log(`\nUser "${username}" siap dipakai di ${dbName} (${remote ? "remote" : "lokal"}).`);

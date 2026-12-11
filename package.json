@@ -12,8 +12,11 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply fotokopi-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply fotokopi-db --remote",
+    "db:migrate:preview": "wrangler d1 migrations apply fotokopi-preview-db --env preview --remote",
     "user:create": "node scripts/create-user.mjs",
-    "deploy": "astro build && wrangler deploy"
+    "build:preview": "CLOUDFLARE_ENV=preview astro build",
+    "deploy": "astro build && wrangler deploy",
+    "deploy:preview": "CLOUDFLARE_ENV=preview astro build && wrangler deploy --env preview"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14.4.11",

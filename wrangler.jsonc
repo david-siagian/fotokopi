@@ -4,13 +4,30 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+
+  // PRODUKSI (default): database fotokopi-db
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "fotokopi-db",
-      // Ganti dengan ID dari `npx wrangler d1 create fotokopi-db` sebelum deploy.
+      // Ganti dengan ID dari `npx wrangler d1 create fotokopi-db`
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+
+  "env": {
+    // PREVIEW (branch dev): database fotokopi-preview-db, worker bernama fotokopi-dashboard-preview
+    "preview": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "fotokopi-preview-db",
+          // Ganti dengan ID dari `npx wrangler d1 create fotokopi-preview-db`
+          "database_id": "00000000-0000-0000-0000-000000000001",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
 }

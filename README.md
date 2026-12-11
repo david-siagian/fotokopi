@@ -27,14 +27,41 @@ npm run user:create -- admin      # buat akun (password ditanyakan)
 npm run dev                       # http://localhost:4321
 ```
 
-## Deploy ke Cloudflare
+## Environment dan database
+
+| Environment | Branch | Database D1 | Worker |
+|---|---|---|---|
+| Produksi | `main` | `fotokopi-db` | `fotokopi-dashboard` |
+| Preview | `dev` | `fotokopi-preview-db` | `fotokopi-dashboard-preview` |
+
+Keduanya didefinisikan di `wrangler.jsonc` (preview = `env.preview`).
+
+### CI (GitHub Actions)
+
+Setiap push ke `dev`, `.github/workflows/build.yml` otomatis menjalankan `npm ci`, `npm run check`, dan `npm run build` dengan `CLOUDFLARE_ENV=preview`.
+Hasil build tersimpan sebagai artifact (7 hari). Workflow juga bisa dijalankan manual dari tab Actions.
+
+### Setup sekali di Cloudflare
 
 ```bash
 npx wrangler login
-npx wrangler d1 create fotokopi-db          # salin database_id ke wrangler.jsonc
+
+# Preview
+npx wrangler d1 create fotokopi-preview-db    # salin database_id ke env.preview di wrangler.jsonc
+npm run db:migrate:preview
+npm run user:create -- admin --preview
+
+# Produksi
+npx wrangler d1 create fotokopi-db            # salin database_id ke wrangler.jsonc (bagian atas)
 npm run db:migrate:remote
 npm run user:create -- admin --remote
-npm run deploy
+```
+
+### Deploy manual
+
+```bash
+npm run deploy:preview   # fotokopi-preview-db
+npm run deploy           # fotokopi-db (produksi)
 ```
 
 ## Struktur
