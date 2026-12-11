@@ -1,0 +1,273 @@
+---
+import { inArray } from "drizzle-orm";
+import Layout from "../../layouts/Layout.astro";
+import StatCard from "../../components/StatCard.astro";
+import DateField from "../../components/DateField.astro";
+import { getDb } from "../../db/client";
+import { sales } from "../../db/schema";
+import { addonDistribution, getSalesByDate, groupOrders, itemDistribution, type OrderStatus } from "../../db/queries";
+import { isIsoDate, number, rupiah, shiftDate, shortDate, timeWIB, todayWIB, weekdayName } from "../../lib/format";
+import { setFlash, takeFlash } from "../../lib/flash";
+
+const db = getDb();
+const today = todayWIB();
+const tomorrow = shiftDate(today, 1);
+const qDate = Astro.url.searchParams.get("date");
+const date = isIsoDate(qDate) ? qDate : today;
+
+const FILTERS = [
+  { value: "semua", label: "Semua" },
+  { value: "proses", label: "Belum siap" },
+  { value: "belum-lunas", label: "Belum lunas" },
+  { value: "selesai", label: "Selesai" },
+] as const;
+type Filter = (typeof FILTERS)[number]["value"];
+const qFilter = Astro.url.searchParams.get("f");
+const filter: Filter = FILTERS.some((f) => f.value === qFilter) ? (qFilter as Filter) : "semua";
+
+const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}${f !== "semua" ? `&f=${f}` : ""}`;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = String(form.get("intent") ?? "");
+  const ids = String(form.get("ids") ?? "")
+    .split(",")
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0)
+    .slice(0, 200);
+  const on = form.get("value") === "1";
+  const anchor = String(form.get("anchor") ?? "").replace(/[^a-z0-9-]/gi, "");
+  const now = new Date();
+
+  if (ids.length && (intent === "set_paid" || intent === "set_ready")) {
+    const col = intent === "set_paid" ? { paidAt: on ? now : null } : { readyAt: on ? now : null };
+    await db.update(sales).set(col).where(inArray(sales.id, ids));
+  } else if (ids.length && intent === "pay_all") {
+    await db.update(sales).set({ paidAt: now }).where(inArray(sales.id, ids));
+    setFlash(Astro.cookies, { type: "success", message: "Semua pesanan ditandai lunas." });
+  }
+  return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
+}
+
+const flash = takeFlash(Astro.cookies);
+const rows = await getSalesByDate(db, date);
+const orders = groupOrders(rows);
+const shown = orders.filter((o) =>
+  filter === "proses" ? !o.ready : filter === "belum-lunas" ? !o.paid : filter === "selesai" ? o.status === "selesai" : true,
+);
+
+const notReady = orders.filter((o) => !o.ready);
+const unpaid = orders.filter((o) => !o.paid);
+const unpaidTotal = unpaid.reduce((n, o) => n + o.total, 0);
+const unpaidIds = unpaid.flatMap((o) => o.ids);
+
+// Yang masih harus dibuat: item dari pesanan yang belum siap.
+const todo = itemDistribution(notReady.flatMap((o) => o.rows));
+const todoAddons = addonDistribution(notReady.flatMap((o) => o.rows));
+const todoCups = todo.reduce((n, d) => n + d.qty, 0);
+
+const counts: Record<Filter, number> = {
+  semua: orders.length,
+  proses: notReady.length,
+  "belum-lunas": unpaid.length,
+  selesai: orders.filter((o) => o.status === "selesai").length,
+};
+const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : weekdayName(date);
+const statusStyle: Record<OrderStatus, string> = {
+  proses: "ring-1 ring-amber-300",
+  "belum-lunas": "",
+  selesai: "opacity-60",
+};
+---
+
+<Layout title="Pesanan" flash={flash}>
+  <div class="mb-3 flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <p class="text-sm font-medium text-maroon-700">{dayLabel}</p>
+      <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Pesanan · {shortDate(date)}</h1>
+    </div>
+    <a class="btn-primary hidden md:inline-flex" href={`/dashboard?date=${date}#tambah`}>+ Tambah Pesanan</a>
+  </div>
+
+  <div class="mb-4 flex flex-wrap items-center gap-2">
+    <div class="flex rounded-full bg-white p-1 ring-1 ring-black/10" role="tablist" aria-label="Pilih hari">
+      {
+        [
+          { d: today, label: "Hari ini" },
+          { d: tomorrow, label: "Besok" },
+        ].map((t) => (
+          <a
+            href={pageUrl(t.d)}
+            role="tab"
+            aria-selected={date === t.d ? "true" : "false"}
+            class:list={[
+              "inline-flex min-h-9 items-center rounded-full px-4 text-sm font-medium transition",
+              date === t.d ? "bg-stone-900 text-white" : "text-stone-500 hover:text-stone-900",
+            ]}
+          >
+            {t.label}
+          </a>
+        ))
+      }
+    </div>
+    <form method="get" id="date-form" class="flex items-center gap-2">
+      {filter !== "semua" && <input type="hidden" name="f" value={filter} />}
+      <label class="sr-only" for="date">Pilih tanggal</label>
+      <DateField class="w-40" id="date" name="date" value={date} />
+    </form>
+  </div>
+
+  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+    <StatCard label="Pesanan" value={number(orders.length)} hint={`${number(rows.reduce((n, r) => n + r.qty, 0))} cup`} />
+    <StatCard label="Belum siap" value={number(notReady.length)} hint={`${number(todoCups)} cup perlu dibuat`} tone={notReady.length ? "negative" : "default"} />
+    <StatCard label="Belum lunas" value={rupiah(unpaidTotal)} hint={`${number(unpaid.length)} pembeli`} tone={unpaidTotal ? "negative" : "default"} />
+    <StatCard label="Total pesanan" value={rupiah(orders.reduce((n, o) => n + o.total, 0))} />
+  </section>
+
+  {
+    todo.length > 0 && (
+      <details class="card mb-5 overflow-hidden" open={date !== today ? true : undefined}>
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+          <span class="card-title">Perlu dibuat</span>
+          <span class="text-sm text-stone-500">{number(todoCups)} cup ▾</span>
+        </summary>
+        <ul class="divide-y divide-stone-100 border-t border-black/5">
+          {todo.map((d) => (
+            <li class="flex items-baseline justify-between gap-3 px-4 py-2.5">
+              <div class="min-w-0">
+                <p class="font-medium">{d.name}</p>
+                {d.variants.length > 0 && <p class="text-xs text-stone-500">{d.variants.map((v) => `${v.name} (${v.qty})`).join(", ")}</p>}
+              </div>
+              <span class="shrink-0 font-semibold tabular-nums">×{number(d.qty)}</span>
+            </li>
+          ))}
+        </ul>
+        {todoAddons.length > 0 && (
+          <p class="border-t border-black/5 px-4 py-2.5 text-sm text-stone-600">
+            <span class="font-medium text-stone-700">Add on: </span>
+            {todoAddons.map((a) => `${a.name} ×${a.qty}`).join(" · ")}
+          </p>
+        )}
+      </details>
+    )
+  }
+
+  <div class="mb-3 flex items-center gap-2 overflow-x-auto pb-1">
+    {
+      FILTERS.map((f) => (
+        <a
+          href={pageUrl(date, f.value)}
+          class:list={[
+            "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition",
+            filter === f.value ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-600 hover:border-stone-300",
+          ]}
+          aria-current={filter === f.value ? "true" : undefined}
+        >
+          {f.label}
+          <span class:list={["tabular-nums", filter === f.value ? "text-white/70" : "text-stone-400"]}>{counts[f.value]}</span>
+        </a>
+      ))
+    }
+  </div>
+
+  {
+    filter === "belum-lunas" && unpaid.length > 1 && (
+      <form method="post" class="mb-3" data-confirm={`Tandai ${unpaid.length} pesanan (${rupiah(unpaidTotal)}) sebagai lunas?`}>
+        <input type="hidden" name="intent" value="pay_all" />
+        <input type="hidden" name="ids" value={unpaidIds.join(",")} />
+        <button class="btn-secondary w-full md:w-auto">✓ Lunas semua ({rupiah(unpaidTotal)})</button>
+      </form>
+    )
+  }
+
+  {
+    shown.length === 0 && (
+      <p class="card px-4 py-10 text-center text-stone-500">
+        {orders.length === 0 ? "Belum ada pesanan pada tanggal ini." : "Tidak ada pesanan untuk filter ini."}
+      </p>
+    )
+  }
+
+  <ul class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+    {
+      shown.map((o) => {
+        const anchor = `o-${o.ids[0]}`;
+        return (
+          <li id={anchor} class:list={["card scroll-mt-20 p-4", statusStyle[o.status]]}>
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <p class="font-semibold">
+                  {o.buyerName}
+                  {o.online && <span class="ml-1.5 rounded-full bg-maroon-50 px-2 py-0.5 text-[11px] font-semibold text-maroon-700">Online</span>}
+                </p>
+                <p class="text-xs text-stone-400">masuk {timeWIB(o.firstAt)}</p>
+              </div>
+              <p class="shrink-0 font-semibold tabular-nums">{rupiah(o.total)}</p>
+            </div>
+            <ul class="mt-2 space-y-1.5 text-sm">
+              {o.rows.map((r) => (
+                <li>
+                  <span class="font-medium tabular-nums">{r.qty}×</span> {r.itemName}
+                  {r.variant && <span class="text-stone-500"> ({r.variant})</span>}
+                  {r.addons.length > 0 && <span class="text-stone-500"> + {r.addons.map((a) => a.name).join(", ")}</span>}
+                </li>
+              ))}
+            </ul>
+            {o.notes.map((n) => (
+              <p class="mt-1.5 text-sm text-stone-500 italic">“{n}”</p>
+            ))}
+            <div class="mt-3 grid grid-cols-2 gap-2">
+              {[
+                { intent: "set_paid", done: o.paid, at: o.paidAt, label: "Lunas", undo: `Batalkan status lunas ${o.buyerName}?` },
+                { intent: "set_ready", done: o.ready, at: o.readyAt, label: "Siap", undo: `Batalkan status siap ${o.buyerName}?` },
+              ].map((b) => (
+                <form method="post" data-confirm={b.done ? b.undo : undefined}>
+                  <input type="hidden" name="intent" value={b.intent} />
+                  <input type="hidden" name="ids" value={o.ids.join(",")} />
+                  <input type="hidden" name="value" value={b.done ? "0" : "1"} />
+                  <input type="hidden" name="anchor" value={anchor} />
+                  <button
+                    class:list={[
+                      "btn w-full",
+                      b.done ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-white text-stone-700 ring-1 ring-black/15 hover:bg-stone-50",
+                    ]}
+                    aria-pressed={b.done ? "true" : "false"}
+                  >
+                    {b.done ? "✓ " : ""}
+                    {b.label}
+                    {b.done && b.at && <span class="text-xs font-normal text-white/80">{timeWIB(b.at)}</span>}
+                  </button>
+                </form>
+              ))}
+            </div>
+          </li>
+        );
+      })
+    }
+  </ul>
+
+  <a class="fab md:hidden" href={`/dashboard?date=${date}#tambah`} aria-label="Tambah pesanan">+</a>
+</Layout>
+
+<script>
+  const dateInput = document.querySelector<HTMLInputElement>("#date");
+  dateInput?.addEventListener("change", () => {
+    if (dateInput.value) (document.querySelector("#date-form") as HTMLFormElement).submit();
+  });
+
+  document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((f) => {
+    f.addEventListener("submit", (e) => {
+      if (!window.confirm(f.dataset.confirm)) e.preventDefault();
+    });
+  });
+
+  // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
+  // kecuali tab tidak terlihat atau ada kalender/lembar yang sedang terbuka.
+  let busy = false;
+  document.addEventListener("submit", () => (busy = true));
+  setInterval(() => {
+    if (busy || document.visibilityState !== "visible") return;
+    if (document.querySelector("dialog[open], [data-datefield] [aria-expanded=true]")) return;
+    location.reload();
+  }, 30_000);
+</script>

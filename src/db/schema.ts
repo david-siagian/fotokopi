@@ -58,6 +58,10 @@ export const sales = sqliteTable(
     saleDate: text("sale_date").notNull(),
     /** Asal data: 'dashboard' sekarang, 'order' untuk fitur pesan kopi nanti. */
     source: text("source").notNull().default("dashboard"),
+    /** Waktu dibayar; null = belum lunas. */
+    paidAt: integer("paid_at", { mode: "timestamp" }),
+    /** Waktu pesanan siap; null = belum siap. */
+    readyAt: integer("ready_at", { mode: "timestamp" }),
     createdAt: createdAt(),
   },
   (t) => [index("sales_sale_date_idx").on(t.saleDate)],

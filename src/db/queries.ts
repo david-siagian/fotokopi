@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { addons, capitalExpenses, menuItems, saleAddons, sales, type ExpenseCategory } from "./schema";
 
@@ -31,6 +31,78 @@ export async function getSalesByDate(db: Db, date: string): Promise<SaleRow[]> {
     const addonsTotal = list.reduce((sum, a) => sum + a.price, 0);
     return { ...s, addons: list, addonsTotal, total: (s.itemPrice + addonsTotal) * s.qty };
   });
+}
+
+export type OrderStatus = "proses" | "belum-lunas" | "selesai";
+
+export type OrderGroup = {
+  /** Kunci kelompok: nama pembeli (huruf kecil) per tanggal. */
+  key: string;
+  buyerName: string;
+  date: string;
+  rows: SaleRow[];
+  ids: number[];
+  total: number;
+  cups: number;
+  notes: string[];
+  online: boolean;
+  /** Semua item lunas / siap. */
+  paid: boolean;
+  ready: boolean;
+  paidAt: Date | null;
+  readyAt: Date | null;
+  firstAt: Date;
+  status: OrderStatus;
+};
+
+const STATUS_ORDER: Record<OrderStatus, number> = { proses: 0, "belum-lunas": 1, selesai: 2 };
+
+/** Satu pesanan = semua item milik satu pembeli pada satu tanggal. */
+export function groupOrders(rows: SaleRow[]): OrderGroup[] {
+  const map = new Map<string, SaleRow[]>();
+  for (const r of rows) {
+    const key = `${r.saleDate}|${r.buyerName.trim().toLowerCase()}`;
+    const list = map.get(key) ?? [];
+    list.push(r);
+    map.set(key, list);
+  }
+  const latest = (ds: (Date | null)[]) =>
+    ds.every(Boolean) ? new Date(Math.max(...ds.map((d) => d!.getTime()))) : null;
+  return [...map.entries()]
+    .map(([key, list]) => {
+      const paidAt = latest(list.map((r) => r.paidAt));
+      const readyAt = latest(list.map((r) => r.readyAt));
+      const paid = paidAt !== null;
+      const ready = readyAt !== null;
+      const status: OrderStatus = !ready ? "proses" : !paid ? "belum-lunas" : "selesai";
+      return {
+        key,
+        buyerName: list[0].buyerName,
+        date: list[0].saleDate,
+        rows: list,
+        ids: list.map((r) => r.id),
+        total: list.reduce((n, r) => n + r.total, 0),
+        cups: list.reduce((n, r) => n + r.qty, 0),
+        notes: [...new Set(list.map((r) => r.notes).filter((n): n is string => !!n))],
+        online: list.some((r) => r.source === "order"),
+        paid,
+        ready,
+        paidAt,
+        readyAt,
+        firstAt: list[0].createdAt,
+        status,
+      };
+    })
+    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.firstAt.getTime() - b.firstAt.getTime());
+}
+
+/** Jumlah pesanan (pembeli) yang belum siap pada tanggal tertentu, untuk badge di navigasi. */
+export async function countPendingOrders(db: Db, date: string) {
+  const [row] = await db
+    .select({ n: sql<number>`count(distinct lower(trim(${sales.buyerName})))` })
+    .from(sales)
+    .where(and(eq(sales.saleDate, date), isNull(sales.readyAt)));
+  return row?.n ?? 0;
 }
 
 export type DistributionRow = {
@@ -100,17 +172,21 @@ export type RecapRow = {
   cups: number;
   revenue: number;
   capital: number;
+  /** Penjualan yang belum lunas (piutang). */
+  unpaid: number;
 };
 
 /** Rekap per tanggal: gabungan tanggal yang punya penjualan dan/atau pengeluaran modal. */
 export async function getRecap(db: Db): Promise<RecapRow[]> {
   return db.all<RecapRow>(sql`
     with s as (
-      select sale_date as d, count(*) as trx, sum(qty) as cups, sum(item_price * qty) as item_rev
+      select sale_date as d, count(*) as trx, sum(qty) as cups, sum(item_price * qty) as item_rev,
+        sum(case when paid_at is null then item_price * qty else 0 end) as item_unpaid
       from sales group by sale_date
     ),
     a as (
-      select s.sale_date as d, sum(sa.addon_price * s.qty) as addon_rev
+      select s.sale_date as d, sum(sa.addon_price * s.qty) as addon_rev,
+        sum(case when s.paid_at is null then sa.addon_price * s.qty else 0 end) as addon_unpaid
       from sale_addons sa join sales s on s.id = sa.sale_id group by s.sale_date
     ),
     e as (
@@ -122,7 +198,8 @@ export async function getRecap(db: Db): Promise<RecapRow[]> {
       coalesce(s.trx, 0) as transactions,
       coalesce(s.cups, 0) as cups,
       coalesce(s.item_rev, 0) + coalesce(a.addon_rev, 0) as revenue,
-      coalesce(e.capital, 0) as capital
+      coalesce(e.capital, 0) as capital,
+      coalesce(s.item_unpaid, 0) + coalesce(a.addon_unpaid, 0) as unpaid
     from days
     left join s on s.d = days.d
     left join a on a.d = days.d
