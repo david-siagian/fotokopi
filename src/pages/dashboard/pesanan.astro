@@ -63,13 +63,11 @@ if (Astro.request.method === "POST") {
     if (notes.length > 200) return fail("Keterangan maksimal 200 huruf.");
 
     const existing = await db.select().from(sales).where(inArray(sales.id, ids));
-    const keep = existing.filter((r) => form.get(`remove_${r.id}`) !== "1");
-    if (existing.length === 0) return fail("Pesanan tidak ditemukan.");
-    if (keep.length === 0) return fail("Minimal satu item. Untuk membatalkan pesanan, pakai tombol hapus.");
+    const keep = existing;
+    if (keep.length === 0) return fail("Pesanan tidak ditemukan.");
 
-    const menuIds = [...new Set(keep.map((r) => r.menuItemId).filter((n): n is number => n !== null))];
     const [menuRows, activeAddons, currentAddons] = await Promise.all([
-      menuIds.length ? db.select().from(menuItems).where(inArray(menuItems.id, menuIds)) : Promise.resolve([]),
+      db.select().from(menuItems),
       db.select().from(addons).where(eq(addons.isActive, true)),
       db.select().from(saleAddons).where(inArray(saleAddons.saleId, keep.map((r) => r.id))),
     ]);
@@ -77,13 +75,23 @@ if (Astro.request.method === "POST") {
     const activeIds = new Set(activeAddons.map((a) => a.id));
 
     // Validasi semua baris dulu agar perubahan tidak tersimpan setengah.
-    const plans: { id: number; qty: number; variant: string | null; drop: number[]; add: typeof activeAddons }[] = [];
+    const plans: { id: number; qty: number; variant: string | null; item: { menuItemId: number; itemName: string; itemPrice: number } | null; drop: number[]; add: typeof activeAddons }[] = [];
     for (const r of keep) {
       const qty = Number(form.get(`qty_${r.id}`));
       if (!Number.isInteger(qty) || qty < 1 || qty > 100) return fail(`Jumlah ${r.itemName} harus 1–100.`);
       let variant = r.variant;
-      const item = r.menuItemId !== null ? menuById.get(r.menuItemId) : undefined;
-      if (item && item.options.length) {
+      // Ganti menu: harus item aktif; harga mengikuti menu baru. Item lama (walau nonaktif) boleh tetap.
+      const pickedId = Number(form.get(`item_${r.id}`) || 0) || null;
+      let swap: { menuItemId: number; itemName: string; itemPrice: number } | null = null;
+      let item = r.menuItemId !== null ? menuById.get(r.menuItemId) : undefined;
+      if (pickedId !== r.menuItemId) {
+        const next = pickedId !== null ? menuById.get(pickedId) : undefined;
+        if (!next || !next.isActive) return fail("Menu yang dipilih tidak ditemukan atau tidak aktif.");
+        swap = { menuItemId: next.id, itemName: next.name, itemPrice: next.price };
+        item = next;
+        variant = null;
+      }
+      if (item && item.options.length && (swap || form.has(`opt_${r.id}_0`))) {
         const chosen = item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? ""));
         const bad = item.options.findIndex((g, i) => !g.choices.includes(chosen[i]));
         if (bad >= 0) return fail(`Pilih ${item.options[bad].name.toLowerCase()} untuk ${item.name}.`);
@@ -96,16 +104,15 @@ if (Astro.request.method === "POST") {
         id: r.id,
         qty,
         variant,
+        item: swap,
         // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
         drop: have.filter((a) => a.addonId !== null && activeIds.has(a.addonId) && !wanted.has(a.addonId)).map((a) => a.id),
         add: activeAddons.filter((a) => wanted.has(a.id) && !haveIds.has(a.id)),
       });
     }
 
-    const removeIds = existing.filter((r) => form.get(`remove_${r.id}`) === "1").map((r) => r.id);
-    if (removeIds.length) await db.delete(sales).where(inArray(sales.id, removeIds));
     for (const p of plans) {
-      await db.update(sales).set({ buyerName, notes: notes || null, qty: p.qty, variant: p.variant }).where(eq(sales.id, p.id));
+      await db.update(sales).set({ buyerName, notes: notes || null, qty: p.qty, variant: p.variant, ...p.item }).where(eq(sales.id, p.id));
       if (p.drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, p.drop));
       if (p.add.length) {
         await db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })));
@@ -142,6 +149,7 @@ const counts: Record<Filter, number> = {
 // Data untuk lembar edit (diisi lewat JS agar tidak ada satu dialog per pesanan).
 const editData = {
   addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
+  menu: menu.map((m) => ({ id: m.id, name: m.name, price: m.price, options: m.options })),
   orders: Object.fromEntries(
     orders.map((o) => [
       `o-${o.ids[0]}`,
@@ -152,8 +160,10 @@ const editData = {
         rows: o.rows.map((r) => ({
           id: r.id,
           name: r.itemName,
+          menuItemId: r.menuItemId,
           qty: r.qty,
           variant: r.variant,
+          // Item lama yang sudah nonaktif tidak ada di menu aktif: varian dibiarkan seperti semula.
           options: (r.menuItemId !== null ? menu.find((m) => m.id === r.menuItemId)?.options : undefined) ?? [],
           addonIds: r.addons.map((a) => a.id).filter((n): n is number => n !== null),
         })),
@@ -392,9 +402,11 @@ const statusStyle: Record<OrderStatus, string> = {
     if (dateInput.value) (document.querySelector("#date-form") as HTMLFormElement).submit();
   });
 
-  type EditRow = { id: number; name: string; qty: number; variant: string | null; options: { name: string; choices: string[] }[]; addonIds: number[] };
+  type Opt = { name: string; choices: string[] };
+  type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
   type EditData = {
     addons: { id: number; name: string; price: number }[];
+    menu: { id: number; name: string; price: number; options: Opt[] }[];
     orders: Record<string, { ids: number[]; buyerName: string; notes: string; rows: EditRow[] }>;
   };
   const editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
@@ -403,18 +415,25 @@ const statusStyle: Record<OrderStatus, string> = {
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 
-  function rowHtml(r: EditRow) {
-    const parts = (r.variant ?? "").split(" · ");
-    const useParts = parts.length === r.options.length;
-    const selects = r.options
+  function variantsHtml(rowId: number, options: Opt[], variant: string | null) {
+    const parts = (variant ?? "").split(" · ");
+    const useParts = parts.length === options.length;
+    if (!options.length) return "";
+    return `<div class="grid grid-cols-2 gap-3">${options
       .map((g, i) => {
         const cur = useParts ? parts[i] : "";
-        return `<div><label class="label" for="opt_${r.id}_${i}">${esc(g.name)}</label>
-          <select class="input" id="opt_${r.id}_${i}" name="opt_${r.id}_${i}" required>
+        return `<div><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
+          <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}" required>
             ${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(c)}</option>`).join("")}
           </select></div>`;
       })
-      .join("");
+      .join("")}</div>`;
+  }
+
+  function rowHtml(r: EditRow) {
+    const active = editData.menu.some((m) => m.id === r.menuItemId);
+    // Item lama yang sudah nonaktif/terhapus tetap muncul agar bisa dibiarkan.
+    const choices = active ? editData.menu : [{ id: r.menuItemId, name: `${r.name} (nonaktif)` }, ...editData.menu];
     const addons = editData.addons
       .map(
         (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
@@ -422,19 +441,15 @@ const statusStyle: Record<OrderStatus, string> = {
           <span class="flex-1">${esc(a.name)}</span><span class="opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
       )
       .join("");
-    return `<fieldset class="space-y-3 rounded-2xl bg-stone-50 p-3" data-row>
-      <div class="flex items-center justify-between gap-3">
-        <p class="font-semibold">${esc(r.name)}${!r.options.length && r.variant ? ` <span class="font-normal text-stone-500">(${esc(r.variant)})</span>` : ""}</p>
-        <label class="inline-flex cursor-pointer items-center gap-1.5 text-sm text-red-700">
-          <input type="checkbox" name="remove_${r.id}" value="1" class="size-4 accent-red-600" data-remove /> Hapus item
-        </label>
-      </div>
-      <div data-row-body class="space-y-3">
-        ${selects ? `<div class="grid grid-cols-2 gap-3">${selects}</div>` : ""}
-        <div><label class="label" for="qty_${r.id}">Jumlah</label>
-          <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
-        ${addons ? `<div><p class="label">Add on</p><div class="grid gap-2">${addons}</div></div>` : ""}
-      </div>
+    return `<fieldset class="space-y-3 rounded-2xl bg-stone-50 p-3" data-row="${r.id}">
+      <div><label class="label" for="item_${r.id}">Menu</label>
+        <select class="input" id="item_${r.id}" name="item_${r.id}" data-item>
+          ${choices.map((m) => `<option value="${m.id ?? ""}"${m.id === r.menuItemId ? " selected" : ""}>${esc(m.name)}${"price" in m ? ` — ${rp.format(m.price)}` : ""}</option>`).join("")}
+        </select></div>
+      <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, r.variant)}</div>
+      <div><label class="label" for="qty_${r.id}">Jumlah</label>
+        <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
+      ${addons ? `<div><p class="label">Add on</p><div class="grid gap-2">${addons}</div></div>` : ""}
     </fieldset>`;
   }
 
@@ -453,13 +468,16 @@ const statusStyle: Record<OrderStatus, string> = {
     editSheet.showModal();
   });
 
-  // Item yang ditandai hapus: isian-nya diredupkan dan tidak divalidasi.
+  // Ganti menu: tampilkan pilihan varian milik menu baru.
   editForm.addEventListener("change", (e) => {
-    const c = e.target as HTMLInputElement;
-    if (!c.matches("[data-remove]")) return;
-    const body = c.closest("[data-row]")!.querySelector<HTMLElement>("[data-row-body]")!;
-    body.classList.toggle("opacity-40", c.checked);
-    body.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select").forEach((el) => (el.disabled = c.checked));
+    const sel = e.target as HTMLSelectElement;
+    if (!sel.matches("[data-item]")) return;
+    const row = sel.closest<HTMLElement>("[data-row]")!;
+    const rowId = Number(row.dataset.row);
+    const orig = Object.values(editData.orders).flatMap((o) => o.rows).find((r) => r.id === rowId)!;
+    const m = editData.menu.find((x) => String(x.id) === sel.value);
+    const same = sel.value === String(orig.menuItemId ?? "");
+    row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null) : "";
   });
 
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
