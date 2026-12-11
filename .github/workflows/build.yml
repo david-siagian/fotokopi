@@ -75,4 +75,6 @@ jobs:
           # Alias hanya boleh huruf kecil, angka, dan minus; dibatasi agar muat 63 karakter bersama "-kedai".
           NAME=$(echo "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-50 | sed -E 's/-+$//')
           echo "Preview: ${NAME}-kedai"
-          npx wrangler preview --name "$NAME" --message "$BRANCH @ ${GITHUB_SHA::7}"
+          # Keterangan deployment = baris pertama pesan commit (maks. 100 karakter).
+          MSG=$(git log -1 --format=%s | cut -c1-100)
+          npx wrangler preview --name "$NAME" --message "$MSG"
