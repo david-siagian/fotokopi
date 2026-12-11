@@ -85,17 +85,17 @@ const list = await db.select().from(users).orderBy(asc(users.id));
                 </div>
                 <div class="text-xs text-stone-500">dibuat {shortDate(u.createdAt.toISOString().slice(0, 10))}</div>
               </div>
-              <form method="post" class="flex items-center gap-2">
+              <form method="post" class="flex w-full items-center gap-2 sm:w-auto">
                 <input type="hidden" name="intent" value="change_password" />
                 <input type="hidden" name="id" value={u.id} />
                 <label class="sr-only" for={`pw-${u.id}`}>Password baru untuk {u.username}</label>
-                <input class="input w-44" id={`pw-${u.id}`} name="password" type="password" minlength="8" placeholder="Password baru" autocomplete="new-password" required />
-                <button class="btn-secondary">Ganti</button>
+                <input class="input min-w-0 flex-1 sm:w-44 sm:flex-none" id={`pw-${u.id}`} name="password" type="password" minlength="8" placeholder="Password baru" autocomplete="new-password" required />
+                <button class="btn-secondary shrink-0">Ganti</button>
               </form>
               {u.id !== me.id ? (
                 <DeleteButton intent="delete_user" id={u.id} confirm={`Hapus akun "${u.username}"?`} />
               ) : (
-                <span class="w-8"></span>
+                <span class="hidden w-11 sm:block"></span>
               )}
             </div>
           ))

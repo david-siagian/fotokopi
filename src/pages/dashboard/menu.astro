@@ -111,14 +111,14 @@ const [menu, addonList] = await Promise.all([
           <form method="post" class:list={["card space-y-3 p-4", !m.isActive && "opacity-60"]}>
             <input type="hidden" name="intent" value="save_menu" />
             <input type="hidden" name="id" value={m.id} />
-            <div class="grid grid-cols-[1fr_130px_70px] gap-3">
-              <div>
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_130px_70px]">
+              <div class="col-span-2 sm:col-span-1">
                 <label class="label" for={`m-name-${m.id}`}>Nama</label>
                 <input class="input" id={`m-name-${m.id}`} name="name" value={m.name} required maxlength="80" />
               </div>
               <div>
                 <label class="label" for={`m-price-${m.id}`}>Harga (Rp)</label>
-                <input class="input" type="number" id={`m-price-${m.id}`} name="price" value={m.price} min="0" required />
+                <input class="input" type="number" inputmode="numeric" id={`m-price-${m.id}`} name="price" value={m.price} min="0" required />
               </div>
               <div>
                 <label class="label" for={`m-sort-${m.id}`}>Urutan</label>
@@ -137,7 +137,7 @@ const [menu, addonList] = await Promise.all([
             </div>
             <div class="flex items-center justify-between">
               <label class="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="is_active" checked={m.isActive} class="h-4 w-4 accent-maroon-700" /> Aktif dijual
+                <input type="checkbox" name="is_active" checked={m.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif dijual
               </label>
               <button class="btn-primary">Simpan</button>
             </div>
@@ -148,8 +148,8 @@ const [menu, addonList] = await Promise.all([
       <form method="post" class="card space-y-3 border-dashed p-4">
         <input type="hidden" name="intent" value="create_menu" />
         <h3 class="card-title">Tambah Menu Baru</h3>
-        <div class="grid grid-cols-[1fr_130px_70px] gap-3">
-          <div>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_130px_70px]">
+          <div class="col-span-2 sm:col-span-1">
             <label class="label" for="new-name">Nama</label>
             <input class="input" id="new-name" name="name" required maxlength="80" />
           </div>
@@ -184,16 +184,16 @@ const [menu, addonList] = await Promise.all([
           <form method="post" class:list={["flex flex-wrap items-end gap-3 p-4", !a.isActive && "opacity-60"]}>
             <input type="hidden" name="intent" value="save_addon" />
             <input type="hidden" name="id" value={a.id} />
-            <div class="min-w-40 flex-1">
+            <div class="w-full min-w-40 flex-1 sm:w-auto">
               <label class="label" for={`a-name-${a.id}`}>Nama</label>
               <input class="input" id={`a-name-${a.id}`} name="name" value={a.name} required maxlength="60" />
             </div>
-            <div class="w-36">
+            <div class="w-full sm:w-36">
               <label class="label" for={`a-price-${a.id}`}>Harga (Rp)</label>
               <input class="input" type="number" id={`a-price-${a.id}`} name="price" value={a.price} min="0" required />
             </div>
             <label class="flex items-center gap-2 pb-2 text-sm">
-              <input type="checkbox" name="is_active" checked={a.isActive} class="h-4 w-4 accent-maroon-700" /> Aktif
+              <input type="checkbox" name="is_active" checked={a.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif
             </label>
             <button class="btn-secondary">Simpan</button>
           </form>
@@ -201,11 +201,11 @@ const [menu, addonList] = await Promise.all([
       }
       <form method="post" class="flex flex-wrap items-end gap-3 bg-cream-50 p-4">
         <input type="hidden" name="intent" value="create_addon" />
-        <div class="min-w-40 flex-1">
+        <div class="w-full min-w-40 flex-1 sm:w-auto">
           <label class="label" for="new-addon-name">Add on baru</label>
           <input class="input" id="new-addon-name" name="name" required maxlength="60" placeholder="mis. Extra Shot" />
         </div>
-        <div class="w-36">
+        <div class="w-full sm:w-36">
           <label class="label" for="new-addon-price">Harga (Rp)</label>
           <input class="input" type="number" id="new-addon-price" name="price" min="0" required />
         </div>

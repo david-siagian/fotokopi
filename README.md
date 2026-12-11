@@ -14,6 +14,7 @@ Dibangun dengan **Astro 7 (SSR) + TypeScript**, berjalan di **Cloudflare Workers
 | `/dashboard/menu` | Ubah nama, harga, varian (Hot/Iced, Beans), dan status aktif menu serta add on. |
 
 Catatan desain:
+- **Mobile first.** Navigasi tab di bawah layar (HP) dan di header (layar lebar). Daftar pembeli, modal, distribusi, dan rekap tampil sebagai kartu di HP dan sebagai tabel di layar lebar. Form tambah data muncul sebagai lembar dari bawah lewat tombol `+`. Input 16px (anti auto-zoom iOS) dan target ketuk minimal 44px.
 - Satu baris penjualan = satu item (beli 2 menu berbeda dicatat 2 baris; menu yang sama bisa memakai kolom jumlah).
 - Nama dan harga item/add on **disalin saat transaksi**, jadi perubahan harga tidak mengubah data lama.
 - Semua halaman `/dashboard/*` wajib login (username + password, sesi di D1, cookie httpOnly).

@@ -10,7 +10,7 @@ const { intent, id, confirm } = Astro.props;
 <form method="post" class="inline" data-confirm={confirm}>
   <input type="hidden" name="intent" value={intent} />
   <input type="hidden" name="id" value={id} />
-  <button class="btn-danger" aria-label="Hapus" title="Hapus">✕</button>
+  <button class="btn-danger -my-2 md:my-0" aria-label="Hapus" title="Hapus">✕</button>
 </form>
 
 <script>

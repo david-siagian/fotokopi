@@ -30,77 +30,118 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
 ---
 
 <Layout title="Rekapitulasi">
-  <div class="mb-6">
+  <div class="mb-4">
     <p class="text-sm font-medium text-maroon-700">Semua hari</p>
-    <h1 class="text-2xl font-bold tracking-tight">Rekapitulasi</h1>
+    <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Rekapitulasi</h1>
   </div>
 
-  <section class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+    <div class="col-span-2 lg:col-span-1">
+      <StatCard
+        label="Laba bersih"
+        value={rupiah(netProfit)}
+        hint="Total penjualan − total modal"
+        tone={netProfit >= 0 ? "positive" : "negative"}
+      />
+    </div>
     <StatCard label="Total penjualan" value={rupiah(totals.revenue)} hint={`${number(totals.transactions)} transaksi · ${number(totals.cups)} cup`} />
     <StatCard label="Total modal" value={rupiah(totals.capital)} />
-    <StatCard
-      label="Laba bersih"
-      value={rupiah(netProfit)}
-      hint="Total penjualan − total modal"
-      tone={netProfit >= 0 ? "positive" : "negative"}
-    />
-    <StatCard
-      label="Rata-rata omzet / hari jualan"
-      value={rupiah(salesDays ? Math.round(totals.revenue / salesDays) : 0)}
-      hint={`${salesDays} hari berjualan`}
-    />
+    <div class="col-span-2 lg:col-span-1">
+      <StatCard label="Rata-rata omzet / hari" value={rupiah(salesDays ? Math.round(totals.revenue / salesDays) : 0)} hint={`${salesDays} hari berjualan`} />
+    </div>
   </section>
 
   <section class="card overflow-hidden">
     <div class="border-b border-cream-200 px-4 py-3">
       <h2 class="card-title">Rekap per Tanggal</h2>
-      <p class="text-sm text-stone-500">Klik tanggal untuk melihat daftar pembeli hari itu.</p>
+      <p class="text-sm text-stone-500">Ketuk tanggal untuk melihat daftar pembeli hari itu.</p>
     </div>
-    <div class="overflow-x-auto">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Tanggal</th>
-            <th class="num">Transaksi</th>
-            <th class="num">Cup</th>
-            <th class="num">Penjualan</th>
-            <th class="num">Modal</th>
-            <th class="num">Selisih Harian</th>
-            <th class="num">Laba Kumulatif</th>
-          </tr>
-        </thead>
-        <tbody>
-          {
-            rows.length === 0 && (
+
+    {rows.length === 0 && <p class="px-4 py-10 text-center text-stone-500">Belum ada data penjualan atau modal.</p>}
+
+    <!-- HP: kartu per tanggal -->
+    <ul class="divide-y divide-stone-100 md:hidden">
+      {
+        rows.map((r) => {
+          const diff = r.revenue - r.capital;
+          const cum = cumulative.get(r.date) ?? 0;
+          return (
+            <li>
+              <a href={`/dashboard?date=${r.date}`} class="block px-4 py-3 active:bg-cream-50">
+                <div class="flex items-baseline justify-between gap-3">
+                  <p class="font-semibold text-maroon-700">{shortDate(r.date)}</p>
+                  <p class:list={["font-semibold tabular-nums", signed(diff)]}>{rupiah(diff)}</p>
+                </div>
+                <dl class="mt-1.5 grid grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <dt class="text-stone-500">Penjualan</dt>
+                    <dd class="text-sm font-medium tabular-nums">{rupiah(r.revenue)}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-stone-500">Modal</dt>
+                    <dd class="text-sm font-medium tabular-nums">{r.capital ? rupiah(r.capital) : "–"}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-stone-500">Transaksi</dt>
+                    <dd class="text-sm font-medium tabular-nums">{number(r.transactions)} · {number(r.cups)} cup</dd>
+                  </div>
+                </dl>
+                <p class="mt-1.5 text-xs text-stone-500">
+                  Laba kumulatif <span class:list={["font-medium tabular-nums", signed(cum)]}>{rupiah(cum)}</span>
+                </p>
+              </a>
+            </li>
+          );
+        })
+      }
+    </ul>
+    {
+      rows.length > 0 && (
+        <div class="space-y-1 border-t-2 border-cream-200 bg-cream-50 px-4 py-3 font-semibold md:hidden">
+          <div class="flex justify-between"><span>Total penjualan</span><span class="tabular-nums">{rupiah(totals.revenue)}</span></div>
+          <div class="flex justify-between"><span>Total modal</span><span class="tabular-nums">{rupiah(totals.capital)}</span></div>
+          <div class:list={["flex justify-between border-t border-cream-200 pt-1", signed(netProfit)]}><span>Laba bersih</span><span class="tabular-nums">{rupiah(netProfit)}</span></div>
+        </div>
+      )
+    }
+
+    <!-- Layar lebar: tabel -->
+    {
+      rows.length > 0 && (
+        <div class="hidden overflow-x-auto md:block">
+          <table class="data-table">
+            <thead>
               <tr>
-                <td colspan="7" class="py-10 text-center text-stone-500">Belum ada data penjualan atau modal.</td>
+                <th>Tanggal</th>
+                <th class="num">Transaksi</th>
+                <th class="num">Cup</th>
+                <th class="num">Penjualan</th>
+                <th class="num">Modal</th>
+                <th class="num">Selisih Harian</th>
+                <th class="num">Laba Kumulatif</th>
               </tr>
-            )
-          }
-          {
-            rows.map((r) => {
-              const diff = r.revenue - r.capital;
-              const cum = cumulative.get(r.date) ?? 0;
-              return (
-                <tr class="hover:bg-cream-50">
-                  <td class="whitespace-nowrap">
-                    <a class="font-medium text-maroon-700 hover:underline" href={`/dashboard?date=${r.date}`}>
-                      {shortDate(r.date)}
-                    </a>
-                  </td>
-                  <td class="num">{number(r.transactions)}</td>
-                  <td class="num">{number(r.cups)}</td>
-                  <td class="num">{rupiah(r.revenue)}</td>
-                  <td class="num">{r.capital ? rupiah(r.capital) : <span class="text-stone-400">–</span>}</td>
-                  <td class:list={["num font-medium", signed(diff)]}>{rupiah(diff)}</td>
-                  <td class:list={["num", signed(cum)]}>{rupiah(cum)}</td>
-                </tr>
-              );
-            })
-          }
-        </tbody>
-        {
-          rows.length > 0 && (
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const diff = r.revenue - r.capital;
+                const cum = cumulative.get(r.date) ?? 0;
+                return (
+                  <tr class="hover:bg-cream-50">
+                    <td class="whitespace-nowrap">
+                      <a class="font-medium text-maroon-700 hover:underline" href={`/dashboard?date=${r.date}`}>
+                        {shortDate(r.date)}
+                      </a>
+                    </td>
+                    <td class="num">{number(r.transactions)}</td>
+                    <td class="num">{number(r.cups)}</td>
+                    <td class="num">{rupiah(r.revenue)}</td>
+                    <td class="num">{r.capital ? rupiah(r.capital) : <span class="text-stone-400">–</span>}</td>
+                    <td class:list={["num font-medium", signed(diff)]}>{rupiah(diff)}</td>
+                    <td class:list={["num", signed(cum)]}>{rupiah(cum)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
             <tfoot>
               <tr>
                 <td>Total</td>
@@ -113,9 +154,9 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
                 </td>
               </tr>
             </tfoot>
-          )
-        }
-      </table>
-    </div>
+          </table>
+        </div>
+      )
+    }
   </section>
 </Layout>

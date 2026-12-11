@@ -10,11 +10,11 @@ interface Props {
 const { title, flash, bare = false } = Astro.props;
 const path = Astro.url.pathname;
 const nav = [
-  { href: "/dashboard", label: "Penjualan" },
-  { href: "/dashboard/modal", label: "Modal" },
-  { href: "/dashboard/rekap", label: "Rekap" },
-  { href: "/dashboard/menu", label: "Menu" },
-  { href: "/dashboard/pengguna", label: "Pengguna" },
+  { href: "/dashboard", label: "Penjualan", icon: "M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v2 M12 3v2" },
+  { href: "/dashboard/modal", label: "Modal", icon: "M3 7v11a2 2 0 0 0 2 2h14V9H5a2 2 0 0 1-2-2zm0 0a2 2 0 0 1 2-2h12v4 M16 14.5h2" },
+  { href: "/dashboard/rekap", label: "Rekap", icon: "M5 20v-9 M12 20V4 M19 20v-6" },
+  { href: "/dashboard/menu", label: "Menu", icon: "M5 7h14 M5 12h14 M5 17h9" },
+  { href: "/dashboard/pengguna", label: "Pengguna", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20a7.5 7.5 0 0 1 15 0" },
 ];
 const isActive = (href: string) => (href === "/dashboard" ? path === href || path === `${href}/` : path.startsWith(href));
 ---
@@ -23,49 +23,74 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
 <html lang="id">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#5a161c" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>{title} · Fotokopi</title>
   </head>
-  <body class="min-h-screen bg-cream-100 font-sans text-stone-900 antialiased">
+  <body class="min-h-dvh bg-cream-100 font-sans text-stone-900 antialiased">
     {
       !bare && (
-        <header class="bg-maroon-800 text-cream-50">
-          <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-            <a href="/dashboard" class="flex items-center gap-2 text-xl font-bold tracking-tight">
-              <span aria-hidden="true">☕</span> Fotokopi
-              <span class="hidden text-xs font-normal text-cream-200 sm:inline">Dashboard</span>
-            </a>
-            <nav class="order-3 -mx-1 flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto">
-              {nav.map((n) => (
-                <a
-                  href={n.href}
-                  class:list={[
-                    "rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap",
-                    isActive(n.href) ? "bg-cream-50 text-maroon-800" : "text-cream-100 hover:bg-maroon-700",
-                  ]}
-                  aria-current={isActive(n.href) ? "page" : undefined}
-                >
-                  {n.label}
-                </a>
-              ))}
-            </nav>
-            <form method="post" action="/logout" class="ml-auto flex items-center gap-3">
-              <span class="text-sm text-cream-200">{Astro.locals.user?.username}</span>
-              <button class="rounded-lg border border-maroon-600 px-3 py-1.5 text-sm hover:bg-maroon-700">Keluar</button>
-            </form>
-          </div>
-        </header>
+        <>
+          <header class="sticky top-0 z-20 bg-maroon-800 pt-[env(safe-area-inset-top)] text-cream-50">
+            <div class="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4 sm:px-6">
+              <a href="/dashboard" class="flex items-center gap-2 text-xl font-bold tracking-tight">
+                <span aria-hidden="true">☕</span> Fotokopi
+              </a>
+              <nav class="hidden gap-1 md:flex" aria-label="Menu utama">
+                {nav.map((n) => (
+                  <a
+                    href={n.href}
+                    class:list={[
+                      "rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap",
+                      isActive(n.href) ? "bg-cream-50 text-maroon-800" : "text-cream-100 hover:bg-maroon-700",
+                    ]}
+                    aria-current={isActive(n.href) ? "page" : undefined}
+                  >
+                    {n.label}
+                  </a>
+                ))}
+              </nav>
+              <form method="post" action="/logout" class="ml-auto flex items-center gap-3">
+                <span class="hidden text-sm text-cream-200 sm:inline">{Astro.locals.user?.username}</span>
+                <button class="min-h-11 rounded-lg border border-maroon-600 px-3 text-sm hover:bg-maroon-700 md:min-h-0 md:py-1.5">
+                  Keluar
+                </button>
+              </form>
+            </div>
+          </header>
+
+          <nav
+            class="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-cream-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgb(0_0_0/0.06)] md:hidden"
+            aria-label="Menu utama"
+          >
+            {nav.map((n) => (
+              <a
+                href={n.href}
+                class:list={[
+                  "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
+                  isActive(n.href) ? "text-maroon-700" : "text-stone-500",
+                ]}
+                aria-current={isActive(n.href) ? "page" : undefined}
+              >
+                <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width={isActive(n.href) ? 2.2 : 1.8} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d={n.icon} />
+                </svg>
+                {n.label}
+              </a>
+            ))}
+          </nav>
+        </>
       )
     }
-    <main class:list={["mx-auto max-w-7xl px-4 sm:px-6", bare ? "" : "py-6"]}>
+    <main class:list={["mx-auto max-w-7xl px-4 sm:px-6", bare ? "" : "py-4 pb-28 md:py-6 md:pb-10"]}>
       {
         flash && (
           <div
             role="status"
             class:list={[
-              "mb-5 rounded-xl border px-4 py-3 text-sm",
+              "mb-4 rounded-xl border px-4 py-3 text-sm",
               flash.type === "success"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                 : "border-red-200 bg-red-50 text-red-800",

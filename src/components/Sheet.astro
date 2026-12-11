@@ -1,0 +1,33 @@
+---
+// Lembar isian: dibuka dengan elemen apa pun yang punya data-sheet-open="<id>".
+interface Props {
+  id: string;
+  title: string;
+}
+const { id, title } = Astro.props;
+---
+
+<dialog id={id} class="sheet" aria-labelledby={`${id}-title`}>
+  <div class="sticky top-0 z-10 flex items-center justify-between border-b border-cream-200 bg-white px-4 py-3">
+    <h2 id={`${id}-title`} class="text-lg font-semibold">{title}</h2>
+    <button type="button" data-sheet-close class="btn-secondary w-11 px-0" aria-label="Tutup">✕</button>
+  </div>
+  <div class="px-4 pt-4 pb-4"><slot /></div>
+</dialog>
+
+<script>
+  document.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const opener = t.closest<HTMLElement>("[data-sheet-open]");
+    if (opener) {
+      (document.getElementById(opener.dataset.sheetOpen!) as HTMLDialogElement | null)?.showModal();
+      return;
+    }
+    if (t.closest("[data-sheet-close]")) {
+      t.closest("dialog")?.close();
+      return;
+    }
+    // Klik di latar belakang (target = dialog itu sendiri) menutup lembar.
+    if (t instanceof HTMLDialogElement && t.classList.contains("sheet")) t.close();
+  });
+</script>

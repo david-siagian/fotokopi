@@ -4,6 +4,7 @@ import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import StatCard from "../../components/StatCard.astro";
 import DeleteButton from "../../components/DeleteButton.astro";
+import Sheet from "../../components/Sheet.astro";
 import { getDb } from "../../db/client";
 import { capitalExpenses, EXPENSE_CATEGORIES, type ExpenseCategory } from "../../db/schema";
 import { getExpenses } from "../../db/queries";
@@ -96,63 +97,95 @@ const filterHref = (c?: ExpenseCategory) => {
 ---
 
 <Layout title="Modal" flash={flash}>
-  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+  <div class="mb-3 flex items-start justify-between gap-3">
     <div>
       <p class="text-sm font-medium text-maroon-700">Pengeluaran</p>
-      <h1 class="text-2xl font-bold tracking-tight">Modal</h1>
+      <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Modal</h1>
     </div>
-    <form method="get" class="flex items-center gap-2">
-      {category && <input type="hidden" name="kategori" value={category} />}
-      <label class="text-sm text-stone-600" for="bulan">Bulan</label>
-      <input class="input w-auto" type="month" id="bulan" name="bulan" value={month ?? ""} />
-      <button class="btn-secondary">Terapkan</button>
-      {month && <a class="btn-secondary" href={filterHref(category)}>Semua bulan</a>}
-    </form>
+    <button type="button" class="btn-primary hidden md:inline-flex" data-sheet-open="expense-sheet">+ Tambah Modal</button>
   </div>
 
-  <section class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <form method="get" class="mb-4 flex items-center gap-2">
+    {category && <input type="hidden" name="kategori" value={category} />}
+    <label class="sr-only" for="bulan">Bulan</label>
+    <input class="input min-w-0 flex-1 md:w-auto md:flex-none" type="month" id="bulan" name="bulan" value={month ?? ""} />
+    <button class="btn-secondary shrink-0">Terapkan</button>
+    {month && <a class="btn-secondary shrink-0" href={filterHref(category)}>Semua</a>}
+  </form>
+
+  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
     <StatCard label={month ? "Total modal bulan ini" : "Total modal"} value={rupiah(grandTotal)} hint={`${monthRows.length} catatan`} />
     {EXPENSE_CATEGORIES.map((c) => <StatCard label={CATEGORY_LABEL[c]} value={rupiah(byCategory[c])} />)}
   </section>
 
-  <div class="grid gap-6 xl:grid-cols-[1fr_360px]">
-    <section class="card min-w-0 overflow-hidden">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-cream-200 px-4 py-3">
-        <h2 class="card-title">Daftar Pengeluaran Modal</h2>
-        <nav class="flex gap-1 text-sm">
-          <a href={filterHref()} class:list={["rounded-md px-2.5 py-1", !category ? "bg-maroon-700 text-white" : "hover:bg-cream-100"]}>Semua</a>
-          {
-            EXPENSE_CATEGORIES.map((c) => (
-              <a href={filterHref(c)} class:list={["rounded-md px-2.5 py-1", category === c ? "bg-maroon-700 text-white" : "hover:bg-cream-100"]}>
-                {CATEGORY_LABEL[c]}
-              </a>
-            ))
-          }
-        </nav>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Tanggal</th>
-              <th>Kategori</th>
-              <th>Nama</th>
-              <th class="num">Jumlah</th>
-              <th class="num">Biaya</th>
-              <th>Keterangan</th>
-              <th><span class="sr-only">Aksi</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {
-              rows.length === 0 && (
-                <tr>
-                  <td colspan="7" class="py-10 text-center text-stone-500">Belum ada pengeluaran.</td>
-                </tr>
-              )
-            }
-            {
-              rows.map((r) => (
+  <section class="card overflow-hidden">
+    <div class="space-y-2.5 border-b border-cream-200 px-4 py-3">
+      <h2 class="card-title">Daftar Pengeluaran Modal</h2>
+      <nav class="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" aria-label="Filter kategori">
+        <a href={filterHref()} class:list={["flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium", !category ? "border-maroon-700 bg-maroon-700 text-white" : "border-stone-300 bg-white text-stone-700"]}>Semua</a>
+        {
+          EXPENSE_CATEGORIES.map((c) => (
+            <a href={filterHref(c)} class:list={["flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium", category === c ? "border-maroon-700 bg-maroon-700 text-white" : "border-stone-300 bg-white text-stone-700"]}>
+              {CATEGORY_LABEL[c]}
+            </a>
+          ))
+        }
+      </nav>
+    </div>
+
+    {rows.length === 0 && <p class="px-4 py-10 text-center text-stone-500">Belum ada pengeluaran.</p>}
+
+    <!-- HP: kartu -->
+    <ul class="divide-y divide-stone-100 md:hidden">
+      {
+        rows.map((r) => (
+          <li class="px-4 py-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <p class="font-semibold">{r.name}</p>
+                <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone-500">
+                  <span class:list={["rounded-full px-2 py-0.5 font-medium", CATEGORY_STYLE[r.category]]}>{CATEGORY_LABEL[r.category]}</span>
+                  <span>{shortDate(r.expenseDate)}</span>
+                  {r.qty != null && <span>{number(r.qty)} {r.unit ?? ""}</span>}
+                </p>
+              </div>
+              <div class="flex shrink-0 flex-col items-end">
+                <p class="font-semibold tabular-nums">{rupiah(r.amount)}</p>
+                <DeleteButton intent="delete_expense" id={r.id} confirm={`Hapus pengeluaran "${r.name}"?`} />
+              </div>
+            </div>
+            {r.notes && <p class="mt-1 text-sm text-stone-500 italic">“{r.notes}”</p>}
+          </li>
+        ))
+      }
+    </ul>
+    {
+      rows.length > 0 && (
+        <div class="flex items-center justify-between border-t-2 border-cream-200 bg-cream-50 px-4 py-3 font-semibold md:hidden">
+          <span>Total{category ? ` ${CATEGORY_LABEL[category]}` : ""}</span>
+          <span class="tabular-nums">{rupiah(listTotal)}</span>
+        </div>
+      )
+    }
+
+    <!-- Layar lebar: tabel -->
+    {
+      rows.length > 0 && (
+        <div class="hidden overflow-x-auto md:block">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Tanggal</th>
+                <th>Kategori</th>
+                <th>Nama</th>
+                <th class="num">Jumlah</th>
+                <th class="num">Biaya</th>
+                <th>Keterangan</th>
+                <th><span class="sr-only">Aksi</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
                 <tr class="hover:bg-cream-50">
                   <td class="whitespace-nowrap">{shortDate(r.expenseDate)}</td>
                   <td>
@@ -166,64 +199,63 @@ const filterHref = (c?: ExpenseCategory) => {
                     <DeleteButton intent="delete_expense" id={r.id} confirm={`Hapus pengeluaran "${r.name}"?`} />
                   </td>
                 </tr>
-              ))
-            }
-          </tbody>
-          {
-            rows.length > 0 && (
-              <tfoot>
-                <tr>
-                  <td colspan="4">Total{category ? ` ${CATEGORY_LABEL[category]}` : ""}</td>
-                  <td class="num">{rupiah(listTotal)}</td>
-                  <td colspan="2" />
-                </tr>
-              </tfoot>
-            )
-          }
-        </table>
-      </div>
-    </section>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="4">Total{category ? ` ${CATEGORY_LABEL[category]}` : ""}</td>
+                <td class="num">{rupiah(listTotal)}</td>
+                <td colspan="2" />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )
+    }
+  </section>
 
-    <aside>
-      <form method="post" class="card space-y-4 p-4 xl:sticky xl:top-4">
-        <h2 class="card-title">Tambah Pengeluaran</h2>
-        <input type="hidden" name="intent" value="create_expense" />
+  <button type="button" class="fab md:hidden" data-sheet-open="expense-sheet" aria-label="Tambah modal">+</button>
+
+  <Sheet id="expense-sheet" title="Tambah Pengeluaran">
+    <form method="post" class="space-y-4">
+      <input type="hidden" name="intent" value="create_expense" />
+      <div>
+        <label class="label" for="category">Kategori</label>
+        <select class="input" id="category" name="category" required>
+          {EXPENSE_CATEGORIES.map((c) => <option value={c} selected={c === (category ?? "bahan")}>{CATEGORY_LABEL[c]}</option>)}
+        </select>
+      </div>
+      <div>
+        <label class="label" for="name">Nama</label>
+        <input class="input" id="name" name="name" required maxlength="100" autocapitalize="sentences" placeholder="mis. Susu UHT, Gelas cup 16oz, Grinder" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="label" for="category">Kategori</label>
-          <select class="input" id="category" name="category" required>
-            {EXPENSE_CATEGORIES.map((c) => <option value={c} selected={c === (category ?? "bahan")}>{CATEGORY_LABEL[c]}</option>)}
-          </select>
-        </div>
-        <div>
-          <label class="label" for="name">Nama</label>
-          <input class="input" id="name" name="name" required maxlength="100" placeholder="mis. Susu UHT, Gelas cup 16oz, Grinder" />
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="label" for="qty">Jumlah <span class="font-normal text-stone-400">(opsional)</span></label>
-            <input class="input" type="number" id="qty" name="qty" min="0" step="any" />
-          </div>
-          <div>
-            <label class="label" for="unit">Satuan</label>
-            <input class="input" id="unit" name="unit" maxlength="20" placeholder="liter, pcs, kg" />
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="label" for="amount">Total biaya (Rp)</label>
-            <input class="input" type="number" id="amount" name="amount" min="0" step="1" required />
-          </div>
-          <div>
-            <label class="label" for="expense_date">Tanggal</label>
-            <input class="input" type="date" id="expense_date" name="expense_date" value={today} required />
-          </div>
+          <label class="label" for="qty">Jumlah <span class="font-normal text-stone-400">(opsional)</span></label>
+          <input class="input" type="number" inputmode="decimal" id="qty" name="qty" min="0" step="any" />
         </div>
         <div>
-          <label class="label" for="notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
-          <textarea class="input" id="notes" name="notes" rows="2" maxlength="200"></textarea>
+          <label class="label" for="unit">Satuan</label>
+          <input class="input" id="unit" name="unit" maxlength="20" placeholder="liter, pcs, kg" />
         </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="amount">Total biaya (Rp)</label>
+          <input class="input" type="number" inputmode="numeric" id="amount" name="amount" min="0" step="1" required />
+        </div>
+        <div>
+          <label class="label" for="expense_date">Tanggal</label>
+          <input class="input" type="date" id="expense_date" name="expense_date" value={today} required />
+        </div>
+      </div>
+      <div>
+        <label class="label" for="notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
+        <textarea class="input" id="notes" name="notes" rows="2" maxlength="200"></textarea>
+      </div>
+      <div class="sticky bottom-0 -mx-4 border-t border-cream-200 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
         <button class="btn-primary w-full">Simpan Modal</button>
-      </form>
-    </aside>
-  </div>
+      </div>
+    </form>
+  </Sheet>
 </Layout>
