@@ -34,7 +34,9 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#5a161c" />
     <meta name="robots" content="noindex" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/favicon-64.png" type="image/png" sizes="64x64" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>{title} · Fotokopi</title>
   </head>
   <body class="min-h-dvh bg-paper font-sans text-stone-900 antialiased">
@@ -43,8 +45,9 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         <>
           <header class="sticky top-0 z-20 border-b border-black/5 bg-paper/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
             <div class="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4 sm:px-6">
-              <a href="/dashboard" class="text-lg font-bold tracking-tight">
-                fotokopi<span class="text-maroon-600">.</span>
+              <a href="/dashboard" class="flex items-center gap-2 text-lg font-bold tracking-tight text-maroon-700" aria-label="Fotokopi">
+                <img src="/logo-mark.png" alt="" width="36" height="32" class="h-8 w-auto" />
+        <span>Fotokopi</span>
               </a>
               <nav class="hidden gap-1 md:flex" aria-label="Menu utama">
                 {nav.map((n) => (

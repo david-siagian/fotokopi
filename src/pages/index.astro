@@ -113,10 +113,14 @@ const initials = (s: string) =>
     .map((w) => w[0])
     .join("")
     .toUpperCase();
+// Foto menu ada di public/menu/<slug-nama>.jpg; menu tanpa foto memakai inisial.
+const menuPhotos = new Set(["dirty-latte", "es-kopi-josjis", "americano-long-black", "filter-v60"]);
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const photoOf = (name: string) => (menuPhotos.has(slug(name)) ? `/menu/${slug(name)}.jpg` : null);
 const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date()));
 const greeting = hour < 4 ? "Selamat malam" : hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam";
 const catalog = {
-  menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options })),
+  menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options, photo: photoOf(m.name) })),
   addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
 };
 const tomorrow = shiftDate(todayWIB(), 1);
@@ -126,7 +130,10 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 <Layout title="Pesan" bare>
   <header class="sticky top-0 z-30 border-b border-black/5 bg-paper/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
     <div class="mx-auto flex h-14 max-w-xl items-center justify-between px-5">
-      <span class="text-lg font-bold tracking-tight">fotokopi<span class="text-maroon-600">.</span></span>
+      <a href="/" class="flex items-center gap-2 text-lg font-bold tracking-tight text-maroon-700" aria-label="Fotokopi">
+        <img src="/logo-mark.png" alt="" width="36" height="32" class="h-8 w-auto" />
+        <span>Fotokopi</span>
+      </a>
       <a
         href={isAdmin ? "/dashboard" : "/login"}
         class="-mr-2 inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900"
@@ -161,9 +168,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                   data-menu={m.id}
                   class="relative flex cursor-pointer items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] transition hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] active:scale-[0.985]"
                 >
-                  <div class="grid size-16 shrink-0 place-items-center rounded-2xl bg-cream-100 text-lg font-semibold tracking-tight text-maroon-700">
-                    {initials(m.name)}
-                  </div>
+                  {photoOf(m.name) ? (
+                    <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class="size-20 shrink-0 rounded-2xl bg-cream-100 object-cover" />
+                  ) : (
+                    <div class="grid size-20 shrink-0 place-items-center rounded-2xl bg-cream-100 text-xl font-semibold tracking-tight text-maroon-700">
+                      {initials(m.name)}
+                    </div>
+                  )}
                   <div class="min-w-0 flex-1">
                     <button type="button" data-open class="text-left font-semibold leading-snug after:absolute after:inset-0 after:rounded-3xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-maroon-200">
                       {m.name.includes(" ") ? m.name.slice(0, m.name.lastIndexOf(" ") + 1) : ""}
@@ -223,6 +234,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   <dialog id="item-sheet" class="sheet" aria-labelledby="is-title">
     <form id="item-form" class="flex flex-col">
       <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
+      <img id="is-photo" alt="" width="320" height="320" hidden class="mx-auto mt-5 size-56 rounded-3xl bg-cream-100 object-contain" />
       <div class="flex items-start gap-3 px-5 pt-4">
         <div class="min-w-0 flex-1">
           <h2 id="is-title" class="text-xl font-semibold tracking-tight"></h2>
@@ -338,7 +350,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
 <script>
   type Opt = { name: string; choices: string[] };
-  type Item = { id: number; name: string; description: string | null; price: number; options: Opt[] };
+  type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[] };
   type Addon = { id: number; name: string; price: number };
   type Line = { id: number; qty: number; opts: string[]; addons: number[] };
 
@@ -502,6 +514,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (!m) return;
     const line = index === null ? null : cart[index];
     editing = { id, index, qty: line?.qty ?? 1 };
+    const ph = $<HTMLImageElement>("is-photo");
+    ph.hidden = !m.photo;
+    if (m.photo) ph.src = m.photo;
     $("is-title").textContent = m.name;
     $("is-desc").textContent = m.description ?? "";
     $("is-desc").hidden = !m.description;
