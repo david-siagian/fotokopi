@@ -11,7 +11,7 @@
       "binding": "DB",
       "database_name": "fotokopi-db",
       // Ganti dengan ID dari `npx wrangler d1 create fotokopi-db`
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "29dcbbc2-8d88-4de1-95ab-3948585a271a",
       "migrations_dir": "migrations"
     }
   ],
@@ -24,7 +24,7 @@
           "binding": "DB",
           "database_name": "fotokopi-preview-db",
           // Ganti dengan ID dari `npx wrangler d1 create fotokopi-preview-db`
-          "database_id": "00000000-0000-0000-0000-000000000001",
+          "database_id": "9c448dea-63dd-4fbf-87c3-590630eabfd7",
           "migrations_dir": "migrations"
         }
       ]
