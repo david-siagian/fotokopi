@@ -168,7 +168,7 @@ const [menu, addonList] = await Promise.all([
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="label" for="new-price">Harga (Rp)</label>
-          <input class="input" type="number" inputmode="numeric" id="new-price" name="price" min="0" required />
+          <input class="input" type="number" inputmode="numeric" id="new-price" name="price" data-rupiah required />
         </div>
         <div>
           <label class="label" for="new-sort">Urutan</label>
@@ -198,7 +198,7 @@ const [menu, addonList] = await Promise.all([
       </div>
       <div>
         <label class="label" for="new-addon-price">Harga (Rp)</label>
-        <input class="input" type="number" inputmode="numeric" id="new-addon-price" name="price" min="0" required />
+        <input class="input" type="number" inputmode="numeric" id="new-addon-price" name="price" data-rupiah required />
       </div>
       <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
         <button class="btn-primary w-full">Tambah Add On</button>
@@ -219,7 +219,7 @@ const [menu, addonList] = await Promise.all([
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="label" for={`m-price-${m.id}`}>Harga (Rp)</label>
-              <input class="input" type="number" inputmode="numeric" id={`m-price-${m.id}`} name="price" value={m.price} min="0" required />
+              <input class="input" type="number" inputmode="numeric" id={`m-price-${m.id}`} name="price" data-rupiah value={m.price} required />
             </div>
             <div>
               <label class="label" for={`m-sort-${m.id}`}>Urutan</label>
@@ -259,7 +259,7 @@ const [menu, addonList] = await Promise.all([
           </div>
           <div>
             <label class="label" for={`a-price-${a.id}`}>Harga (Rp)</label>
-            <input class="input" type="number" inputmode="numeric" id={`a-price-${a.id}`} name="price" value={a.price} min="0" required />
+            <input class="input" type="number" inputmode="numeric" id={`a-price-${a.id}`} name="price" data-rupiah value={a.price} required />
           </div>
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" name="is_active" checked={a.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif
