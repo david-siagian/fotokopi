@@ -36,10 +36,22 @@ npm run dev                       # http://localhost:4321
 
 Keduanya didefinisikan di `wrangler.jsonc` (preview = `env.preview`).
 
-### CI (GitHub Actions)
+### CI/CD preview (GitHub Actions)
 
-Setiap push ke `dev`, `.github/workflows/build.yml` otomatis menjalankan `npm ci`, `npm run check`, dan `npm run build` dengan `CLOUDFLARE_ENV=preview`.
-Hasil build tersimpan sebagai artifact (7 hari). Workflow juga bisa dijalankan manual dari tab Actions.
+Setiap push ke `dev`, `.github/workflows/build.yml` otomatis:
+
+1. `npm ci`, `npm run check` (type check), `npm run build` dengan `CLOUDFLARE_ENV=preview`
+2. Migrasi D1 `fotokopi-preview-db` (`npm run db:migrate:preview`)
+3. `wrangler deploy` ke worker `fotokopi-dashboard-preview`
+
+Langkah 2 dan 3 hanya jalan kalau secret berikut sudah diisi di GitHub (Settings → Secrets and variables → Actions). Kalau belum, workflow hanya build.
+
+| Secret | Isi |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | API token Cloudflare dengan izin *Workers Scripts: Edit* dan *D1: Edit* (template "Edit Cloudflare Workers" + izin D1). KV dan Images tidak dipakai |
+| `CLOUDFLARE_ACCOUNT_ID` | Account ID Cloudflare (dashboard → Workers & Pages) |
+
+Hasil build juga tersimpan sebagai artifact selama 7 hari. Workflow bisa dijalankan manual dari tab Actions.
 
 ### Setup sekali di Cloudflare
 

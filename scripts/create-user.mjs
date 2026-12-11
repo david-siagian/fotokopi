@@ -66,6 +66,6 @@ const sql = [
 ].join(" ");
 
 const dbName = preview ? "fotokopi-preview-db" : "fotokopi-db";
-const target = [dbName, ...(preview ? ["--env", "preview"] : []), remote ? "--remote" : "--local"];
+const target = [dbName, "--config", "wrangler.jsonc", ...(preview ? ["--env", "preview"] : []), remote ? "--remote" : "--local"];
 execFileSync("npx", ["wrangler", "d1", "execute", ...target, "--command", sql], { stdio: "inherit" });
 console.log(`\nUser "${username}" siap dipakai di ${dbName} (${remote ? "remote" : "lokal"}).`);
