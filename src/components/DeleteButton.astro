@@ -7,14 +7,28 @@ interface Props {
   title: string;
   /** Keterangan data yang akan dihapus (nama, item, nominal, dst). */
   detail?: string;
+  /** Hapus beberapa baris sekaligus (mis. satu pesanan); dikirim sebagai `ids`. */
+  ids?: number[];
+  /** Tampilan ikon tempat sampah (setara tinggi tombol lain), bukan ✕. */
+  icon?: boolean;
 }
-const { intent, id, title, detail } = Astro.props;
+const { intent, id, title, detail, ids, icon = false } = Astro.props;
 ---
 
-<form method="post" class="inline" data-confirm-title={title} data-confirm-detail={detail}>
+<form method="post" class={icon ? "" : "inline"} data-confirm-title={title} data-confirm-detail={detail}>
   <input type="hidden" name="intent" value={intent} />
-  <input type="hidden" name="id" value={id} />
-  <button class="btn-danger -my-2 md:my-0" aria-label="Hapus" title="Hapus">✕</button>
+  {ids ? <input type="hidden" name="ids" value={ids.join(",")} /> : <input type="hidden" name="id" value={id} />}
+  {
+    icon ? (
+      <button class="btn-secondary w-11 px-0 text-red-700 hover:bg-red-50" aria-label="Hapus" title="Hapus">
+        <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+        </svg>
+      </button>
+    ) : (
+      <button class="btn-danger -my-2 md:my-0" aria-label="Hapus" title="Hapus">✕</button>
+    )
+  }
 </form>
 
 <script>

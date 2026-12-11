@@ -1,12 +1,14 @@
 ---
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import StatCard from "../../components/StatCard.astro";
 import DateField from "../../components/DateField.astro";
+import DeleteButton from "../../components/DeleteButton.astro";
+import Sheet from "../../components/Sheet.astro";
 import StatusConfirm from "../../components/StatusConfirm.astro";
 import { getDb } from "../../db/client";
-import { sales } from "../../db/schema";
-import { addonDistribution, getSalesByDate, groupOrders, itemDistribution, type OrderStatus } from "../../db/queries";
+import { addons, menuItems, saleAddons, sales } from "../../db/schema";
+import { addonDistribution, getActiveAddons, getActiveMenu, getSalesByDate, groupOrders, itemDistribution, type OrderStatus } from "../../db/queries";
 import { isIsoDate, number, rupiah, shiftDate, shortDate, timeWIB, todayWIB, weekdayName } from "../../lib/format";
 import { setFlash, takeFlash } from "../../lib/flash";
 
@@ -46,12 +48,76 @@ if (Astro.request.method === "POST") {
   } else if (ids.length && intent === "pay_all") {
     await db.update(sales).set({ paidAt: now }).where(inArray(sales.id, ids));
     setFlash(Astro.cookies, { type: "success", message: "Semua pesanan ditandai lunas." });
+  } else if (ids.length && intent === "delete_order") {
+    await db.delete(sales).where(inArray(sales.id, ids));
+    setFlash(Astro.cookies, { type: "success", message: "Pesanan dihapus." });
+    return Astro.redirect(pageUrl(date));
+  } else if (ids.length && intent === "edit_order") {
+    const buyerName = String(form.get("buyer_name") ?? "").trim();
+    const notes = String(form.get("notes") ?? "").trim();
+    const fail = (message: string) => {
+      setFlash(Astro.cookies, { type: "error", message });
+      return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
+    };
+    if (!buyerName || buyerName.length > 80) return fail("Nama pemesan wajib diisi (maks. 80 huruf).");
+    if (notes.length > 200) return fail("Keterangan maksimal 200 huruf.");
+
+    const existing = await db.select().from(sales).where(inArray(sales.id, ids));
+    const keep = existing.filter((r) => form.get(`remove_${r.id}`) !== "1");
+    if (existing.length === 0) return fail("Pesanan tidak ditemukan.");
+    if (keep.length === 0) return fail("Minimal satu item. Untuk membatalkan pesanan, pakai tombol hapus.");
+
+    const menuIds = [...new Set(keep.map((r) => r.menuItemId).filter((n): n is number => n !== null))];
+    const [menuRows, activeAddons, currentAddons] = await Promise.all([
+      menuIds.length ? db.select().from(menuItems).where(inArray(menuItems.id, menuIds)) : Promise.resolve([]),
+      db.select().from(addons).where(eq(addons.isActive, true)),
+      db.select().from(saleAddons).where(inArray(saleAddons.saleId, keep.map((r) => r.id))),
+    ]);
+    const menuById = new Map(menuRows.map((m) => [m.id, m]));
+    const activeIds = new Set(activeAddons.map((a) => a.id));
+
+    // Validasi semua baris dulu agar perubahan tidak tersimpan setengah.
+    const plans: { id: number; qty: number; variant: string | null; drop: number[]; add: typeof activeAddons }[] = [];
+    for (const r of keep) {
+      const qty = Number(form.get(`qty_${r.id}`));
+      if (!Number.isInteger(qty) || qty < 1 || qty > 100) return fail(`Jumlah ${r.itemName} harus 1–100.`);
+      let variant = r.variant;
+      const item = r.menuItemId !== null ? menuById.get(r.menuItemId) : undefined;
+      if (item && item.options.length) {
+        const chosen = item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? ""));
+        const bad = item.options.findIndex((g, i) => !g.choices.includes(chosen[i]));
+        if (bad >= 0) return fail(`Pilih ${item.options[bad].name.toLowerCase()} untuk ${item.name}.`);
+        variant = chosen.join(" · ");
+      }
+      const wanted = new Set(form.getAll(`addon_${r.id}`).map(Number));
+      const have = currentAddons.filter((a) => a.saleId === r.id);
+      const haveIds = new Set(have.map((a) => a.addonId));
+      plans.push({
+        id: r.id,
+        qty,
+        variant,
+        // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
+        drop: have.filter((a) => a.addonId !== null && activeIds.has(a.addonId) && !wanted.has(a.addonId)).map((a) => a.id),
+        add: activeAddons.filter((a) => wanted.has(a.id) && !haveIds.has(a.id)),
+      });
+    }
+
+    const removeIds = existing.filter((r) => form.get(`remove_${r.id}`) === "1").map((r) => r.id);
+    if (removeIds.length) await db.delete(sales).where(inArray(sales.id, removeIds));
+    for (const p of plans) {
+      await db.update(sales).set({ buyerName, notes: notes || null, qty: p.qty, variant: p.variant }).where(eq(sales.id, p.id));
+      if (p.drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, p.drop));
+      if (p.add.length) {
+        await db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })));
+      }
+    }
+    setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
   }
   return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
 }
 
 const flash = takeFlash(Astro.cookies);
-const rows = await getSalesByDate(db, date);
+const [rows, menu, addonList] = await Promise.all([getSalesByDate(db, date), getActiveMenu(db), getActiveAddons(db)]);
 const orders = groupOrders(rows);
 const shown = orders.filter((o) =>
   filter === "proses" ? !o.ready : filter === "belum-lunas" ? !o.paid : filter === "selesai" ? o.status === "selesai" : true,
@@ -72,6 +138,28 @@ const counts: Record<Filter, number> = {
   proses: notReady.length,
   "belum-lunas": unpaid.length,
   selesai: orders.filter((o) => o.status === "selesai").length,
+};
+// Data untuk lembar edit (diisi lewat JS agar tidak ada satu dialog per pesanan).
+const editData = {
+  addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
+  orders: Object.fromEntries(
+    orders.map((o) => [
+      `o-${o.ids[0]}`,
+      {
+        ids: o.ids,
+        buyerName: o.buyerName,
+        notes: o.notes.join(" / "),
+        rows: o.rows.map((r) => ({
+          id: r.id,
+          name: r.itemName,
+          qty: r.qty,
+          variant: r.variant,
+          options: (r.menuItemId !== null ? menu.find((m) => m.id === r.menuItemId)?.options : undefined) ?? [],
+          addonIds: r.addons.map((a) => a.id).filter((n): n is number => n !== null),
+        })),
+      },
+    ]),
+  ),
 };
 const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : weekdayName(date);
 const statusStyle: Record<OrderStatus, string> = {
@@ -224,7 +312,7 @@ const statusStyle: Record<OrderStatus, string> = {
             {o.notes.map((n) => (
               <p class="mt-1.5 text-sm text-stone-500 italic">“{n}”</p>
             ))}
-            <div class="mt-3 grid grid-cols-2 gap-2">
+            <div class="mt-3 grid grid-cols-[1fr_1fr_auto_auto] gap-2">
               {[
                 { intent: "set_paid", done: o.paid, at: o.paidAt, label: "Lunas", tone: "paid", ask: "Tandai lunas?", ok: "Ya, lunas", undo: "Batalkan status lunas?" },
                 { intent: "set_ready", done: o.ready, at: o.readyAt, label: "Siap", tone: "ready", ask: "Tandai siap?", ok: "Ya, siap", undo: "Batalkan status siap?" },
@@ -242,17 +330,30 @@ const statusStyle: Record<OrderStatus, string> = {
                   <input type="hidden" name="anchor" value={anchor} />
                   <button
                     class:list={[
-                      "btn w-full",
+                      "btn w-full px-2 text-sm whitespace-nowrap md:px-2",
                       b.done ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-white text-stone-700 ring-1 ring-black/15 hover:bg-stone-50",
                     ]}
                     aria-pressed={b.done ? "true" : "false"}
                   >
                     {b.done ? "✓ " : ""}
                     {b.label}
-                    {b.done && b.at && <span class="text-xs font-normal text-white/80">{timeWIB(b.at)}</span>}
+                    {b.done && b.at && <span class="hidden text-xs font-normal text-white/80 min-[400px]:inline">{timeWIB(b.at)}</span>}
                   </button>
                 </form>
               ))}
+              <button type="button" class="btn-secondary w-11 px-0" data-edit={anchor} aria-label="Edit pesanan" title="Edit">
+                <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" />
+                </svg>
+              </button>
+              <DeleteButton
+                icon
+                intent="delete_order"
+                id={o.ids[0]}
+                ids={o.ids}
+                title="Hapus pesanan?"
+                detail={`${o.buyerName} · ${o.cups} cup · ${rupiah(o.total)}`}
+              />
             </div>
           </li>
         );
@@ -261,6 +362,27 @@ const statusStyle: Record<OrderStatus, string> = {
   </ul>
 
   <StatusConfirm />
+
+  <Sheet id="edit-sheet" title="Edit Pesanan">
+    <form method="post" id="edit-form" class="space-y-4">
+      <input type="hidden" name="intent" value="edit_order" />
+      <input type="hidden" name="ids" />
+      <input type="hidden" name="anchor" />
+      <div>
+        <label class="label" for="edit_buyer">Nama pemesan</label>
+        <input class="input" id="edit_buyer" name="buyer_name" required maxlength="80" autocomplete="off" autocapitalize="words" />
+      </div>
+      <div id="edit-rows" class="space-y-3"></div>
+      <div>
+        <label class="label" for="edit_notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
+        <textarea class="input" id="edit_notes" name="notes" rows="2" maxlength="200"></textarea>
+      </div>
+      <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white/90 px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur">
+        <button class="btn-primary w-full">Simpan perubahan</button>
+      </div>
+    </form>
+  </Sheet>
+  <script is:inline id="edit-data" type="application/json" set:html={JSON.stringify(editData).replace(/</g, "\\u003c")} />
   <a class="fab md:hidden" href={`/dashboard?date=${date}#tambah`} aria-label="Tambah pesanan">+</a>
 </Layout>
 
@@ -268,6 +390,76 @@ const statusStyle: Record<OrderStatus, string> = {
   const dateInput = document.querySelector<HTMLInputElement>("#date");
   dateInput?.addEventListener("change", () => {
     if (dateInput.value) (document.querySelector("#date-form") as HTMLFormElement).submit();
+  });
+
+  type EditRow = { id: number; name: string; qty: number; variant: string | null; options: { name: string; choices: string[] }[]; addonIds: number[] };
+  type EditData = {
+    addons: { id: number; name: string; price: number }[];
+    orders: Record<string, { ids: number[]; buyerName: string; notes: string; rows: EditRow[] }>;
+  };
+  const editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
+  const editSheet = document.querySelector<HTMLDialogElement>("#edit-sheet")!;
+  const editForm = document.querySelector<HTMLFormElement>("#edit-form")!;
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+
+  function rowHtml(r: EditRow) {
+    const parts = (r.variant ?? "").split(" · ");
+    const useParts = parts.length === r.options.length;
+    const selects = r.options
+      .map((g, i) => {
+        const cur = useParts ? parts[i] : "";
+        return `<div><label class="label" for="opt_${r.id}_${i}">${esc(g.name)}</label>
+          <select class="input" id="opt_${r.id}_${i}" name="opt_${r.id}_${i}" required>
+            ${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(c)}</option>`).join("")}
+          </select></div>`;
+      })
+      .join("");
+    const addons = editData.addons
+      .map(
+        (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
+          <input type="checkbox" class="sr-only" name="addon_${r.id}" value="${a.id}"${r.addonIds.includes(a.id) ? " checked" : ""} />
+          <span class="flex-1">${esc(a.name)}</span><span class="opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
+      )
+      .join("");
+    return `<fieldset class="space-y-3 rounded-2xl bg-stone-50 p-3" data-row>
+      <div class="flex items-center justify-between gap-3">
+        <p class="font-semibold">${esc(r.name)}${!r.options.length && r.variant ? ` <span class="font-normal text-stone-500">(${esc(r.variant)})</span>` : ""}</p>
+        <label class="inline-flex cursor-pointer items-center gap-1.5 text-sm text-red-700">
+          <input type="checkbox" name="remove_${r.id}" value="1" class="size-4 accent-red-600" data-remove /> Hapus item
+        </label>
+      </div>
+      <div data-row-body class="space-y-3">
+        ${selects ? `<div class="grid grid-cols-2 gap-3">${selects}</div>` : ""}
+        <div><label class="label" for="qty_${r.id}">Jumlah</label>
+          <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
+        ${addons ? `<div><p class="label">Add on</p><div class="grid gap-2">${addons}</div></div>` : ""}
+      </div>
+    </fieldset>`;
+  }
+
+  document.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-edit]");
+    if (!btn) return;
+    const key = btn.dataset.edit!;
+    const o = editData.orders[key];
+    if (!o) return;
+    (editForm.elements.namedItem("ids") as HTMLInputElement).value = o.ids.join(",");
+    (editForm.elements.namedItem("anchor") as HTMLInputElement).value = key;
+    (editForm.elements.namedItem("buyer_name") as HTMLInputElement).value = o.buyerName;
+    (editForm.elements.namedItem("notes") as HTMLTextAreaElement).value = o.notes;
+    editForm.querySelector("#edit-rows")!.innerHTML = o.rows.map(rowHtml).join("");
+    document.querySelectorAll<HTMLDialogElement>("dialog.sheet[open]").forEach((d) => d.close());
+    editSheet.showModal();
+  });
+
+  // Item yang ditandai hapus: isian-nya diredupkan dan tidak divalidasi.
+  editForm.addEventListener("change", (e) => {
+    const c = e.target as HTMLInputElement;
+    if (!c.matches("[data-remove]")) return;
+    const body = c.closest("[data-row]")!.querySelector<HTMLElement>("[data-row-body]")!;
+    body.classList.toggle("opacity-40", c.checked);
+    body.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select").forEach((el) => (el.disabled = c.checked));
   });
 
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,

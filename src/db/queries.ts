@@ -3,7 +3,7 @@ import type { Db } from "./client";
 import { addons, capitalExpenses, menuItems, saleAddons, sales, type ExpenseCategory } from "./schema";
 
 export type SaleRow = typeof sales.$inferSelect & {
-  addons: { name: string; price: number }[];
+  addons: { id: number | null; name: string; price: number }[];
   addonsTotal: number;
   /** (harga item + add on) × qty */
   total: number;
@@ -13,16 +13,16 @@ export async function getSalesByDate(db: Db, date: string): Promise<SaleRow[]> {
   const [rows, addonRows] = await Promise.all([
     db.select().from(sales).where(eq(sales.saleDate, date)).orderBy(asc(sales.createdAt), asc(sales.id)),
     db
-      .select({ saleId: saleAddons.saleId, name: saleAddons.addonName, price: saleAddons.addonPrice })
+      .select({ saleId: saleAddons.saleId, id: saleAddons.addonId, name: saleAddons.addonName, price: saleAddons.addonPrice })
       .from(saleAddons)
       .innerJoin(sales, eq(sales.id, saleAddons.saleId))
       .where(eq(sales.saleDate, date)),
   ]);
 
-  const bySale = new Map<number, { name: string; price: number }[]>();
+  const bySale = new Map<number, { id: number | null; name: string; price: number }[]>();
   for (const a of addonRows) {
     const list = bySale.get(a.saleId) ?? [];
-    list.push({ name: a.name, price: a.price });
+    list.push({ id: a.id, name: a.name, price: a.price });
     bySale.set(a.saleId, list);
   }
 
