@@ -21,8 +21,9 @@ const totals = rows.reduce(
     cups: t.cups + r.cups,
     revenue: t.revenue + r.revenue,
     capital: t.capital + r.capital,
+    unpaid: t.unpaid + r.unpaid,
   }),
-  { transactions: 0, cups: 0, revenue: 0, capital: 0 },
+  { transactions: 0, cups: 0, revenue: 0, capital: 0, unpaid: 0 },
 );
 const netProfit = totals.revenue - totals.capital;
 const salesDays = rows.filter((r) => r.transactions > 0).length;
@@ -35,7 +36,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
     <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Rekapitulasi</h1>
   </div>
 
-  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-5">
     <div class="col-span-2 lg:col-span-1">
       <StatCard
         label="Laba bersih"
@@ -46,7 +47,13 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
     </div>
     <StatCard label="Total penjualan" value={rupiah(totals.revenue)} hint={`${number(totals.transactions)} transaksi · ${number(totals.cups)} cup`} />
     <StatCard label="Total modal" value={rupiah(totals.capital)} />
-    <div class="col-span-2 lg:col-span-1">
+    <StatCard
+      label="Piutang"
+      value={rupiah(totals.unpaid)}
+      hint={totals.unpaid ? "Belum lunas, sudah masuk total penjualan" : "Semua penjualan sudah lunas"}
+      tone={totals.unpaid ? "negative" : "default"}
+    />
+    <div>
       <StatCard label="Rata-rata omzet / hari" value={rupiah(salesDays ? Math.round(totals.revenue / salesDays) : 0)} hint={`${salesDays} hari berjualan`} />
     </div>
   </section>
@@ -76,6 +83,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
                   <div>
                     <dt class="text-stone-500">Penjualan</dt>
                     <dd class="text-sm font-medium tabular-nums">{rupiah(r.revenue)}</dd>
+                    {r.unpaid > 0 && <dd class="text-[11px] text-amber-700 tabular-nums">{rupiah(r.unpaid)} belum lunas</dd>}
                   </div>
                   <div>
                     <dt class="text-stone-500">Modal</dt>
@@ -99,6 +107,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
       rows.length > 0 && (
         <div class="space-y-1 border-t border-black/10 px-4 py-3 font-semibold md:hidden">
           <div class="flex justify-between"><span>Total penjualan</span><span class="tabular-nums">{rupiah(totals.revenue)}</span></div>
+          {totals.unpaid > 0 && <div class="flex justify-between text-amber-700"><span>Belum lunas</span><span class="tabular-nums">{rupiah(totals.unpaid)}</span></div>}
           <div class="flex justify-between"><span>Total modal</span><span class="tabular-nums">{rupiah(totals.capital)}</span></div>
           <div class:list={["flex justify-between border-t border-black/5 pt-1", signed(netProfit)]}><span>Laba bersih</span><span class="tabular-nums">{rupiah(netProfit)}</span></div>
         </div>
@@ -116,6 +125,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
                 <th class="num">Transaksi</th>
                 <th class="num">Cup</th>
                 <th class="num">Penjualan</th>
+                <th class="num">Piutang</th>
                 <th class="num">Modal</th>
                 <th class="num">Selisih Harian</th>
                 <th class="num">Laba Kumulatif</th>
@@ -135,6 +145,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
                     <td class="num">{number(r.transactions)}</td>
                     <td class="num">{number(r.cups)}</td>
                     <td class="num">{rupiah(r.revenue)}</td>
+                    <td class:list={["num", r.unpaid && "text-amber-700"]}>{r.unpaid ? rupiah(r.unpaid) : <span class="text-stone-400">–</span>}</td>
                     <td class="num">{r.capital ? rupiah(r.capital) : <span class="text-stone-400">–</span>}</td>
                     <td class:list={["num font-medium", signed(diff)]}>{rupiah(diff)}</td>
                     <td class:list={["num", signed(cum)]}>{rupiah(cum)}</td>
@@ -148,6 +159,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
                 <td class="num">{number(totals.transactions)}</td>
                 <td class="num">{number(totals.cups)}</td>
                 <td class="num">{rupiah(totals.revenue)}</td>
+                <td class="num">{rupiah(totals.unpaid)}</td>
                 <td class="num">{rupiah(totals.capital)}</td>
                 <td class:list={["num", signed(netProfit)]} colspan="2">
                   Laba bersih: {rupiah(netProfit)}

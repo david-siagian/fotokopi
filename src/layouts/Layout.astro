@@ -2,6 +2,9 @@
 import "../styles/global.css";
 import type { Flash } from "../lib/flash";
 import SelectEnhance from "../components/SelectEnhance.astro";
+import { getDb } from "../db/client";
+import { countPendingOrders } from "../db/queries";
+import { todayWIB } from "../lib/format";
 
 interface Props {
   title: string;
@@ -12,10 +15,14 @@ const { title, flash, bare = false } = Astro.props;
 const path = Astro.url.pathname;
 const nav = [
   { href: "/dashboard", label: "Penjualan", icon: "M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v2 M12 3v2" },
+  { href: "/dashboard/pesanan", label: "Pesanan", icon: "M9 3h6v3H9z M8 4.5H5.5v16h13v-16H16 M9 13l2 2 4-4" },
   { href: "/dashboard/modal", label: "Modal", icon: "M3 7v11a2 2 0 0 0 2 2h14V9H5a2 2 0 0 1-2-2zm0 0a2 2 0 0 1 2-2h12v4 M16 14.5h2" },
   { href: "/dashboard/rekap", label: "Rekap", icon: "M5 20v-9 M12 20V4 M19 20v-6" },
   { href: "/dashboard/menu", label: "Menu", icon: "M5 7h14 M5 12h14 M5 17h9" },
 ];
+// Angka kecil di menu Pesanan: jumlah pembeli hari ini yang pesanannya belum siap.
+const pending = !bare && Astro.locals.user ? await countPendingOrders(getDb(), todayWIB()) : 0;
+const badge = (href: string) => (href === "/dashboard/pesanan" && pending > 0 ? pending : 0);
 const isActive = (href: string) => (href === "/dashboard" ? path === href || path === `${href}/` : path.startsWith(href));
 ---
 
@@ -49,6 +56,11 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                     aria-current={isActive(n.href) ? "page" : undefined}
                   >
                     {n.label}
+                    {badge(n.href) > 0 && (
+                      <span class="ml-1.5 inline-grid min-w-5 place-items-center rounded-full bg-amber-500 px-1.5 text-[11px] leading-5 font-semibold text-white tabular-nums">
+                        {badge(n.href)}
+                      </span>
+                    )}
                   </a>
                 ))}
               </nav>
@@ -66,7 +78,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
           </header>
 
           <nav
-            class="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-black/5 bg-white/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+            class="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-black/5 bg-white/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
             aria-label="Menu utama"
           >
             {nav.map((n) => (
@@ -78,7 +90,12 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                 ]}
                 aria-current={isActive(n.href) ? "page" : undefined}
               >
-                <span class:list={["grid h-7 w-12 place-items-center rounded-full transition", isActive(n.href) && "bg-stone-900/8"]}>
+                <span class:list={["relative grid h-7 w-12 place-items-center rounded-full transition", isActive(n.href) && "bg-stone-900/8"]}>
+                  {badge(n.href) > 0 && (
+                    <span class="absolute -top-1 right-0.5 grid min-w-4.5 place-items-center rounded-full bg-amber-500 px-1 text-[10px] leading-4.5 font-semibold text-white tabular-nums">
+                      {badge(n.href)}
+                    </span>
+                  )}
                   <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width={isActive(n.href) ? 2.2 : 1.8} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d={n.icon} />
                   </svg>
