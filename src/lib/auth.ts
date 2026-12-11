@@ -1,5 +1,5 @@
 import type { AstroCookies } from "astro";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { sessions, users } from "../db/schema";
 
@@ -98,4 +98,25 @@ export async function destroySession(db: Db, cookies: AstroCookies) {
   const token = cookies.get(SESSION_COOKIE)?.value;
   if (token) await db.delete(sessions).where(eq(sessions.id, await sha256Hex(token)));
   cookies.delete(SESSION_COOKIE, { path: "/" });
+}
+
+export const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,32}$/;
+
+export async function countUsers(db: Db): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`count(*)` }).from(users);
+  return row?.n ?? 0;
+}
+
+/**
+ * Membuat admin pertama. Insert bersifat atomik ("hanya jika tabel users kosong"),
+ * jadi dua permintaan bersamaan tidak bisa sama-sama lolos.
+ */
+export async function createFirstUser(db: Db, username: string, password: string): Promise<number | null> {
+  const passwordHash = await hashPassword(password);
+  const res = await db.run(
+    sql`INSERT INTO users (username, password_hash) SELECT ${username}, ${passwordHash} WHERE NOT EXISTS (SELECT 1 FROM users)`,
+  );
+  if (!res.meta.changes) return null;
+  const user = await db.query.users.findFirst({ where: eq(users.username, username) });
+  return user?.id ?? null;
 }

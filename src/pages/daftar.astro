@@ -1,0 +1,66 @@
+---
+import { z } from "zod";
+import Layout from "../layouts/Layout.astro";
+import { getDb } from "../db/client";
+import { countUsers, createFirstUser, createSession, USERNAME_RE } from "../lib/auth";
+import { firstIssue } from "../lib/flash";
+
+const db = getDb();
+// Hanya terbuka selama belum ada akun. Setelahnya, akun baru dibuat dari /dashboard/pengguna.
+if ((await countUsers(db)) > 0) return Astro.redirect(Astro.locals.user ? "/dashboard/pengguna" : "/login");
+
+const Input = z
+  .object({
+    username: z.string().trim().regex(USERNAME_RE, "Username 3-32 karakter: huruf, angka, titik, minus, underscore"),
+    password: z.string().min(8, "Password minimal 8 karakter").max(200),
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, { message: "Konfirmasi password tidak sama", path: ["confirm"] });
+
+let error: string | null = null;
+let username = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  username = String(form.get("username") ?? "").trim();
+  const parsed = Input.safeParse({ username, password: form.get("password"), confirm: form.get("confirm") });
+  if (!parsed.success) {
+    error = firstIssue(parsed.error);
+  } else {
+    const id = await createFirstUser(db, parsed.data.username, parsed.data.password);
+    if (id) {
+      await createSession(db, Astro.cookies, id);
+      return Astro.redirect("/dashboard");
+    }
+    return Astro.redirect("/login");
+  }
+  Astro.response.status = 400;
+}
+---
+
+<Layout title="Buat Admin Pertama" bare>
+  <div class="flex min-h-screen items-center justify-center py-10">
+    <div class="w-full max-w-sm">
+      <div class="mb-6 text-center">
+        <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-maroon-800 text-2xl text-cream-50">☕</div>
+        <h1 class="text-2xl font-bold text-maroon-800">Buat Admin Pertama</h1>
+        <p class="text-sm text-stone-500">Halaman ini hanya tampil selama belum ada akun.</p>
+      </div>
+      <form method="post" class="card space-y-4 p-6">
+        {error && <p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>}
+        <div>
+          <label class="label" for="username">Username</label>
+          <input class="input" id="username" name="username" autocomplete="username" required value={username} autofocus />
+        </div>
+        <div>
+          <label class="label" for="password">Password</label>
+          <input class="input" id="password" name="password" type="password" autocomplete="new-password" minlength="8" required />
+        </div>
+        <div>
+          <label class="label" for="confirm">Ulangi password</label>
+          <input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" required />
+        </div>
+        <button class="btn-primary w-full">Buat Akun</button>
+      </form>
+    </div>
+  </div>
+</Layout>
