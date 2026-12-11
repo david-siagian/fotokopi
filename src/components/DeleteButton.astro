@@ -1,24 +1,111 @@
 ---
+// Tombol hapus + konfirmasi memakai lembar (dialog) sendiri, bukan window.confirm bawaan browser.
 interface Props {
   intent: string;
   id: number;
-  confirm: string;
+  /** Judul konfirmasi, mis. "Hapus pesanan?" */
+  title: string;
+  /** Keterangan data yang akan dihapus (nama, item, nominal, dst). */
+  detail?: string;
 }
-const { intent, id, confirm } = Astro.props;
+const { intent, id, title, detail } = Astro.props;
 ---
 
-<form method="post" class="inline" data-confirm={confirm}>
+<form method="post" class="inline" data-confirm-title={title} data-confirm-detail={detail}>
   <input type="hidden" name="intent" value={intent} />
   <input type="hidden" name="id" value={id} />
   <button class="btn-danger -my-2 md:my-0" aria-label="Hapus" title="Hapus">✕</button>
 </form>
 
 <script>
-  document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((f) => {
+  const TRASH =
+    '<svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+
+  let dlg: HTMLDialogElement | null = null;
+  let pending: HTMLFormElement | null = null;
+
+  function close() {
+    const d = dlg;
+    if (!d || !d.open || d.classList.contains("closing")) return;
+    d.classList.add("closing");
+    setTimeout(() => {
+      d.close();
+      d.classList.remove("closing");
+    }, 170);
+  }
+
+  function getDialog() {
+    if (dlg) return dlg;
+    dlg = document.createElement("dialog");
+    dlg.className = "sheet confirm-sheet";
+    dlg.setAttribute("role", "alertdialog");
+    dlg.setAttribute("aria-labelledby", "confirm-title");
+    dlg.setAttribute("aria-describedby", "confirm-detail");
+    dlg.innerHTML = `
+      <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
+      <div class="px-5 pt-5 pb-5 text-center md:pt-6">
+        <div class="mx-auto grid size-12 place-items-center rounded-full bg-red-50 text-red-600">${TRASH}</div>
+        <h2 id="confirm-title" class="mt-3 text-xl font-semibold tracking-tight text-stone-900"></h2>
+        <p id="confirm-detail" class="mt-1.5 text-sm break-words text-stone-500"></p>
+        <p class="mt-1 text-xs text-stone-400">Data yang dihapus tidak bisa dikembalikan.</p>
+        <div class="mt-6 grid grid-cols-2 gap-2">
+          <button type="button" data-confirm-cancel class="btn-secondary w-full">Batal</button>
+          <button type="button" data-confirm-ok class="btn w-full bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-200">Ya, hapus</button>
+        </div>
+      </div>`;
+    document.body.append(dlg);
+
+    dlg.querySelector("[data-confirm-cancel]")!.addEventListener("click", close);
+    dlg.querySelector<HTMLButtonElement>("[data-confirm-ok]")!.addEventListener("click", (e) => {
+      const f = pending;
+      if (!f) return;
+      const btn = e.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      btn.textContent = "Menghapus…";
+      f.dataset.confirmed = "1";
+      f.requestSubmit();
+    });
+    // Klik di latar belakang menutup dialog.
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg) close();
+    });
+    // Esc ikut memakai animasi tutup.
+    dlg.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      close();
+    });
+    return dlg;
+  }
+
+  function ask(f: HTMLFormElement) {
+    const d = getDialog();
+    pending = f;
+    d.querySelector("#confirm-title")!.textContent = f.dataset.confirmTitle ?? "Hapus data?";
+    const detail = d.querySelector<HTMLElement>("#confirm-detail")!;
+    detail.textContent = f.dataset.confirmDetail ?? "";
+    detail.hidden = !f.dataset.confirmDetail;
+    const ok = d.querySelector<HTMLButtonElement>("[data-confirm-ok]")!;
+    ok.disabled = false;
+    ok.textContent = "Ya, hapus";
+    d.showModal();
+    d.querySelector<HTMLButtonElement>("[data-confirm-cancel]")!.focus();
+  }
+
+  // Halaman dipulihkan dari cache (tombol Kembali): tutup dialog dan minta konfirmasi lagi.
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    if (pending) delete pending.dataset.confirmed;
+    pending = null;
+    dlg?.close();
+  });
+
+  document.querySelectorAll<HTMLFormElement>("form[data-confirm-title]").forEach((f) => {
     if (f.dataset.bound) return;
     f.dataset.bound = "1";
     f.addEventListener("submit", (e) => {
-      if (!window.confirm(f.dataset.confirm)) e.preventDefault();
+      if (f.dataset.confirmed) return;
+      e.preventDefault();
+      ask(f);
     });
   });
 </script>

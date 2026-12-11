@@ -195,7 +195,7 @@ const isToday = date === today;
                   {rupiah(r.itemPrice)}
                   {r.qty > 1 ? ` × ${r.qty}` : ""} · input {timeWIB(r.createdAt)}
                 </span>
-                <DeleteButton intent="delete_sale" id={r.id} confirm={`Hapus penjualan ${r.buyerName} (${r.itemName})?`} />
+                <DeleteButton intent="delete_sale" id={r.id} title="Hapus pesanan?" detail={`${r.buyerName} · ${r.itemName}${r.qty > 1 ? ` × ${r.qty}` : ""} · ${rupiah(r.total)}`} />
               </div>
             </li>
           ))
@@ -261,7 +261,7 @@ const isToday = date === today;
                     </td>
                     <td class="num font-semibold">{rupiah(r.total)}</td>
                     <td class="text-right">
-                      <DeleteButton intent="delete_sale" id={r.id} confirm={`Hapus penjualan ${r.buyerName} (${r.itemName})?`} />
+                      <DeleteButton intent="delete_sale" id={r.id} title="Hapus pesanan?" detail={`${r.buyerName} · ${r.itemName}${r.qty > 1 ? ` × ${r.qty}` : ""} · ${rupiah(r.total)}`} />
                     </td>
                   </tr>
                 ))}
