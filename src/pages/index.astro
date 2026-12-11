@@ -28,21 +28,26 @@ if (Astro.request.method === "POST") {
   const lines: Line[] = [];
   let error: string | null = parsed.success ? null : firstIssue(parsed.error);
 
-  for (const item of menu) {
+  const indices = [...new Set([...form.keys()].map((k) => /^item_(\d+)$/.exec(k)?.[1]).filter((v): v is string => !!v))].slice(0, 20);
+  for (const n of indices) {
     if (error) break;
-    const qty = Math.floor(Number(form.get(`qty_${item.id}`) || 0));
-    if (!Number.isFinite(qty) || qty <= 0) continue;
-    if (qty > 50) {
-      error = `Jumlah ${item.name} maksimal 50.`;
+    const item = menu.find((m) => String(m.id) === String(form.get(`item_${n}`)));
+    if (!item) {
+      error = "Menu tidak ditemukan atau sudah tidak tersedia.";
       break;
     }
-    const chosen = item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? ""));
+    const qty = Math.floor(Number(form.get(`qty_${n}`) || 1));
+    if (!Number.isFinite(qty) || qty < 1 || qty > 50) {
+      error = `Jumlah ${item.name} harus 1–50.`;
+      break;
+    }
+    const chosen = item.options.map((_, i) => String(form.get(`opt_${n}_${i}`) ?? ""));
     const bad = item.options.findIndex((g, i) => !g.choices.includes(chosen[i]));
     if (bad >= 0) {
       error = `Pilih ${item.options[bad].name.toLowerCase()} untuk ${item.name}.`;
       break;
     }
-    const ids = new Set(form.getAll(`addon_${item.id}`).map(String));
+    const ids = new Set(form.getAll(`addon_${n}`).map(String));
     lines.push({
       item,
       qty,
@@ -50,7 +55,7 @@ if (Astro.request.method === "POST") {
       addons: addonList.filter((a) => ids.has(String(a.id))),
     });
   }
-  if (!error && lines.length === 0) error = "Pilih minimal satu menu.";
+  if (!error && lines.length === 0) error = "Tambahkan minimal satu menu.";
 
   if (error || !parsed.success) {
     setFlash(Astro.cookies, { type: "error", message: error ?? "Input tidak valid" });
@@ -119,7 +124,7 @@ const isAdmin = !!Astro.locals.user;
   <div class="mx-auto max-w-3xl pb-32">
     <div class="mb-4">
       <h1 class="text-2xl font-bold tracking-tight text-maroon-800">Pesan Kopi</h1>
-      <p class="text-sm text-stone-500">Pilih menu, isi namamu, lalu kirim pesanan.</p>
+      <p class="text-sm text-stone-500">Isi namamu, lalu pilih menu yang ingin dipesan.</p>
     </div>
 
     {menu.length === 0 && <p class="card px-4 py-10 text-center text-stone-500">Menu belum tersedia.</p>}
@@ -131,72 +136,21 @@ const isAdmin = !!Astro.locals.user;
             <input name="website" tabindex="-1" autocomplete="off" />
           </div>
 
-          <ul class="space-y-3">
-            {menu.map((m) => (
-              <li class="card p-4" data-item data-price={m.price}>
-                <div class="flex items-start justify-between gap-3">
-                  <div class="min-w-0">
-                    <p class="font-semibold">{m.name}</p>
-                    {m.description && <p class="text-sm text-stone-500">{m.description}</p>}
-                    <p class="mt-0.5 text-sm font-medium text-maroon-700 tabular-nums">{rupiah(m.price)}</p>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-1.5">
-                    <button type="button" class="btn-secondary w-11 px-0 text-xl" data-step="-1" aria-label={`Kurangi ${m.name}`}>−</button>
-                    <input
-                      class="input w-14 text-center"
-                      type="number"
-                      inputmode="numeric"
-                      name={`qty_${m.id}`}
-                      min="0"
-                      max="50"
-                      value="0"
-                      aria-label={`Jumlah ${m.name}`}
-                    />
-                    <button type="button" class="btn-secondary w-11 px-0 text-xl" data-step="1" aria-label={`Tambah ${m.name}`}>+</button>
-                  </div>
-                </div>
-
-                <div class="mt-3 space-y-3 border-t border-cream-200 pt-3" data-details hidden>
-                  {m.options.length > 0 && (
-                    <div class="grid grid-cols-2 gap-3">
-                      {m.options.map((g, i) => (
-                        <div>
-                          <label class="label" for={`opt_${m.id}_${i}`}>{g.name}</label>
-                          <select class="input" id={`opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`}>
-                            {g.choices.map((c) => <option value={c}>{c}</option>)}
-                          </select>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {addonList.length > 0 && (
-                    <fieldset>
-                      <legend class="label">Add on</legend>
-                      <div class="grid gap-2 sm:grid-cols-2">
-                        {addonList.map((a) => (
-                          <label class="flex min-h-11 items-center gap-3 rounded-lg border border-stone-300 px-3 has-[:checked]:border-maroon-500 has-[:checked]:bg-maroon-50">
-                            <input type="checkbox" name={`addon_${m.id}`} value={a.id} data-price={a.price} class="h-5 w-5 accent-maroon-700" />
-                            <span class="flex-1">{a.name}</span>
-                            <span class="text-sm text-stone-500 tabular-nums">+{rupiah(a.price)}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-
           <section class="card space-y-4 p-4">
             <div>
               <label class="label" for="buyer_name">Nama pemesan</label>
-              <input class="input" id="buyer_name" name="buyer_name" required maxlength="80" autocomplete="name" autocapitalize="words" />
+              <input class="input" id="buyer_name" name="buyer_name" required maxlength="80" autocomplete="name" autocapitalize="words" autofocus />
             </div>
             <div>
               <label class="label" for="notes">Catatan (opsional)</label>
               <input class="input" id="notes" name="notes" maxlength="200" autocomplete="off" />
             </div>
+          </section>
+
+          <section>
+            <h2 class="mb-2 text-base font-semibold">Pesanan</h2>
+            <div id="lines" class="space-y-3"></div>
+            <button type="button" id="add-line" class="btn-secondary mt-3 w-full">+ Tambah Menu</button>
           </section>
 
           <div class="fixed inset-x-0 bottom-0 z-20 border-t border-cream-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgb(0_0_0/0.06)]">
@@ -214,39 +168,124 @@ const isAdmin = !!Astro.locals.user;
   </div>
 </Layout>
 
+<script type="application/json" id="catalog" set:html={JSON.stringify({ menu: menu.map((m) => ({ id: m.id, name: m.name, price: m.price, options: m.options })), addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })) }).replace(/</g, "\\u003c")} />
+
 <script>
+  type Opt = { name: string; choices: string[] };
+  const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as {
+    menu: { id: number; name: string; price: number; options: Opt[] }[];
+    addons: { id: number; name: string; price: number }[];
+  };
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
   const form = document.getElementById("order-form") as HTMLFormElement | null;
+  const linesEl = document.getElementById("lines");
+  let seq = 0;
+
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", html = "") => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html) e.innerHTML = html;
+    return e;
+  };
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+  function addonRow(n: number) {
+    const row = el("div", "flex items-center gap-2");
+    const sel = el("select", "input min-w-0 flex-1");
+    sel.name = `addon_${n}`;
+    sel.innerHTML = cat.addons.map((a) => `<option value="${a.id}">${esc(a.name)} +${rp.format(a.price)}</option>`).join("");
+    const rm = el("button", "btn-secondary w-11 shrink-0 px-0", "✕");
+    rm.type = "button";
+    rm.setAttribute("aria-label", "Hapus add on");
+    rm.dataset.rmAddon = "";
+    row.append(sel, rm);
+    return row;
+  }
+
+  function addLine() {
+    const n = seq++;
+    const li = el("div", "card space-y-3 p-4");
+    li.dataset.line = String(n);
+    li.innerHTML = `
+      <div class="flex items-center justify-between">
+        <label class="label mb-0" for="item_${n}">Menu</label>
+        <button type="button" class="text-sm text-red-700" data-rm-line>Hapus</button>
+      </div>
+      <select class="input" id="item_${n}" name="item_${n}" required>
+        <option value="">Pilih menu…</option>
+        ${cat.menu.map((m) => `<option value="${m.id}">${esc(m.name)} — ${rp.format(m.price)}</option>`).join("")}
+      </select>
+      <div data-opts class="grid grid-cols-2 gap-3" hidden></div>
+      <div data-addons class="space-y-2"></div>
+      <div class="flex items-center justify-between gap-3">
+        ${cat.addons.length ? '<button type="button" class="btn-secondary" data-add-addon>+ Add On</button>' : "<span></span>"}
+        <div class="flex items-center gap-1.5">
+          <button type="button" class="btn-secondary w-11 px-0 text-xl" data-step="-1" aria-label="Kurangi">−</button>
+          <input class="input w-14 text-center" type="number" inputmode="numeric" name="qty_${n}" min="1" max="50" value="1" aria-label="Jumlah" required />
+          <button type="button" class="btn-secondary w-11 px-0 text-xl" data-step="1" aria-label="Tambah">+</button>
+        </div>
+      </div>`;
+    linesEl!.append(li);
+    recalc();
+    return li;
+  }
+
+  function renderOpts(li: HTMLElement) {
+    const n = li.dataset.line!;
+    const id = Number((li.querySelector("select[name^=item_]") as HTMLSelectElement).value);
+    const m = cat.menu.find((x) => x.id === id);
+    const box = li.querySelector<HTMLElement>("[data-opts]")!;
+    box.innerHTML = (m?.options ?? [])
+      .map(
+        (g, i) => `<div><label class="label" for="opt_${n}_${i}">${esc(g.name)}</label>
+        <select class="input" id="opt_${n}_${i}" name="opt_${n}_${i}" required>${g.choices.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>`,
+      )
+      .join("");
+    box.hidden = !m?.options.length;
+  }
 
   function recalc() {
     if (!form) return;
     let total = 0;
     let count = 0;
-    form.querySelectorAll<HTMLElement>("[data-item]").forEach((li) => {
-      const qtyInput = li.querySelector<HTMLInputElement>('input[type="number"]')!;
-      const qty = Math.max(0, Math.min(50, Math.floor(Number(qtyInput.value) || 0)));
-      const details = li.querySelector<HTMLElement>("[data-details]")!;
-      details.hidden = qty === 0;
-      li.querySelectorAll<HTMLSelectElement>("select").forEach((s) => (s.disabled = qty === 0));
-      const addons = [...li.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].reduce(
-        (n, c) => n + Number(c.dataset.price),
-        0,
-      );
-      total += (Number(li.dataset.price) + addons) * qty;
+    let ready = false;
+    linesEl!.querySelectorAll<HTMLElement>("[data-line]").forEach((li) => {
+      const id = Number((li.querySelector("select[name^=item_]") as HTMLSelectElement).value);
+      const m = cat.menu.find((x) => x.id === id);
+      if (!m) return;
+      const qty = Math.max(1, Math.min(50, Math.floor(Number((li.querySelector("input[name^=qty_]") as HTMLInputElement).value) || 1)));
+      const picked = new Set([...li.querySelectorAll<HTMLSelectElement>("[data-addons] select")].map((s) => Number(s.value)));
+      const addonSum = cat.addons.filter((a) => picked.has(a.id)).reduce((s, a) => s + a.price, 0);
+      total += (m.price + addonSum) * qty;
       count += qty;
+      ready = true;
     });
     document.getElementById("total")!.textContent = rp.format(total);
     document.getElementById("count")!.textContent = String(count);
-    (document.getElementById("submit") as HTMLButtonElement).disabled = count === 0;
+    (document.getElementById("submit") as HTMLButtonElement).disabled = !ready;
   }
 
   form?.addEventListener("click", (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-step]");
-    if (!btn) return;
-    const input = btn.parentElement!.querySelector<HTMLInputElement>("input")!;
-    input.value = String(Math.max(0, Math.min(50, (Number(input.value) || 0) + Number(btn.dataset.step))));
+    const t = e.target as HTMLElement;
+    const li = t.closest<HTMLElement>("[data-line]");
+    if (t.closest("#add-line")) addLine();
+    else if (!li) return;
+    else if (t.closest("[data-rm-line]")) {
+      li.remove();
+      if (!linesEl!.children.length) addLine();
+    } else if (t.closest("[data-add-addon]")) li.querySelector("[data-addons]")!.append(addonRow(Number(li.dataset.line)));
+    else if (t.closest("[data-rm-addon]")) t.closest("div")!.remove();
+    else if (t.closest("[data-step]")) {
+      const input = li.querySelector<HTMLInputElement>("input[name^=qty_]")!;
+      input.value = String(Math.max(1, Math.min(50, (Number(input.value) || 1) + Number((t.closest("[data-step]") as HTMLElement).dataset.step))));
+    }
+    recalc();
+  });
+  form?.addEventListener("change", (e) => {
+    const sel = e.target as HTMLSelectElement;
+    if (sel.name?.startsWith("item_")) renderOpts(sel.closest<HTMLElement>("[data-line]")!);
     recalc();
   });
   form?.addEventListener("input", recalc);
-  recalc();
+  if (form) addLine();
 </script>
