@@ -108,13 +108,13 @@ const filterHref = (c?: ExpenseCategory) => {
   </section>
 
   <section class="card overflow-hidden">
-    <div class="space-y-2.5 border-b border-cream-200 px-4 py-3">
+    <div class="space-y-2.5 border-b border-black/5 px-4 py-3">
       <h2 class="card-title">Daftar Pengeluaran Modal</h2>
       <nav class="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" aria-label="Filter kategori">
-        <a href={filterHref()} class:list={["flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium", !category ? "border-maroon-700 bg-maroon-700 text-white" : "border-stone-300 bg-white text-stone-700"]}>Semua</a>
+        <a href={filterHref()} class:list={["flex min-h-10 shrink-0 items-center rounded-full px-4 text-sm font-medium transition", !category ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200"]}>Semua</a>
         {
           EXPENSE_CATEGORIES.map((c) => (
-            <a href={filterHref(c)} class:list={["flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium", category === c ? "border-maroon-700 bg-maroon-700 text-white" : "border-stone-300 bg-white text-stone-700"]}>
+            <a href={filterHref(c)} class:list={["flex min-h-10 shrink-0 items-center rounded-full px-4 text-sm font-medium transition", category === c ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200"]}>
               {CATEGORY_LABEL[c]}
             </a>
           ))
@@ -150,7 +150,7 @@ const filterHref = (c?: ExpenseCategory) => {
     </ul>
     {
       rows.length > 0 && (
-        <div class="flex items-center justify-between border-t-2 border-cream-200 bg-cream-50 px-4 py-3 font-semibold md:hidden">
+        <div class="flex items-center justify-between border-t border-black/10 px-4 py-3 font-semibold md:hidden">
           <span>Total{category ? ` ${CATEGORY_LABEL[category]}` : ""}</span>
           <span class="tabular-nums">{rupiah(listTotal)}</span>
         </div>
@@ -175,7 +175,7 @@ const filterHref = (c?: ExpenseCategory) => {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr class="hover:bg-cream-50">
+                <tr class="hover:bg-stone-50">
                   <td class="whitespace-nowrap">{shortDate(r.expenseDate)}</td>
                   <td>
                     <span class:list={["rounded-full px-2 py-0.5 text-xs font-medium", CATEGORY_STYLE[r.category]]}>{CATEGORY_LABEL[r.category]}</span>
@@ -242,7 +242,7 @@ const filterHref = (c?: ExpenseCategory) => {
         <label class="label" for="notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
         <textarea class="input" id="notes" name="notes" rows="2" maxlength="200"></textarea>
       </div>
-      <div class="sticky bottom-0 -mx-4 border-t border-cream-200 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+      <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
         <button class="btn-primary w-full">Simpan Modal</button>
       </div>
     </form>

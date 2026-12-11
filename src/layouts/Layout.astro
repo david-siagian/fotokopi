@@ -28,22 +28,22 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>{title} · Fotokopi</title>
   </head>
-  <body class:list={["min-h-dvh font-sans text-stone-900 antialiased", bare ? "bg-paper" : "bg-cream-100"]}>
+  <body class="min-h-dvh bg-paper font-sans text-stone-900 antialiased">
     {
       !bare && (
         <>
-          <header class="sticky top-0 z-20 bg-maroon-800 pt-[env(safe-area-inset-top)] text-cream-50">
+          <header class="sticky top-0 z-20 border-b border-black/5 bg-paper/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
             <div class="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4 sm:px-6">
-              <a href="/dashboard" class="flex items-center gap-2 text-xl font-bold tracking-tight">
-                <span aria-hidden="true">☕</span> Fotokopi
+              <a href="/dashboard" class="text-lg font-bold tracking-tight">
+                fotokopi<span class="text-maroon-600">.</span>
               </a>
               <nav class="hidden gap-1 md:flex" aria-label="Menu utama">
                 {nav.map((n) => (
                   <a
                     href={n.href}
                     class:list={[
-                      "rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap",
-                      isActive(n.href) ? "bg-cream-50 text-maroon-800" : "text-cream-100 hover:bg-maroon-700",
+                      "rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition",
+                      isActive(n.href) ? "bg-stone-900 text-white" : "text-stone-500 hover:bg-black/5 hover:text-stone-900",
                     ]}
                     aria-current={isActive(n.href) ? "page" : undefined}
                   >
@@ -51,31 +51,37 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                   </a>
                 ))}
               </nav>
-              <form method="post" action="/logout" class="ml-auto flex items-center gap-3">
-                <span class="hidden text-sm text-cream-200 sm:inline">{Astro.locals.user?.username}</span>
-                <button class="min-h-11 rounded-lg border border-maroon-600 px-3 text-sm hover:bg-maroon-700 md:min-h-0 md:py-1.5">
-                  Keluar
-                </button>
-              </form>
+              <div class="ml-auto flex items-center gap-1">
+                <a href="/" class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900">
+                  Halaman pesan
+                </a>
+                <form method="post" action="/logout" class="flex items-center">
+                  <button class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900" title={Astro.locals.user?.username}>
+                    Keluar
+                  </button>
+                </form>
+              </div>
             </div>
           </header>
 
           <nav
-            class="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-cream-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgb(0_0_0/0.06)] md:hidden"
+            class="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-black/5 bg-white/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
             aria-label="Menu utama"
           >
             {nav.map((n) => (
               <a
                 href={n.href}
                 class:list={[
-                  "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
-                  isActive(n.href) ? "text-maroon-700" : "text-stone-500",
+                  "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition",
+                  isActive(n.href) ? "text-stone-900" : "text-stone-400",
                 ]}
                 aria-current={isActive(n.href) ? "page" : undefined}
               >
-                <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width={isActive(n.href) ? 2.2 : 1.8} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d={n.icon} />
-                </svg>
+                <span class:list={["grid h-7 w-12 place-items-center rounded-full transition", isActive(n.href) && "bg-stone-900/8"]}>
+                  <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width={isActive(n.href) ? 2.2 : 1.8} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d={n.icon} />
+                  </svg>
+                </span>
                 {n.label}
               </a>
             ))}
@@ -83,16 +89,14 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         </>
       )
     }
-    <main class:list={[!bare && "mx-auto max-w-7xl px-4 py-4 pb-28 sm:px-6 md:py-6 md:pb-10"]}>
+    <main class:list={[!bare && "mx-auto max-w-7xl px-4 py-5 pb-28 sm:px-6 md:py-8 md:pb-10"]}>
       {
         flash && (
           <div
             role="status"
             class:list={[
-              "mb-4 rounded-xl border px-4 py-3 text-sm",
-              flash.type === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-red-200 bg-red-50 text-red-800",
+              "mb-4 flex items-start gap-3 rounded-2xl px-4 py-3 text-sm",
+              flash.type === "success" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800",
             ]}
           >
             {flash.message}
