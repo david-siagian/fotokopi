@@ -2,6 +2,8 @@
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
+import Sheet from "../../components/Sheet.astro";
+import { rupiah } from "../../lib/format";
 import { getDb } from "../../db/client";
 import { addons, menuItems, type MenuOptionGroup } from "../../db/schema";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
@@ -94,123 +96,179 @@ const [menu, addonList] = await Promise.all([
 ---
 
 <Layout title="Menu & Add On" flash={flash}>
-  <div class="mb-6">
-    <p class="text-sm font-medium text-maroon-700">Pengaturan</p>
-    <h1 class="text-2xl font-bold tracking-tight">Menu & Add On</h1>
-    <p class="mt-1 max-w-2xl text-sm text-stone-500">
-      Perubahan harga hanya berlaku untuk penjualan baru. Penjualan lama tetap memakai harga saat transaksi dicatat. Menu yang sudah
-      tidak dijual cukup dinonaktifkan agar riwayat tetap utuh.
-    </p>
+  <div class="mb-4 flex items-start justify-between gap-3">
+    <div>
+      <p class="text-sm font-medium text-maroon-700">Pengaturan</p>
+      <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Menu & Add On</h1>
+    </div>
+    <div class="hidden gap-2 md:flex">
+      <button type="button" class="btn-secondary" data-sheet-open="addon-new-sheet">+ Add On</button>
+      <button type="button" class="btn-primary" data-sheet-open="menu-new-sheet">+ Menu</button>
+    </div>
   </div>
+  <p class="mb-5 max-w-2xl text-sm text-stone-500">
+    Perubahan harga hanya berlaku untuk penjualan baru. Menu yang sudah tidak dijual cukup dinonaktifkan agar riwayat tetap utuh.
+    Ketuk item untuk mengubahnya.
+  </p>
 
-  <section class="mb-10">
-    <h2 class="mb-3 text-lg font-semibold">Menu</h2>
-    <div class="grid gap-4 lg:grid-cols-2">
+  <section class="mb-6">
+    <h2 class="mb-2 text-lg font-semibold">Menu</h2>
+    <ul class="card divide-y divide-stone-100 overflow-hidden">
+      {menu.length === 0 && <li class="px-4 py-8 text-center text-stone-500">Belum ada menu.</li>}
       {
         menu.map((m) => (
-          <form method="post" class:list={["card space-y-3 p-4", !m.isActive && "opacity-60"]}>
-            <input type="hidden" name="intent" value="save_menu" />
-            <input type="hidden" name="id" value={m.id} />
-            <div class="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_130px_70px]">
-              <div class="col-span-2 sm:col-span-1">
-                <label class="label" for={`m-name-${m.id}`}>Nama</label>
-                <input class="input" id={`m-name-${m.id}`} name="name" value={m.name} required maxlength="80" />
-              </div>
-              <div>
-                <label class="label" for={`m-price-${m.id}`}>Harga (Rp)</label>
-                <input class="input" type="number" inputmode="numeric" id={`m-price-${m.id}`} name="price" value={m.price} min="0" required />
-              </div>
-              <div>
-                <label class="label" for={`m-sort-${m.id}`}>Urutan</label>
-                <input class="input" type="number" id={`m-sort-${m.id}`} name="sort_order" value={m.sortOrder} min="0" />
-              </div>
-            </div>
-            <div>
-              <label class="label" for={`m-desc-${m.id}`}>Deskripsi</label>
-              <input class="input" id={`m-desc-${m.id}`} name="description" value={m.description ?? ""} maxlength="200" />
-            </div>
-            <div>
-              <label class="label" for={`m-opt-${m.id}`}>
-                Pilihan varian <span class="font-normal text-stone-400">(satu grup per baris)</span>
-              </label>
-              <textarea class="input font-mono text-xs" id={`m-opt-${m.id}`} name="options" rows="2" placeholder="Penyajian: Hot, Iced">{optionsToText(m.options)}</textarea>
-            </div>
-            <div class="flex items-center justify-between">
-              <label class="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="is_active" checked={m.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif dijual
-              </label>
-              <button class="btn-primary">Simpan</button>
-            </div>
-          </form>
+          <li>
+            <button type="button" data-sheet-open={`menu-sheet-${m.id}`} class:list={["flex w-full items-start justify-between gap-3 px-4 py-3 text-left hover:bg-cream-50", !m.isActive && "opacity-60"]}>
+              <span class="min-w-0">
+                <span class="block font-semibold">{m.name}{!m.isActive && <span class="ml-2 rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600">Nonaktif</span>}</span>
+                {m.description && <span class="block text-sm text-stone-500">{m.description}</span>}
+                {m.options.length > 0 && <span class="mt-0.5 block text-xs text-stone-400">{m.options.map((o) => o.name).join(" · ")}</span>}
+              </span>
+              <span class="shrink-0 font-semibold tabular-nums">{rupiah(m.price)}</span>
+            </button>
+          </li>
         ))
       }
-
-      <form method="post" class="card space-y-3 border-dashed p-4">
-        <input type="hidden" name="intent" value="create_menu" />
-        <h3 class="card-title">Tambah Menu Baru</h3>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_130px_70px]">
-          <div class="col-span-2 sm:col-span-1">
-            <label class="label" for="new-name">Nama</label>
-            <input class="input" id="new-name" name="name" required maxlength="80" />
-          </div>
-          <div>
-            <label class="label" for="new-price">Harga (Rp)</label>
-            <input class="input" type="number" id="new-price" name="price" min="0" required />
-          </div>
-          <div>
-            <label class="label" for="new-sort">Urutan</label>
-            <input class="input" type="number" id="new-sort" name="sort_order" value={menu.length + 1} min="0" />
-          </div>
-        </div>
-        <div>
-          <label class="label" for="new-desc">Deskripsi</label>
-          <input class="input" id="new-desc" name="description" maxlength="200" />
-        </div>
-        <div>
-          <label class="label" for="new-opt">Pilihan varian <span class="font-normal text-stone-400">(opsional)</span></label>
-          <textarea class="input font-mono text-xs" id="new-opt" name="options" rows="2" placeholder="Penyajian: Hot, Iced&#10;Beans: Sissyphus Blend, Machoffee"
-          ></textarea>
-        </div>
-        <div class="text-right"><button class="btn-primary">Tambah Menu</button></div>
-      </form>
-    </div>
+    </ul>
   </section>
 
   <section>
-    <h2 class="mb-3 text-lg font-semibold">Add On</h2>
-    <div class="card divide-y divide-stone-100">
+    <h2 class="mb-2 text-lg font-semibold">Add On</h2>
+    <ul class="card divide-y divide-stone-100 overflow-hidden">
+      {addonList.length === 0 && <li class="px-4 py-8 text-center text-stone-500">Belum ada add on.</li>}
       {
         addonList.map((a) => (
-          <form method="post" class:list={["flex flex-wrap items-end gap-3 p-4", !a.isActive && "opacity-60"]}>
-            <input type="hidden" name="intent" value="save_addon" />
-            <input type="hidden" name="id" value={a.id} />
-            <div class="w-full min-w-40 flex-1 sm:w-auto">
-              <label class="label" for={`a-name-${a.id}`}>Nama</label>
-              <input class="input" id={`a-name-${a.id}`} name="name" value={a.name} required maxlength="60" />
-            </div>
-            <div class="w-full sm:w-36">
-              <label class="label" for={`a-price-${a.id}`}>Harga (Rp)</label>
-              <input class="input" type="number" id={`a-price-${a.id}`} name="price" value={a.price} min="0" required />
-            </div>
-            <label class="flex items-center gap-2 pb-2 text-sm">
-              <input type="checkbox" name="is_active" checked={a.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif
-            </label>
-            <button class="btn-secondary">Simpan</button>
-          </form>
+          <li>
+            <button type="button" data-sheet-open={`addon-sheet-${a.id}`} class:list={["flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-cream-50", !a.isActive && "opacity-60"]}>
+              <span class="font-semibold">{a.name}{!a.isActive && <span class="ml-2 rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600">Nonaktif</span>}</span>
+              <span class="shrink-0 font-semibold tabular-nums">{rupiah(a.price)}</span>
+            </button>
+          </li>
         ))
       }
-      <form method="post" class="flex flex-wrap items-end gap-3 bg-cream-50 p-4">
-        <input type="hidden" name="intent" value="create_addon" />
-        <div class="w-full min-w-40 flex-1 sm:w-auto">
-          <label class="label" for="new-addon-name">Add on baru</label>
-          <input class="input" id="new-addon-name" name="name" required maxlength="60" placeholder="mis. Extra Shot" />
-        </div>
-        <div class="w-full sm:w-36">
-          <label class="label" for="new-addon-price">Harga (Rp)</label>
-          <input class="input" type="number" id="new-addon-price" name="price" min="0" required />
-        </div>
-        <button class="btn-primary">Tambah</button>
-      </form>
-    </div>
+    </ul>
   </section>
+
+  <button type="button" class="fab md:hidden" data-sheet-open="add-choice-sheet" aria-label="Tambah">+</button>
+
+  <Sheet id="add-choice-sheet" title="Tambah">
+    <div class="grid gap-3">
+      <button type="button" class="btn-primary w-full" data-sheet-open="menu-new-sheet">Menu Baru</button>
+      <button type="button" class="btn-secondary w-full" data-sheet-open="addon-new-sheet">Add On Baru</button>
+    </div>
+  </Sheet>
+
+  <Sheet id="menu-new-sheet" title="Tambah Menu">
+    <form method="post" class="space-y-4">
+      <input type="hidden" name="intent" value="create_menu" />
+      <div>
+        <label class="label" for="new-name">Nama</label>
+        <input class="input" id="new-name" name="name" required maxlength="80" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="new-price">Harga (Rp)</label>
+          <input class="input" type="number" inputmode="numeric" id="new-price" name="price" min="0" required />
+        </div>
+        <div>
+          <label class="label" for="new-sort">Urutan</label>
+          <input class="input" type="number" id="new-sort" name="sort_order" value={menu.length + 1} min="0" />
+        </div>
+      </div>
+      <div>
+        <label class="label" for="new-desc">Deskripsi</label>
+        <input class="input" id="new-desc" name="description" maxlength="200" />
+      </div>
+      <div>
+        <label class="label" for="new-opt">Pilihan varian <span class="font-normal text-stone-400">(opsional, satu grup per baris)</span></label>
+        <textarea class="input font-mono text-xs" id="new-opt" name="options" rows="3" placeholder="Penyajian: Hot, Iced&#10;Beans: Sissyphus Blend, Machoffee"></textarea>
+      </div>
+      <div class="sticky bottom-0 -mx-4 border-t border-cream-200 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+        <button class="btn-primary w-full">Tambah Menu</button>
+      </div>
+    </form>
+  </Sheet>
+
+  <Sheet id="addon-new-sheet" title="Tambah Add On">
+    <form method="post" class="space-y-4">
+      <input type="hidden" name="intent" value="create_addon" />
+      <div>
+        <label class="label" for="new-addon-name">Nama</label>
+        <input class="input" id="new-addon-name" name="name" required maxlength="60" placeholder="mis. Extra Shot" />
+      </div>
+      <div>
+        <label class="label" for="new-addon-price">Harga (Rp)</label>
+        <input class="input" type="number" inputmode="numeric" id="new-addon-price" name="price" min="0" required />
+      </div>
+      <div class="sticky bottom-0 -mx-4 border-t border-cream-200 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+        <button class="btn-primary w-full">Tambah Add On</button>
+      </div>
+    </form>
+  </Sheet>
+
+  {
+    menu.map((m) => (
+      <Sheet id={`menu-sheet-${m.id}`} title="Ubah Menu">
+        <form method="post" class="space-y-4">
+          <input type="hidden" name="intent" value="save_menu" />
+          <input type="hidden" name="id" value={m.id} />
+          <div>
+            <label class="label" for={`m-name-${m.id}`}>Nama</label>
+            <input class="input" id={`m-name-${m.id}`} name="name" value={m.name} required maxlength="80" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="label" for={`m-price-${m.id}`}>Harga (Rp)</label>
+              <input class="input" type="number" inputmode="numeric" id={`m-price-${m.id}`} name="price" value={m.price} min="0" required />
+            </div>
+            <div>
+              <label class="label" for={`m-sort-${m.id}`}>Urutan</label>
+              <input class="input" type="number" id={`m-sort-${m.id}`} name="sort_order" value={m.sortOrder} min="0" />
+            </div>
+          </div>
+          <div>
+            <label class="label" for={`m-desc-${m.id}`}>Deskripsi</label>
+            <input class="input" id={`m-desc-${m.id}`} name="description" value={m.description ?? ""} maxlength="200" />
+          </div>
+          <div>
+            <label class="label" for={`m-opt-${m.id}`}>
+              Pilihan varian <span class="font-normal text-stone-400">(satu grup per baris)</span>
+            </label>
+            <textarea class="input font-mono text-xs" id={`m-opt-${m.id}`} name="options" rows="3" placeholder="Penyajian: Hot, Iced">{optionsToText(m.options)}</textarea>
+          </div>
+          <label class="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="is_active" checked={m.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif dijual
+          </label>
+          <div class="sticky bottom-0 -mx-4 border-t border-cream-200 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            <button class="btn-primary w-full">Simpan</button>
+          </div>
+        </form>
+      </Sheet>
+    ))
+  }
+
+  {
+    addonList.map((a) => (
+      <Sheet id={`addon-sheet-${a.id}`} title="Ubah Add On">
+        <form method="post" class="space-y-4">
+          <input type="hidden" name="intent" value="save_addon" />
+          <input type="hidden" name="id" value={a.id} />
+          <div>
+            <label class="label" for={`a-name-${a.id}`}>Nama</label>
+            <input class="input" id={`a-name-${a.id}`} name="name" value={a.name} required maxlength="60" />
+          </div>
+          <div>
+            <label class="label" for={`a-price-${a.id}`}>Harga (Rp)</label>
+            <input class="input" type="number" inputmode="numeric" id={`a-price-${a.id}`} name="price" value={a.price} min="0" required />
+          </div>
+          <label class="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="is_active" checked={a.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif
+          </label>
+          <div class="sticky bottom-0 -mx-4 border-t border-cream-200 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            <button class="btn-primary w-full">Simpan</button>
+          </div>
+        </form>
+      </Sheet>
+    ))
+  }
 </Layout>
