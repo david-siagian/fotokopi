@@ -1,5 +1,6 @@
 ---
-// Kolom tanggal yang menampilkan "11 Des 2026". Nilai yang dikirim tetap YYYY-MM-DD dari <input type="date"> asli.
+// Kolom tanggal dengan kalender sendiri (bukan bawaan browser). Menampilkan "11 Des 2026".
+// <input type="date"> asli tetap ada (tersembunyi) untuk nilai form YYYY-MM-DD, validasi, dan event change.
 import { shortDate } from "../lib/format";
 
 interface Props {
@@ -13,30 +14,214 @@ interface Props {
 const { id, name, value, max, required, class: cls } = Astro.props;
 ---
 
-<div class:list={["input relative flex items-center justify-between gap-2 focus-within:ring-2 focus-within:ring-maroon-500/50", cls]} data-datefield>
-  <span data-datelabel class="tabular-nums">{shortDate(value)}</span>
-  <svg viewBox="0 0 24 24" class="size-4 shrink-0 text-stone-400" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path d="M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M4 10h16 M9 3v4 M15 3v4" />
-  </svg>
-  <input type="date" {id} {name} {value} {max} {required} class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+<div class:list={["relative", cls]} data-datefield>
+  <button
+    type="button"
+    data-trigger
+    class="input flex cursor-pointer items-center justify-between gap-2 text-left"
+    aria-haspopup="dialog"
+    aria-expanded="false"
+  >
+    <span data-datelabel class="tabular-nums">{shortDate(value)}</span>
+    <svg viewBox="0 0 24 24" class="size-4 shrink-0 text-stone-400" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M4 10h16 M9 3v4 M15 3v4" />
+    </svg>
+  </button>
+  <input type="date" {id} {name} {value} {max} {required} tabindex="-1" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full opacity-0" />
 </div>
 
 <script>
-  const fmt = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
-  const sync = (input: HTMLInputElement) => {
-    const label = input.closest("[data-datefield]")?.querySelector("[data-datelabel]");
-    if (label && input.value) label.textContent = fmt.format(new Date(`${input.value}T00:00:00Z`));
+  const MONTH = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", month: "long", year: "numeric" });
+  const LABEL = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+  const WEEKDAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+  const todayWIB = () =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+  const toDate = (s: string) => new Date(`${s}T00:00:00Z`);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const addDays = (s: string, n: number) => {
+    const d = toDate(s);
+    d.setUTCDate(d.getUTCDate() + n);
+    return iso(d);
   };
-  document.addEventListener("input", (e) => {
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.closest("[data-datefield]")) sync(t);
-  });
-  document.addEventListener("click", (e) => {
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.type === "date" && t.closest("[data-datefield]")) {
-      try {
-        t.showPicker();
-      } catch {}
+  const addMonths = (s: string, n: number) => {
+    const d = toDate(s);
+    const day = d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() + n);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(day, last));
+    return iso(d);
+  };
+  const monthStart = (s: string) => `${s.slice(0, 7)}-01`;
+
+  const ARROW = (d: string) =>
+    `<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+
+  let current: (() => void) | null = null;
+
+  function enhance(field: HTMLElement) {
+    const input = field.querySelector<HTMLInputElement>("input[type=date]")!;
+    const btn = field.querySelector<HTMLButtonElement>("[data-trigger]")!;
+    const labelEl = field.querySelector<HTMLElement>("[data-datelabel]")!;
+    const lbl = input.id ? document.querySelector<HTMLElement>(`label[for="${input.id}"]`) : null;
+    if (lbl) {
+      lbl.id ||= `${input.id}-label`;
+      btn.setAttribute("aria-labelledby", `${lbl.id} ${(labelEl.id ||= `${input.id}-text`)}`);
     }
-  });
+    input.addEventListener("focus", () => btn.focus());
+
+    let panel: HTMLDivElement | null = null;
+    let view = "";
+
+    const max = () => input.max || "";
+    const syncLabel = () => {
+      if (input.value) labelEl.textContent = LABEL.format(toDate(input.value));
+    };
+    input.addEventListener("input", syncLabel);
+
+    function close(refocus = false) {
+      if (!panel) return;
+      panel.remove();
+      panel = null;
+      btn.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("resize", onDismiss);
+      document.removeEventListener("scroll", onScroll, true);
+      field.removeEventListener("focusout", onFocusOut);
+      current = null;
+      if (refocus) btn.focus();
+    }
+    const outside = (e: Event) => {
+      if (!field.contains(e.target as Node)) close();
+    };
+    const onDismiss = () => close();
+    const onScroll = (e: Event) => {
+      if (panel && !panel.contains(e.target as Node)) close();
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      if (e.relatedTarget && !field.contains(e.relatedTarget as Node)) close();
+    };
+
+    function choose(d: string) {
+      if (max() && d > max()) return;
+      const changed = input.value !== d;
+      input.value = d;
+      syncLabel();
+      if (changed) {
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      close(true);
+    }
+
+    function render(focus = true) {
+      if (!panel) return;
+      const today = todayWIB();
+      const selected = input.value;
+      const first = monthStart(view);
+      const offset = (toDate(first).getUTCDay() + 6) % 7; // minggu dimulai Senin
+      const start = addDays(first, -offset);
+      const nextFirst = addMonths(first, 1);
+      const canNext = !max() || nextFirst <= max();
+
+      let cells = "";
+      for (let i = 0; i < 42; i++) {
+        const d = addDays(start, i);
+        const inMonth = d.slice(0, 7) === view.slice(0, 7);
+        const off = !!max() && d > max();
+        const isSel = d === selected;
+        const isToday = d === today;
+        cells += `<button type="button" data-d="${d}" tabindex="${d === view ? 0 : -1}" ${off ? "disabled" : ""} ${isSel ? 'aria-pressed="true"' : ""} ${isToday ? 'aria-current="date"' : ""}
+          aria-label="${LABEL.format(toDate(d))}"
+          class="grid size-10 place-items-center rounded-full text-sm tabular-nums transition ${
+            isSel
+              ? "bg-stone-900 font-semibold text-white"
+              : `${inMonth ? "text-stone-900" : "text-stone-300"} ${isToday ? "font-semibold text-maroon-700 ring-1 ring-maroon-500/40" : ""} hover:bg-stone-100`
+          } ${off ? "pointer-events-none opacity-30" : ""} focus-visible:ring-2 focus-visible:ring-maroon-500/60 focus-visible:outline-none">${Number(d.slice(8))}</button>`;
+      }
+
+      panel.innerHTML = `
+        <div class="mb-2 flex items-center justify-between">
+          <button type="button" data-nav="-1" class="grid size-9 place-items-center rounded-full text-stone-600 transition hover:bg-stone-100" aria-label="Bulan sebelumnya">${ARROW("M15 6l-6 6 6 6")}</button>
+          <p class="text-sm font-semibold" aria-live="polite">${MONTH.format(toDate(first))}</p>
+          <button type="button" data-nav="1" ${canNext ? "" : "disabled"} class="grid size-9 place-items-center rounded-full text-stone-600 transition hover:bg-stone-100 disabled:opacity-30 disabled:hover:bg-transparent" aria-label="Bulan berikutnya">${ARROW("M9 6l6 6-6 6")}</button>
+        </div>
+        <div class="grid grid-cols-7 text-center text-xs font-medium text-stone-400" aria-hidden="true">${WEEKDAYS.map((w) => `<span class="py-1.5">${w}</span>`).join("")}</div>
+        <div class="grid grid-cols-7" role="grid">${cells}</div>
+        <button type="button" data-today ${max() && today > max() ? "disabled" : ""} class="mt-2 h-10 w-full rounded-full bg-stone-100 text-sm font-medium text-stone-800 transition hover:bg-stone-200 active:scale-[0.98] disabled:opacity-40">Hari ini</button>`;
+      if (focus) panel.querySelector<HTMLElement>(`[data-d="${view}"]`)?.focus({ preventScroll: true });
+    }
+
+    function open() {
+      if (panel) return;
+      current?.();
+      view = input.value || todayWIB();
+      if (max() && view > max()) view = max();
+      panel = document.createElement("div");
+      panel.tabIndex = -1;
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-label", "Pilih tanggal");
+      panel.className =
+        "fixed z-50 w-76 rounded-3xl bg-white p-3 shadow-[0_10px_40px_-8px_rgb(0_0_0/0.25)] outline-none ring-1 ring-black/5";
+      panel.style.animation = "fade-in 0.12s ease-out";
+      field.append(panel);
+
+      panel.addEventListener("click", (e) => {
+        const t = e.target as HTMLElement;
+        const day = t.closest<HTMLElement>("[data-d]");
+        const nav = t.closest<HTMLElement>("[data-nav]");
+        if (day) choose(day.dataset.d!);
+        else if (nav && !(nav as HTMLButtonElement).disabled) {
+          view = addMonths(view, Number(nav.dataset.nav));
+          if (max() && view > max()) view = max();
+          render(false);
+        } else if (t.closest("[data-today]")) choose(todayWIB());
+      });
+      panel.addEventListener("keydown", (e) => {
+        const step: Record<string, () => string> = {
+          ArrowLeft: () => addDays(view, -1),
+          ArrowRight: () => addDays(view, 1),
+          ArrowUp: () => addDays(view, -7),
+          ArrowDown: () => addDays(view, 7),
+          PageUp: () => addMonths(view, -1),
+          PageDown: () => addMonths(view, 1),
+        };
+        if (e.key === "Escape") {
+          e.preventDefault(); // jangan ikut menutup lembar (dialog)
+          e.stopPropagation();
+          close(true);
+        } else if (step[e.key] && (e.target as HTMLElement).closest("[data-d]")) {
+          e.preventDefault();
+          const next = step[e.key]();
+          if (!max() || next <= max()) {
+            view = next;
+            render();
+          }
+        }
+      });
+
+      const r = btn.getBoundingClientRect();
+      const w = Math.min(304, window.innerWidth - 16);
+      panel.style.width = `${w}px`;
+      panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+      const need = 380;
+      const below = window.innerHeight - r.bottom - 8;
+      if (below >= need || below >= r.top) panel.style.top = `${r.bottom + 6}px`;
+      else panel.style.bottom = `${window.innerHeight - r.top + 6}px`;
+
+      btn.setAttribute("aria-expanded", "true");
+      render();
+      document.addEventListener("pointerdown", outside, true);
+      window.addEventListener("resize", onDismiss);
+      field.addEventListener("focusout", onFocusOut);
+      // Pasang pendengar scroll setelah fokus awal selesai agar tidak langsung menutup.
+      setTimeout(() => panel && document.addEventListener("scroll", onScroll, true), 0);
+      current = close;
+    }
+
+    btn.addEventListener("click", () => (panel ? close() : open()));
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-datefield]").forEach(enhance);
 </script>
