@@ -2,7 +2,6 @@
 import { eq, inArray } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import StatCard from "../../components/StatCard.astro";
-import DateField from "../../components/DateField.astro";
 import DeleteButton from "../../components/DeleteButton.astro";
 import Sheet from "../../components/Sheet.astro";
 import StatusConfirm from "../../components/StatusConfirm.astro";
@@ -209,11 +208,6 @@ const statusStyle: Record<OrderStatus, string> = {
         ))
       }
     </div>
-    <form method="get" id="date-form" class="flex items-center gap-2">
-      {filter !== "semua" && <input type="hidden" name="f" value={filter} />}
-      <label class="sr-only" for="date">Pilih tanggal</label>
-      <DateField class="w-40" id="date" name="date" value={date} />
-    </form>
   </div>
 
   <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
@@ -397,11 +391,6 @@ const statusStyle: Record<OrderStatus, string> = {
 </Layout>
 
 <script>
-  const dateInput = document.querySelector<HTMLInputElement>("#date");
-  dateInput?.addEventListener("change", () => {
-    if (dateInput.value) (document.querySelector("#date-form") as HTMLFormElement).submit();
-  });
-
   type Opt = { name: string; choices: string[] };
   type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
   type EditData = {
