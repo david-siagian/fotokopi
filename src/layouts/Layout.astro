@@ -14,8 +14,8 @@ interface Props {
 const { title, flash, bare = false } = Astro.props;
 const path = Astro.url.pathname;
 const nav = [
-  { href: "/dashboard", label: "Penjualan", icon: "M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v2 M12 3v2" },
   { href: "/dashboard/pesanan", label: "Pesanan", icon: "M9 3h6v3H9z M8 4.5H5.5v16h13v-16H16 M9 13l2 2 4-4" },
+  { href: "/dashboard", label: "Penjualan", icon: "M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v2 M12 3v2" },
   { href: "/dashboard/modal", label: "Modal", icon: "M3 7v11a2 2 0 0 0 2 2h14V9H5a2 2 0 0 1-2-2zm0 0a2 2 0 0 1 2-2h12v4 M16 14.5h2" },
   { href: "/dashboard/rekap", label: "Rekap", icon: "M5 20v-9 M12 20V4 M19 20v-6" },
   { href: "/dashboard/menu", label: "Menu", icon: "M5 7h14 M5 12h14 M5 17h9" },
