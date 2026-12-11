@@ -1,0 +1,51 @@
+---
+// Input bertanda `data-rupiah` otomatis tampil dengan titik ribuan (1.250.000).
+// Nilai dikirim ke server tanpa titik (angka murni).
+---
+
+<script>
+  const fmt = (digits: string) => (digits ? digits.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "");
+
+  const enhance = (el: HTMLInputElement) => {
+    if (el.dataset.rupiahReady) return;
+    el.dataset.rupiahReady = "1";
+    el.type = "text";
+    el.inputMode = "numeric";
+    el.autocomplete = "off";
+    el.value = fmt(el.value.replace(/\D/g, ""));
+  };
+
+  const init = () => document.querySelectorAll<HTMLInputElement>("input[data-rupiah]").forEach(enhance);
+  init();
+
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    if (!(el instanceof HTMLInputElement) || !el.hasAttribute("data-rupiah")) return;
+    enhance(el);
+    // Jaga posisi kursor: hitung jumlah digit di kiri kursor lalu pulihkan setelah format.
+    const caret = el.selectionStart ?? el.value.length;
+    const digitsLeft = el.value.slice(0, caret).replace(/\D/g, "").length;
+    el.value = fmt(el.value.replace(/\D/g, ""));
+    let pos = 0;
+    let seen = 0;
+    while (pos < el.value.length && seen < digitsLeft) {
+      if (/\d/.test(el.value[pos])) seen++;
+      pos++;
+    }
+    el.setSelectionRange(pos, pos);
+  });
+
+  // Kirim angka murni tanpa titik.
+  document.addEventListener(
+    "submit",
+    (e) => {
+      (e.target as HTMLFormElement).querySelectorAll<HTMLInputElement>("input[data-rupiah]").forEach((el) => {
+        el.value = el.value.replace(/\D/g, "");
+      });
+    },
+    true,
+  );
+
+  // Aman bila halaman dipulihkan dari cache back/forward.
+  window.addEventListener("pageshow", init);
+</script>

@@ -5,6 +5,7 @@ import SelectEnhance from "../components/SelectEnhance.astro";
 import { getDb } from "../db/client";
 import { countPendingOrders } from "../db/queries";
 import { todayWIB } from "../lib/format";
+import RupiahInput from "../components/RupiahInput.astro";
 
 interface Props {
   title: string;
@@ -124,5 +125,6 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       <slot />
     </main>
     {!bare && <SelectEnhance />}
+    {!bare && <RupiahInput />}
   </body>
 </html>
