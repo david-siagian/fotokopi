@@ -141,7 +141,7 @@ const filterHref = (c?: ExpenseCategory) => {
               </div>
               <div class="flex shrink-0 flex-col items-end">
                 <p class="font-semibold tabular-nums">{rupiah(r.amount)}</p>
-                <DeleteButton intent="delete_expense" id={r.id} confirm={`Hapus pengeluaran "${r.name}"?`} />
+                <DeleteButton intent="delete_expense" id={r.id} title="Hapus pengeluaran?" detail={`${r.name} · ${rupiah(r.amount)}`} />
               </div>
             </div>
             {r.notes && <p class="mt-1 text-sm text-stone-500 italic">“{r.notes}”</p>}
@@ -186,7 +186,7 @@ const filterHref = (c?: ExpenseCategory) => {
                   <td class="num font-semibold">{rupiah(r.amount)}</td>
                   <td class="max-w-56 text-stone-600">{r.notes ?? <span class="text-stone-400">–</span>}</td>
                   <td class="text-right">
-                    <DeleteButton intent="delete_expense" id={r.id} confirm={`Hapus pengeluaran "${r.name}"?`} />
+                    <DeleteButton intent="delete_expense" id={r.id} title="Hapus pengeluaran?" detail={`${r.name} · ${rupiah(r.amount)}`} />
                   </td>
                 </tr>
               ))}

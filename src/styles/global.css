@@ -192,3 +192,10 @@ dialog.sheet.closing::backdrop {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Dialog konfirmasi (hapus): lebih ramping di layar lebar. */
+@media (min-width: 768px) {
+  dialog.sheet.confirm-sheet {
+    max-width: 24rem;
+  }
+}
