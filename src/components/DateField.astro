@@ -1,0 +1,42 @@
+---
+// Kolom tanggal yang menampilkan "11 Des 2026". Nilai yang dikirim tetap YYYY-MM-DD dari <input type="date"> asli.
+import { shortDate } from "../lib/format";
+
+interface Props {
+  id: string;
+  name: string;
+  value: string;
+  max?: string;
+  required?: boolean;
+  class?: string;
+}
+const { id, name, value, max, required, class: cls } = Astro.props;
+---
+
+<div class:list={["input relative flex items-center justify-between gap-2 focus-within:ring-2 focus-within:ring-maroon-500/50", cls]} data-datefield>
+  <span data-datelabel class="tabular-nums">{shortDate(value)}</span>
+  <svg viewBox="0 0 24 24" class="size-4 shrink-0 text-stone-400" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M4 10h16 M9 3v4 M15 3v4" />
+  </svg>
+  <input type="date" {id} {name} {value} {max} {required} class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+</div>
+
+<script>
+  const fmt = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+  const sync = (input: HTMLInputElement) => {
+    const label = input.closest("[data-datefield]")?.querySelector("[data-datelabel]");
+    if (label && input.value) label.textContent = fmt.format(new Date(`${input.value}T00:00:00Z`));
+  };
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.closest("[data-datefield]")) sync(t);
+  });
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.type === "date" && t.closest("[data-datefield]")) {
+      try {
+        t.showPicker();
+      } catch {}
+    }
+  });
+</script>

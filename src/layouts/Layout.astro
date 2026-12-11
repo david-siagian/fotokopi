@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import type { Flash } from "../lib/flash";
+import SelectEnhance from "../components/SelectEnhance.astro";
 
 interface Props {
   title: string;
@@ -105,5 +106,6 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       }
       <slot />
     </main>
+    {!bare && <SelectEnhance />}
   </body>
 </html>

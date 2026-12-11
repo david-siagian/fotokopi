@@ -34,22 +34,15 @@ export function shiftDate(iso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** "Jumat, 11 Desember 2026" */
-export function longDate(iso: string): string {
-  return new Intl.DateTimeFormat("id-ID", {
-    timeZone: "UTC",
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(new Date(`${iso}T00:00:00Z`));
+/** "Jumat" */
+export function weekdayName(iso: string): string {
+  return new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", weekday: "long" }).format(new Date(`${iso}T00:00:00Z`));
 }
 
-/** "Jum, 11 Des 2026" */
+/** "11 Des 2026" */
 export function shortDate(iso: string): string {
   return new Intl.DateTimeFormat("id-ID", {
     timeZone: "UTC",
-    weekday: "short",
     day: "numeric",
     month: "short",
     year: "numeric",

@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import StatCard from "../../components/StatCard.astro";
+import DateField from "../../components/DateField.astro";
 import DeleteButton from "../../components/DeleteButton.astro";
 import Sheet from "../../components/Sheet.astro";
 import { getDb } from "../../db/client";
@@ -235,7 +236,7 @@ const filterHref = (c?: ExpenseCategory) => {
         </div>
         <div>
           <label class="label" for="expense_date">Tanggal</label>
-          <input class="input" type="date" id="expense_date" name="expense_date" value={today} required />
+          <DateField id="expense_date" name="expense_date" value={today} required />
         </div>
       </div>
       <div>
