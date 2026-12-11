@@ -68,6 +68,37 @@ if (Astro.request.method === "POST") {
       });
       setFlash(Astro.cookies, { type: "success", message: `Modal "${v.name}" tersimpan.` });
     }
+  } else if (intent === "update_expense") {
+    const id = Number(form.get("id"));
+    const parsed = ExpenseInput.safeParse({
+      category: form.get("category"),
+      name: form.get("name"),
+      qty: form.get("qty") || undefined,
+      unit: form.get("unit") || undefined,
+      amount: form.get("amount"),
+      expenseDate: form.get("expense_date"),
+      notes: form.get("notes") || undefined,
+    });
+    if (!Number.isInteger(id) || id <= 0) {
+      setFlash(Astro.cookies, { type: "error", message: "Data tidak ditemukan" });
+    } else if (!parsed.success) {
+      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+    } else {
+      const v = parsed.data;
+      await db
+        .update(capitalExpenses)
+        .set({
+          category: v.category,
+          name: v.name,
+          qty: v.qty ?? null,
+          unit: v.unit ?? null,
+          amount: v.amount,
+          expenseDate: v.expenseDate,
+          notes: v.notes ?? null,
+        })
+        .where(eq(capitalExpenses.id, id));
+      setFlash(Astro.cookies, { type: "success", message: `Modal "${v.name}" diperbarui.` });
+    }
   } else if (intent === "delete_expense") {
     const id = Number(form.get("id"));
     if (Number.isInteger(id) && id > 0) {
@@ -85,6 +116,10 @@ const byCategory = Object.fromEntries(EXPENSE_CATEGORIES.map((c) => [c, 0])) as 
 for (const r of monthRows) byCategory[r.category] += r.amount;
 const grandTotal = monthRows.reduce((n, r) => n + r.amount, 0);
 const listTotal = rows.reduce((n, r) => n + r.amount, 0);
+
+const editData = Object.fromEntries(
+  rows.map((r) => [r.id, { category: r.category, name: r.name, qty: r.qty, unit: r.unit ?? "", amount: r.amount, expenseDate: r.expenseDate, notes: r.notes ?? "" }]),
+);
 
 const filterHref = (c?: ExpenseCategory) => {
   const p = new URLSearchParams();
@@ -139,9 +174,14 @@ const filterHref = (c?: ExpenseCategory) => {
                   {r.qty != null && <span>{number(r.qty)} {r.unit ?? ""}</span>}
                 </p>
               </div>
-              <div class="flex shrink-0 flex-col items-end">
+              <div class="flex shrink-0 flex-col items-end gap-1.5">
                 <p class="font-semibold tabular-nums">{rupiah(r.amount)}</p>
-                <DeleteButton intent="delete_expense" id={r.id} title="Hapus pengeluaran?" detail={`${r.name} · ${rupiah(r.amount)}`} />
+                <div class="flex gap-1.5">
+                  <button type="button" class="btn-secondary w-11 px-0" data-edit={r.id} aria-label="Edit pengeluaran" title="Edit">
+                    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
+                  </button>
+                  <DeleteButton icon intent="delete_expense" id={r.id} title="Hapus pengeluaran?" detail={`${r.name} · ${rupiah(r.amount)}`} />
+                </div>
               </div>
             </div>
             {r.notes && <p class="mt-1 text-sm text-stone-500 italic">“{r.notes}”</p>}
@@ -186,7 +226,12 @@ const filterHref = (c?: ExpenseCategory) => {
                   <td class="num font-semibold">{rupiah(r.amount)}</td>
                   <td class="max-w-56 text-stone-600">{r.notes ?? <span class="text-stone-400">–</span>}</td>
                   <td class="text-right">
-                    <DeleteButton intent="delete_expense" id={r.id} title="Hapus pengeluaran?" detail={`${r.name} · ${rupiah(r.amount)}`} />
+                    <div class="flex justify-end gap-1.5">
+                  <button type="button" class="btn-secondary w-11 px-0" data-edit={r.id} aria-label="Edit pengeluaran" title="Edit">
+                    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" /></svg>
+                  </button>
+                  <DeleteButton icon intent="delete_expense" id={r.id} title="Hapus pengeluaran?" detail={`${r.name} · ${rupiah(r.amount)}`} />
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -248,4 +293,79 @@ const filterHref = (c?: ExpenseCategory) => {
       </div>
     </form>
   </Sheet>
+
+  <Sheet id="edit-sheet" title="Edit Pengeluaran">
+    <form method="post" id="edit-form" class="space-y-4">
+      <input type="hidden" name="intent" value="update_expense" />
+      <input type="hidden" name="id" />
+      <div>
+        <label class="label" for="edit_category">Kategori</label>
+        <select class="input" id="edit_category" name="category" required>
+          {EXPENSE_CATEGORIES.map((c) => <option value={c} >{CATEGORY_LABEL[c]}</option>)}
+        </select>
+      </div>
+      <div>
+        <label class="label" for="edit_name">Nama</label>
+        <input class="input" id="edit_name" name="name" required maxlength="100" autocapitalize="sentences" placeholder="mis. Susu UHT, Gelas cup 16oz, Grinder" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="edit_qty">Jumlah <span class="font-normal text-stone-400">(opsional)</span></label>
+          <input class="input" type="number" inputmode="decimal" id="edit_qty" name="qty" min="0" step="any" />
+        </div>
+        <div>
+          <label class="label" for="edit_unit">Satuan</label>
+          <input class="input" id="edit_unit" name="unit" maxlength="20" placeholder="liter, pcs, kg" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="edit_amount">Total biaya (Rp)</label>
+          <input class="input" type="number" inputmode="numeric" id="edit_amount" name="amount" data-rupiah required />
+        </div>
+        <div>
+          <label class="label" for="edit_expense_date">Tanggal</label>
+          <DateField id="edit_expense_date" name="expense_date" value={today} required />
+        </div>
+      </div>
+      <div>
+        <label class="label" for="edit_notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
+        <textarea class="input" id="edit_notes" name="notes" rows="2" maxlength="200"></textarea>
+      </div>
+      <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+        <button class="btn-primary w-full">Simpan Perubahan</button>
+      </div>
+    </form>
+  </Sheet>
+
+  <script is:inline id="edit-data" type="application/json" set:html={JSON.stringify(editData).replace(/</g, "\\u003c")} />
 </Layout>
+
+<script>
+  type Row = { category: string; name: string; qty: number | null; unit: string; amount: number; expenseDate: string; notes: string };
+  const data: Record<string, Row> = JSON.parse(document.querySelector("#edit-data")!.textContent!);
+  const sheet = document.querySelector<HTMLDialogElement>("#edit-sheet")!;
+  const form = document.querySelector<HTMLFormElement>("#edit-form")!;
+  const field = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  const setVal = (n: string, v: string) => {
+    const el = field(n);
+    el.value = v;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  document.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-edit]");
+    if (!btn) return;
+    const r = data[btn.dataset.edit!];
+    if (!r) return;
+    field("id").value = btn.dataset.edit!;
+    setVal("category", r.category);
+    setVal("name", r.name);
+    setVal("qty", r.qty == null ? "" : String(r.qty));
+    setVal("unit", r.unit);
+    setVal("amount", String(r.amount));
+    setVal("expense_date", r.expenseDate);
+    setVal("notes", r.notes);
+    sheet.showModal();
+  });
+</script>
