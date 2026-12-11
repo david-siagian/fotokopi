@@ -28,7 +28,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>{title} · Fotokopi</title>
   </head>
-  <body class="min-h-dvh bg-cream-100 font-sans text-stone-900 antialiased">
+  <body class:list={["min-h-dvh font-sans text-stone-900 antialiased", bare ? "bg-paper" : "bg-cream-100"]}>
     {
       !bare && (
         <>
@@ -83,7 +83,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         </>
       )
     }
-    <main class:list={["mx-auto max-w-7xl px-4 sm:px-6", bare ? "" : "py-4 pb-28 md:py-6 md:pb-10"]}>
+    <main class:list={[!bare && "mx-auto max-w-7xl px-4 py-4 pb-28 sm:px-6 md:py-6 md:pb-10"]}>
       {
         flash && (
           <div

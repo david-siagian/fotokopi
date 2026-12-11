@@ -103,189 +103,550 @@ if (Astro.request.method === "POST") {
 const flash = takeFlash(Astro.cookies);
 const [menu, addonList] = await Promise.all([getActiveMenu(db), getActiveAddons(db)]);
 const isAdmin = !!Astro.locals.user;
+
+const initials = (s: string) =>
+  s
+    .split(/[\s/()]+/)
+    .filter((w) => /^[\p{L}\p{N}]/u.test(w))
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date()));
+const greeting = hour < 4 ? "Selamat malam" : hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam";
+const catalog = {
+  menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options })),
+  addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
+};
+const closeIcon = "M6 6l12 12M18 6L6 18";
 ---
 
-<Layout title="Pesan" flash={flash} bare>
-  <header class="-mx-4 mb-5 bg-maroon-800 pt-[env(safe-area-inset-top)] text-cream-50 sm:-mx-6">
-    <div class="mx-auto flex h-14 max-w-3xl items-center justify-between px-4 sm:px-6">
-      <span class="flex items-center gap-2 text-xl font-bold tracking-tight"><span aria-hidden="true">☕</span> Fotokopi</span>
+<Layout title="Pesan" bare>
+  <header class="sticky top-0 z-30 border-b border-black/5 bg-paper/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+    <div class="mx-auto flex h-14 max-w-xl items-center justify-between px-5">
+      <span class="text-lg font-bold tracking-tight">fotokopi<span class="text-maroon-600">.</span></span>
       <a
         href={isAdmin ? "/dashboard" : "/login"}
-        class="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-maroon-600 px-3 text-sm hover:bg-maroon-700"
+        class="-mr-2 inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900"
       >
-        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 20a8 8 0 0 1 16 0" />
+        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 20a8 8 0 0 1 16 0"></path>
         </svg>
-        {isAdmin ? "Ke Dashboard" : "Masuk Admin"}
+        {isAdmin ? "Dashboard" : "Admin"}
       </a>
     </div>
   </header>
 
-  <div class="mx-auto max-w-3xl pb-32">
-    <div class="mb-4">
-      <h1 class="text-2xl font-bold tracking-tight text-maroon-800">Pesan Kopi</h1>
-      <p class="text-sm text-stone-500">Isi namamu, lalu pilih menu yang ingin dipesan.</p>
-    </div>
+  <main class="mx-auto max-w-xl px-5 pb-36">
+    <section class="rise pt-8 pb-7">
+      <p class="text-sm font-medium text-stone-500">{greeting}</p>
+      <h1 class="mt-1 text-[2rem] leading-[1.15] font-semibold tracking-tight text-balance">Mau ngopi apa hari ini?</h1>
+    </section>
 
-    {menu.length === 0 && <p class="card px-4 py-10 text-center text-stone-500">Menu belum tersedia.</p>}
+    {menu.length === 0 && <p class="rounded-3xl bg-white px-6 py-12 text-center text-stone-500">Menu belum tersedia. Mampir lagi nanti ya.</p>}
 
     {
       menu.length > 0 && (
-        <form method="post" id="order-form" class="space-y-4">
-          <div class="hidden" aria-hidden="true">
-            <input name="website" tabindex="-1" autocomplete="off" />
-          </div>
-
-          <section class="card space-y-4 p-4">
-            <div>
-              <label class="label" for="buyer_name">Nama pemesan</label>
-              <input class="input" id="buyer_name" name="buyer_name" required maxlength="80" autocomplete="name" autocapitalize="words" autofocus />
-            </div>
-            <div>
-              <label class="label" for="notes">Catatan (opsional)</label>
-              <input class="input" id="notes" name="notes" maxlength="200" autocomplete="off" />
-            </div>
-          </section>
-
-          <section>
-            <h2 class="mb-2 text-base font-semibold">Pesanan</h2>
-            <div id="lines" class="space-y-3"></div>
-            <button type="button" id="add-line" class="btn-secondary mt-3 w-full">+ Tambah Menu</button>
-          </section>
-
-          <div class="fixed inset-x-0 bottom-0 z-20 border-t border-cream-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgb(0_0_0/0.06)]">
-            <div class="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
-              <div>
-                <p class="text-xs text-stone-500"><span id="count">0</span> item</p>
-                <p class="text-lg font-bold tabular-nums" id="total">{rupiah(0)}</p>
-              </div>
-              <button class="btn-primary px-6" id="submit" disabled>Kirim Pesanan</button>
-            </div>
-          </div>
-        </form>
+        <>
+          <h2 class="rise mb-3 text-xs font-semibold tracking-wider text-stone-400 uppercase" style="--d:60ms">
+            Menu
+          </h2>
+          <ul class="space-y-3">
+            {menu.map((m, i) => (
+              <li class="rise" style={`--d:${100 + i * 50}ms`}>
+                <div
+                  data-menu={m.id}
+                  class="relative flex cursor-pointer items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] transition hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] active:scale-[0.985]"
+                >
+                  <div class="grid size-16 shrink-0 place-items-center rounded-2xl bg-cream-100 text-lg font-semibold tracking-tight text-maroon-700">
+                    {initials(m.name)}
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <button type="button" data-open class="text-left font-semibold leading-snug after:absolute after:inset-0 after:rounded-3xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-maroon-200">
+                      {m.name.includes(" ") ? m.name.slice(0, m.name.lastIndexOf(" ") + 1) : ""}
+                      <span class="whitespace-nowrap">
+                        {m.name.slice(m.name.lastIndexOf(" ") + 1)}
+                        <svg viewBox="0 0 24 24" class="-mt-0.5 ml-0.5 inline size-4 text-stone-300" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M9 6l6 6-6 6" />
+                        </svg>
+                      </span>
+                    </button>
+                    {m.description && <p class="mt-0.5 line-clamp-1 text-sm text-stone-500">{m.description}</p>}
+                    <p class="mt-1 text-sm font-semibold text-maroon-700 tabular-nums">{rupiah(m.price)}</p>
+                  </div>
+                  <div class="relative z-10 shrink-0">
+                    <button
+                      type="button"
+                      data-quick
+                      class="grid size-11 place-items-center rounded-full bg-stone-900 text-white transition hover:bg-maroon-700 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none active:scale-90"
+                      aria-label={`Pilih ${m.name}`}
+                    >
+                      <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                    </button>
+                    <div data-stepper class="hidden items-center rounded-full bg-stone-100 p-1">
+                      <button type="button" data-dec class="grid size-9 place-items-center rounded-full transition hover:bg-white active:scale-90" aria-label={`Kurangi ${m.name}`}>−</button>
+                      <span data-qty class="w-7 text-center text-sm font-semibold tabular-nums" aria-live="polite">0</span>
+                      <button type="button" data-inc class="grid size-9 place-items-center rounded-full transition hover:bg-white active:scale-90" aria-label={`Tambah ${m.name}`}>+</button>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )
     }
+  </main>
+
+  <!-- Keranjang mengambang -->
+  <div
+    id="cart-bar"
+    class="pointer-events-none fixed inset-x-0 bottom-0 z-20 translate-y-[150%] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] data-show:translate-y-0"
+  >
+    <button
+      type="button"
+      id="cart-open"
+      class="pointer-events-auto mx-auto flex h-16 w-full max-w-xl items-center gap-3 rounded-full bg-stone-900 pr-6 pl-2.5 text-white shadow-2xl shadow-black/25 transition active:scale-[0.98]"
+    >
+      <span id="cart-count" class="grid size-11 place-items-center rounded-full bg-white/15 font-semibold tabular-nums">0</span>
+      <span class="font-medium">Lihat pesanan</span>
+      <span id="cart-total" class="ml-auto font-semibold tabular-nums">{rupiah(0)}</span>
+    </button>
   </div>
+
+  <!-- Lembar pilih varian / add on -->
+  <dialog id="item-sheet" class="sheet" aria-labelledby="is-title">
+    <form id="item-form" class="flex flex-col">
+      <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
+      <div class="flex items-start gap-3 px-5 pt-4">
+        <div class="min-w-0 flex-1">
+          <h2 id="is-title" class="text-xl font-semibold tracking-tight"></h2>
+          <p id="is-desc" class="mt-1 text-sm text-stone-500"></p>
+        </div>
+        <button type="button" data-close class="grid size-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
+        </button>
+      </div>
+      <div id="is-body" class="space-y-6 px-5 py-6"></div>
+      <div class="sticky bottom-0 flex items-center gap-3 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
+        <div class="flex items-center rounded-full bg-stone-100 p-1">
+          <button type="button" data-step="-1" class="grid size-10 place-items-center rounded-full text-xl transition hover:bg-white active:scale-90" aria-label="Kurangi">−</button>
+          <span id="is-qty" class="w-8 text-center font-semibold tabular-nums" aria-live="polite">1</span>
+          <button type="button" data-step="1" class="grid size-10 place-items-center rounded-full text-xl transition hover:bg-white active:scale-90" aria-label="Tambah">+</button>
+        </div>
+        <button class="btn-primary h-12 flex-1 rounded-full text-base md:text-base">
+          <span id="is-cta">Tambah</span><span aria-hidden="true">·</span><span id="is-price" class="tabular-nums"></span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Lembar keranjang + data pemesan -->
+  <dialog id="cart-sheet" class="sheet" aria-labelledby="cs-title">
+    <form method="post" id="order-form" class="flex flex-col">
+      <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
+      <div class="flex items-center justify-between px-5 pt-4">
+        <h2 id="cs-title" class="text-xl font-semibold tracking-tight">Pesananmu</h2>
+        <button type="button" data-close class="grid size-9 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
+        </button>
+      </div>
+
+      <ul id="cart-lines" class="mt-2 divide-y divide-black/5 px-5"></ul>
+      <div class="px-5">
+        <button type="button" data-close class="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-maroon-700">
+          <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Tambah menu lain
+        </button>
+      </div>
+
+      <div class="mt-3 space-y-4 border-t border-black/5 px-5 pt-5">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-stone-600" for="buyer_name">Nama pemesan</label>
+          <input
+            class="h-12 w-full rounded-2xl border-0 bg-stone-100 px-4 text-base outline-none transition placeholder:text-stone-400 focus:bg-white focus:ring-2 focus:ring-maroon-200"
+            id="buyer_name"
+            name="buyer_name"
+            required
+            maxlength="80"
+            autocomplete="name"
+            autocapitalize="words"
+            placeholder="Supaya barista tahu pesanan siapa"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-stone-600" for="notes">Catatan <span class="font-normal text-stone-400">(opsional)</span></label>
+          <input
+            class="h-12 w-full rounded-2xl border-0 bg-stone-100 px-4 text-base outline-none transition placeholder:text-stone-400 focus:bg-white focus:ring-2 focus:ring-maroon-200"
+            id="notes"
+            name="notes"
+            maxlength="200"
+            autocomplete="off"
+            placeholder="Mis. less sugar, dibungkus"
+          />
+        </div>
+      </div>
+
+      <div class="hidden" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off" /></div>
+      <div id="payload" hidden></div>
+
+      <div class="sticky bottom-0 mt-5 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
+        <button id="submit" class="btn-primary h-14 w-full rounded-full text-base md:text-base">
+          <svg id="spinner" viewBox="0 0 24 24" class="hidden size-5 animate-spin" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity="0.25" stroke-width="3"></circle>
+            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path>
+          </svg>
+          <span id="submit-label">Kirim pesanan</span><span aria-hidden="true">·</span><span id="sheet-total" class="tabular-nums"></span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  {
+    flash?.type === "error" && (
+      <div id="toast" role="alert" class="pop fixed inset-x-4 top-[calc(4.5rem+env(safe-area-inset-top))] z-60 mx-auto flex max-w-md items-start gap-3 rounded-2xl bg-stone-900 px-4 py-3 text-sm text-white shadow-xl transition duration-300">
+        <span class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-red-500 text-xs font-bold">!</span>
+        {flash.message}
+      </div>
+    )
+  }
+
+  {
+    flash?.type === "success" && (
+      <div id="success" class="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
+        <svg viewBox="0 0 52 52" class="pop size-20 text-emerald-600" fill="none" aria-hidden="true">
+          <circle cx="26" cy="26" r="25" fill="currentColor" opacity="0.12" />
+          <path class="draw" pathLength="1" d="M16 27l7 7 13-15" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <h1 class="rise mt-6 text-2xl font-semibold tracking-tight" style="--d:200ms">Pesanan terkirim</h1>
+        <p class="rise mt-2 max-w-xs text-stone-500" style="--d:260ms">{flash.message}</p>
+        <ul id="success-lines" class="rise mt-8 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
+        <button type="button" id="success-done" class="rise btn-primary mt-8 h-12 rounded-full px-8 text-base md:text-base" style="--d:380ms">
+          Pesan lagi
+        </button>
+      </div>
+    )
+  }
 </Layout>
 
-<script type="application/json" id="catalog" set:html={JSON.stringify({ menu: menu.map((m) => ({ id: m.id, name: m.name, price: m.price, options: m.options })), addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })) }).replace(/</g, "\\u003c")} />
+<script type="application/json" id="catalog" set:html={JSON.stringify(catalog).replace(/</g, "\\u003c")} />
 
 <script>
   type Opt = { name: string; choices: string[] };
-  const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as {
-    menu: { id: number; name: string; price: number; options: Opt[] }[];
-    addons: { id: number; name: string; price: number }[];
-  };
+  type Item = { id: number; name: string; description: string | null; price: number; options: Opt[] };
+  type Addon = { id: number; name: string; price: number };
+  type Line = { id: number; qty: number; opts: string[]; addons: number[] };
+
+  const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as { menu: Item[]; addons: Addon[] };
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-  const form = document.getElementById("order-form") as HTMLFormElement | null;
-  const linesEl = document.getElementById("lines");
-  let seq = 0;
+  const short = (n: number) => (n % 1000 === 0 ? `${n / 1000}rb` : rp.format(n));
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const TRASH = '<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+  const MAX_QTY = 50;
+  const MAX_LINES = 20;
+  const CART_KEY = "fk_cart";
+  const LAST_KEY = "fk_last_order";
+  const NAME_KEY = "fk_name";
 
-  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", html = "") => {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (html) e.innerHTML = html;
-    return e;
-  };
-  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  const itemById = (id: number) => cat.menu.find((m) => m.id === id);
+  const addonById = (id: number) => cat.addons.find((a) => a.id === id);
+  const unit = (l: Line) => (itemById(l.id)?.price ?? 0) + l.addons.reduce((s, a) => s + (addonById(a)?.price ?? 0), 0);
+  const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
+  const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
 
-  function addonRow(n: number) {
-    const row = el("div", "flex items-center gap-2");
-    const sel = el("select", "input min-w-0 flex-1");
-    sel.name = `addon_${n}`;
-    sel.innerHTML = cat.addons.map((a) => `<option value="${a.id}">${esc(a.name)} +${rp.format(a.price)}</option>`).join("");
-    const rm = el("button", "btn-secondary w-11 shrink-0 px-0", "✕");
-    rm.type = "button";
-    rm.setAttribute("aria-label", "Hapus add on");
-    rm.dataset.rmAddon = "";
-    row.append(sel, rm);
-    return row;
+  // ---------- Keranjang (disimpan di sessionStorage agar tidak hilang saat validasi gagal) ----------
+  let cart: Line[] = [];
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(CART_KEY) ?? "[]") as Line[];
+    // Buang item yang sudah tidak tersedia / pilihan yang sudah berubah.
+    cart = raw.filter((l) => {
+      const m = itemById(l.id);
+      return m && m.options.every((g, i) => g.choices.includes(l.opts[i])) && l.addons.every((a) => addonById(a));
+    });
+  } catch {}
+  const save = () => sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
+
+  function addLine(l: Line) {
+    const same = cart.find((c) => key(c) === key(l));
+    if (same) same.qty = Math.min(MAX_QTY, same.qty + l.qty);
+    else if (cart.length < MAX_LINES) cart.push(l);
   }
 
-  function addLine() {
-    const n = seq++;
-    const li = el("div", "card space-y-3 p-4");
-    li.dataset.line = String(n);
-    li.innerHTML = `
-      <div class="flex items-center justify-between">
-        <label class="label mb-0" for="item_${n}">Menu</label>
-        <button type="button" class="text-sm text-red-700" data-rm-line>Hapus</button>
-      </div>
-      <select class="input" id="item_${n}" name="item_${n}" required>
-        <option value="">Pilih menu…</option>
-        ${cat.menu.map((m) => `<option value="${m.id}">${esc(m.name)} — ${rp.format(m.price)}</option>`).join("")}
-      </select>
-      <div data-opts class="grid grid-cols-2 gap-3" hidden></div>
-      <div data-addons class="space-y-2"></div>
-      <div class="flex items-center justify-between gap-3">
-        ${cat.addons.length ? '<button type="button" class="btn-secondary" data-add-addon>+ Add On</button>' : "<span></span>"}
-        <div class="flex items-center gap-1.5">
-          <button type="button" class="btn-secondary w-11 px-0 text-xl" data-step="-1" aria-label="Kurangi">−</button>
-          <input class="input w-14 text-center" type="number" inputmode="numeric" name="qty_${n}" min="1" max="50" value="1" aria-label="Jumlah" required />
-          <button type="button" class="btn-secondary w-11 px-0 text-xl" data-step="1" aria-label="Tambah">+</button>
-        </div>
-      </div>`;
-    linesEl!.append(li);
-    recalc();
-    return li;
+  // ---------- Animasi angka total ----------
+  const shown = new WeakMap<HTMLElement, number>();
+  function tween(el: HTMLElement, to: number) {
+    const from = shown.get(el) ?? to;
+    shown.set(el, to);
+    if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      el.textContent = rp.format(to);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / 350);
+      el.textContent = rp.format(Math.round(from + (to - from) * (1 - (1 - p) ** 3)));
+      if (p < 1 && shown.get(el) === to) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
-  function renderOpts(li: HTMLElement) {
-    const n = li.dataset.line!;
-    const id = Number((li.querySelector("select[name^=item_]") as HTMLSelectElement).value);
-    const m = cat.menu.find((x) => x.id === id);
-    const box = li.querySelector<HTMLElement>("[data-opts]")!;
-    box.innerHTML = (m?.options ?? [])
+  const bar = $("cart-bar");
+  function render(bump = false) {
+    save();
+    const total = cart.reduce((s, l) => s + unit(l) * l.qty, 0);
+    const count = cart.reduce((s, l) => s + l.qty, 0);
+    $("cart-count").textContent = String(count);
+    tween($("cart-total"), total);
+    $("sheet-total").textContent = rp.format(total);
+    bar.toggleAttribute("data-show", count > 0);
+    if (bump) {
+      const btn = $("cart-open");
+      btn.classList.remove("bump");
+      void btn.offsetWidth;
+      btn.classList.add("bump");
+    }
+
+    // Tombol + di kartu menu berubah jadi pengatur jumlah bila menu sudah ada di keranjang
+    document.querySelectorAll<HTMLElement>("[data-menu]").forEach((card) => {
+      const n = cart.filter((l) => l.id === Number(card.dataset.menu)).reduce((s, l) => s + l.qty, 0);
+      const stepper = card.querySelector<HTMLElement>("[data-stepper]")!;
+      const quick = card.querySelector<HTMLElement>("[data-quick]")!;
+      const qty = card.querySelector<HTMLElement>("[data-qty]")!;
+      const was = qty.textContent;
+      stepper.classList.toggle("hidden", !n);
+      stepper.classList.toggle("flex", !!n);
+      quick.classList.toggle("hidden", !!n);
+      qty.textContent = String(n);
+      card.querySelector<HTMLElement>("[data-dec]")!.innerHTML = n === 1 ? TRASH : "−";
+      if (n && was !== String(n)) {
+        qty.classList.remove("bump");
+        void qty.offsetWidth;
+        qty.classList.add("bump");
+      }
+    });
+
+    // Isi lembar keranjang
+    $("cart-lines").innerHTML = cart
+      .map((l, i) => {
+        const m = itemById(l.id)!;
+        const d = detail(l);
+        return `<li class="flex items-center gap-3 py-4" data-i="${i}">
+          <button type="button" data-edit class="min-w-0 flex-1 text-left" aria-label="Ubah ${esc(m.name)}">
+            <span class="block font-semibold leading-snug">${esc(m.name)}</span>
+            ${d ? `<span class="mt-0.5 block text-sm text-stone-500">${esc(d)}</span>` : ""}
+            <span class="mt-1 block text-sm font-semibold text-maroon-700 tabular-nums">${rp.format(unit(l) * l.qty)}</span>
+          </button>
+          <div class="flex shrink-0 items-center rounded-full bg-stone-100 p-1">
+            <button type="button" data-line-step="-1" class="grid size-9 place-items-center rounded-full transition hover:bg-white active:scale-90" aria-label="${l.qty === 1 ? "Hapus" : "Kurangi"} ${esc(m.name)}">
+              ${l.qty === 1 ? TRASH : "−"}
+            </button>
+            <span class="w-7 text-center text-sm font-semibold tabular-nums">${l.qty}</span>
+            <button type="button" data-line-step="1" class="grid size-9 place-items-center rounded-full transition hover:bg-white active:scale-90" aria-label="Tambah ${esc(m.name)}">+</button>
+          </div>
+        </li>`;
+      })
+      .join("");
+    if (!cart.length && cartSheet.open) closeSheet(cartSheet);
+  }
+
+  // ---------- Dialog dengan animasi tutup ----------
+  const itemSheet = $<HTMLDialogElement>("item-sheet");
+  const cartSheet = $<HTMLDialogElement>("cart-sheet");
+  function closeSheet(d: HTMLDialogElement, then?: () => void) {
+    if (!d.open || d.classList.contains("closing")) return;
+    d.classList.add("closing");
+    setTimeout(() => {
+      d.close();
+      d.classList.remove("closing");
+      then?.();
+    }, 170);
+  }
+  for (const d of [itemSheet, cartSheet]) {
+    d.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeSheet(d);
+    });
+    d.addEventListener("click", (e) => {
+      const t = e.target as HTMLElement;
+      if (t === d || t.closest("[data-close]")) closeSheet(d);
+    });
+  }
+
+  // ---------- Lembar varian / add on ----------
+  let editing: { id: number; index: number | null; qty: number } = { id: 0, index: null, qty: 1 };
+  const itemForm = $<HTMLFormElement>("item-form");
+
+  function readItemForm(): Line {
+    const fd = new FormData(itemForm);
+    const m = itemById(editing.id)!;
+    return {
+      id: m.id,
+      qty: editing.qty,
+      opts: m.options.map((_, i) => String(fd.get(`o${i}`) ?? "")),
+      addons: fd.getAll("a").map(Number),
+    };
+  }
+  function refreshItemPrice() {
+    $("is-qty").textContent = String(editing.qty);
+    $("is-price").textContent = rp.format(unit(readItemForm()) * editing.qty);
+  }
+
+  function openItem(id: number, index: number | null = null) {
+    const m = itemById(id);
+    if (!m) return;
+    const line = index === null ? null : cart[index];
+    editing = { id, index, qty: line?.qty ?? 1 };
+    $("is-title").textContent = m.name;
+    $("is-desc").textContent = m.description ?? "";
+    $("is-desc").hidden = !m.description;
+    $("is-cta").textContent = line ? "Simpan" : "Tambah";
+    const groups = m.options
       .map(
-        (g, i) => `<div><label class="label" for="opt_${n}_${i}">${esc(g.name)}</label>
-        <select class="input" id="opt_${n}_${i}" name="opt_${n}_${i}" required>${g.choices.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>`,
+        (g, gi) => `<fieldset>
+          <legend class="mb-2.5 text-sm font-semibold">${esc(g.name)}</legend>
+          <div class="flex flex-wrap gap-2">${g.choices
+            .map(
+              (c, ci) =>
+                `<label class="chip"><input type="radio" class="sr-only" name="o${gi}" value="${esc(c)}" ${(line ? line.opts[gi] === c : ci === 0) ? "checked" : ""}>${esc(c)}</label>`,
+            )
+            .join("")}</div>
+        </fieldset>`,
       )
       .join("");
-    box.hidden = !m?.options.length;
+    const extras = cat.addons.length
+      ? `<fieldset>
+          <legend class="mb-2.5 text-sm font-semibold">Add on <span class="font-normal text-stone-400">· opsional</span></legend>
+          <div class="flex flex-wrap gap-2">${cat.addons
+            .map(
+              (a) =>
+                `<label class="chip"><input type="checkbox" class="sr-only" name="a" value="${a.id}" ${line?.addons.includes(a.id) ? "checked" : ""}>${esc(a.name)}<span class="opacity-60">+${short(a.price)}</span></label>`,
+            )
+            .join("")}</div>
+        </fieldset>`
+      : "";
+    $("is-body").innerHTML = groups + extras;
+    $("is-body").hidden = !(groups + extras);
+    refreshItemPrice();
+    itemSheet.showModal();
+    itemSheet.scrollTop = 0;
   }
 
-  function recalc() {
-    if (!form) return;
-    let total = 0;
-    let count = 0;
-    let ready = false;
-    linesEl!.querySelectorAll<HTMLElement>("[data-line]").forEach((li) => {
-      const id = Number((li.querySelector("select[name^=item_]") as HTMLSelectElement).value);
-      const m = cat.menu.find((x) => x.id === id);
-      if (!m) return;
-      const qty = Math.max(1, Math.min(50, Math.floor(Number((li.querySelector("input[name^=qty_]") as HTMLInputElement).value) || 1)));
-      const picked = new Set([...li.querySelectorAll<HTMLSelectElement>("[data-addons] select")].map((s) => Number(s.value)));
-      const addonSum = cat.addons.filter((a) => picked.has(a.id)).reduce((s, a) => s + a.price, 0);
-      total += (m.price + addonSum) * qty;
-      count += qty;
-      ready = true;
+  itemForm.addEventListener("change", refreshItemPrice);
+  itemForm.addEventListener("click", (e) => {
+    const s = (e.target as HTMLElement).closest<HTMLElement>("[data-step]");
+    if (!s) return;
+    editing.qty = Math.max(1, Math.min(MAX_QTY, editing.qty + Number(s.dataset.step)));
+    refreshItemPrice();
+  });
+  itemForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const line = readItemForm();
+    const fromCart = editing.index !== null;
+    if (fromCart) cart.splice(editing.index!, 1);
+    addLine(line);
+    navigator.vibrate?.(10);
+    closeSheet(itemSheet, () => {
+      if (fromCart) cartSheet.showModal();
     });
-    document.getElementById("total")!.textContent = rp.format(total);
-    document.getElementById("count")!.textContent = String(count);
-    (document.getElementById("submit") as HTMLButtonElement).disabled = !ready;
+    render(!fromCart);
+  });
+
+  // ---------- Kartu menu ----------
+  // Ketuk kartu atau tombol + selalu membuka lembar pilihan. Tombol − (atau hapus) mengurangi pesanan terakhir menu itu.
+  document.querySelector("main")!.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const card = t.closest<HTMLElement>("[data-menu]");
+    if (!card) return;
+    const id = Number(card.dataset.menu);
+    if (t.closest("[data-dec]")) {
+      const i = cart.findLastIndex((l) => l.id === id);
+      if (i < 0) return;
+      cart[i].qty -= 1;
+      if (cart[i].qty < 1) cart.splice(i, 1);
+      render();
+    } else openItem(id);
+  });
+
+  // ---------- Lembar keranjang ----------
+  $("cart-open").addEventListener("click", () => cartSheet.showModal());
+  $("cart-lines").addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const li = t.closest<HTMLElement>("[data-i]");
+    if (!li) return;
+    const i = Number(li.dataset.i);
+    const step = t.closest<HTMLElement>("[data-line-step]");
+    if (step) {
+      cart[i].qty += Number(step.dataset.lineStep);
+      if (cart[i].qty < 1) cart.splice(i, 1);
+      else cart[i].qty = Math.min(MAX_QTY, cart[i].qty);
+      render();
+    } else if (t.closest("[data-edit]")) {
+      closeSheet(cartSheet, () => openItem(cart[i].id, i));
+    }
+  });
+
+  const nameInput = $<HTMLInputElement>("buyer_name");
+  nameInput.value = localStorage.getItem(NAME_KEY) ?? "";
+
+  const orderForm = $<HTMLFormElement>("order-form");
+  orderForm.addEventListener("submit", (e) => {
+    if (!cart.length) {
+      e.preventDefault();
+      return;
+    }
+    // Ubah keranjang ke format field yang dibaca server: item_n, qty_n, opt_n_i, addon_n.
+    const fields: [string, string][] = [];
+    cart.forEach((l, n) => {
+      fields.push([`item_${n}`, String(l.id)], [`qty_${n}`, String(l.qty)]);
+      l.opts.forEach((o, i) => fields.push([`opt_${n}_${i}`, o]));
+      l.addons.forEach((a) => fields.push([`addon_${n}`, String(a)]));
+    });
+    $("payload").innerHTML = fields.map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
+    localStorage.setItem(NAME_KEY, nameInput.value.trim());
+    sessionStorage.setItem(LAST_KEY, JSON.stringify(cart));
+    const btn = $<HTMLButtonElement>("submit");
+    btn.disabled = true;
+    $("spinner").classList.remove("hidden");
+    $("submit-label").textContent = "Mengirim…";
+  });
+
+  // ---------- Hasil kirim ----------
+  const success = document.getElementById("success");
+  if (success) {
+    let last: Line[] = [];
+    try {
+      last = JSON.parse(sessionStorage.getItem(LAST_KEY) ?? "[]");
+    } catch {}
+    $("success-lines").innerHTML = last
+      .filter((l) => itemById(l.id))
+      .map(
+        (l) => `<li class="flex justify-between gap-4 rounded-2xl bg-white px-4 py-3">
+          <span><span class="font-medium">${l.qty}× ${esc(itemById(l.id)!.name)}</span>${detail(l) ? `<span class="block text-stone-500">${esc(detail(l))}</span>` : ""}</span>
+          <span class="shrink-0 font-medium tabular-nums">${rp.format(unit(l) * l.qty)}</span>
+        </li>`,
+      )
+      .join("");
+    cart = [];
+    sessionStorage.removeItem(LAST_KEY);
+    $("success-done").addEventListener("click", () => {
+      success.style.opacity = "0";
+      setTimeout(() => success.remove(), 300);
+    });
   }
 
-  form?.addEventListener("click", (e) => {
-    const t = e.target as HTMLElement;
-    const li = t.closest<HTMLElement>("[data-line]");
-    if (t.closest("#add-line")) addLine();
-    else if (!li) return;
-    else if (t.closest("[data-rm-line]")) {
-      li.remove();
-      if (!linesEl!.children.length) addLine();
-    } else if (t.closest("[data-add-addon]")) li.querySelector("[data-addons]")!.append(addonRow(Number(li.dataset.line)));
-    else if (t.closest("[data-rm-addon]")) t.closest("div")!.remove();
-    else if (t.closest("[data-step]")) {
-      const input = li.querySelector<HTMLInputElement>("input[name^=qty_]")!;
-      input.value = String(Math.max(1, Math.min(50, (Number(input.value) || 1) + Number((t.closest("[data-step]") as HTMLElement).dataset.step))));
-    }
-    recalc();
-  });
-  form?.addEventListener("change", (e) => {
-    const sel = e.target as HTMLSelectElement;
-    if (sel.name?.startsWith("item_")) renderOpts(sel.closest<HTMLElement>("[data-line]")!);
-    recalc();
-  });
-  form?.addEventListener("input", recalc);
-  if (form) addLine();
+  const toast = document.getElementById("toast");
+  if (toast) {
+    setTimeout(() => {
+      toast.style.opacity = "0";
+      toast.style.transform = "translateY(-0.5rem)";
+      setTimeout(() => toast.remove(), 300);
+    }, 5000);
+  }
+
+  render();
+  // Validasi gagal: buka lagi keranjang supaya pembeli bisa langsung memperbaiki.
+  if (toast && cart.length) cartSheet.showModal();
 </script>
