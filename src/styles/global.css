@@ -12,6 +12,7 @@
   --color-cream-50: #fdf9f4;
   --color-cream-100: #f7eee2;
   --color-cream-200: #eedcc5;
+  --color-paper: #f8f6f3;
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -78,6 +79,10 @@
 }
 
 /* Lembar isian: muncul dari bawah di HP, jadi dialog tengah di layar lebar. */
+@utility chip {
+  @apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-stone-200 bg-white px-4 text-sm font-medium text-stone-700 transition select-none hover:border-stone-300 active:scale-95 has-checked:border-stone-900 has-checked:bg-stone-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-maroon-200;
+}
+
 dialog.sheet {
   position: fixed;
   inset: auto 0 0 0;
@@ -87,35 +92,100 @@ dialog.sheet {
   max-height: 92dvh;
   padding: 0;
   border: 0;
-  border-radius: 1.25rem 1.25rem 0 0;
+  border-radius: 1.75rem 1.75rem 0 0;
   background: white;
   color: inherit;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 dialog.sheet[open] {
-  animation: sheet-up 0.2s ease-out;
+  animation: sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+dialog.sheet.closing {
+  animation: sheet-down 0.18s ease-in forwards;
 }
 dialog.sheet::backdrop {
-  background: rgb(0 0 0 / 0.5);
+  background: rgb(28 25 23 / 0.4);
+  backdrop-filter: blur(4px);
+  animation: fade-in 0.2s ease-out;
+}
+dialog.sheet.closing::backdrop {
+  animation: fade-in 0.18s ease-in reverse forwards;
 }
 @media (min-width: 768px) {
   dialog.sheet {
     inset: 0;
     margin: auto;
     height: fit-content;
-    max-width: 40rem;
-    border-radius: 1rem;
+    max-width: 32rem;
+    border-radius: 1.5rem;
   }
 }
 @keyframes sheet-up {
   from {
-    transform: translateY(2rem);
+    transform: translateY(2.5rem);
     opacity: 0;
   }
 }
+@keyframes sheet-down {
+  to {
+    transform: translateY(2.5rem);
+    opacity: 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(0.75rem);
+    opacity: 0;
+  }
+}
+@keyframes bump {
+  40% {
+    transform: scale(1.04);
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.15);
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.rise {
+  animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+.bump {
+  animation: bump 0.35s ease-out;
+}
+.pop {
+  animation: pop 0.3s ease-out;
+}
+.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 0.5s ease-out 0.15s forwards;
+}
 @media (prefers-reduced-motion: reduce) {
-  dialog.sheet[open] {
-    animation: none;
+  *,
+  *::before,
+  *::after,
+  dialog.sheet[open],
+  dialog.sheet::backdrop {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
