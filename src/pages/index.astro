@@ -93,10 +93,10 @@ if (Astro.request.method === "POST") {
     if (created.length) await db.delete(sales).where(inArray(sales.id, created));
     throw e;
   }
-  const total = lines.reduce((n, l) => n + (l.item.price + l.addons.reduce((s, a) => s + a.price, 0)) * l.qty, 0);
+  const summary = lines.map((l) => `${l.qty} ${l.item.name}`).join(", ");
   setFlash(Astro.cookies, {
     type: "success",
-    message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu (${rupiah(total)}) sudah kami terima.`,
+    message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu ${summary} sudah kami terima.`,
   });
   return Astro.redirect("/");
 }
