@@ -16,6 +16,18 @@
     }
   ],
 
+  // PREVIEW dari Cloudflare Workers Builds (build branch non-produksi).
+  // Harus berisi resource yang aman untuk preview, bukan database produksi.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "fotokopi-preview-db",
+        "database_id": "9c448dea-63dd-4fbf-87c3-590630eabfd7"
+      }
+    ]
+  },
+
   "env": {
     // PREVIEW (branch dev): database fotokopi-preview-db, worker bernama fotokopi-dashboard-preview
     "preview": {
