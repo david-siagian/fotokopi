@@ -20,6 +20,7 @@ const { id, title } = Astro.props;
     const t = e.target as HTMLElement;
     const opener = t.closest<HTMLElement>("[data-sheet-open]");
     if (opener) {
+      document.querySelectorAll<HTMLDialogElement>("dialog.sheet[open]").forEach((d) => d.close());
       (document.getElementById(opener.dataset.sheetOpen!) as HTMLDialogElement | null)?.showModal();
       return;
     }
