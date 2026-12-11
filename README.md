@@ -43,17 +43,27 @@ Deploy dikerjakan Cloudflare, bukan GitHub Actions. Di dashboard: *Workers & Pag
 
 | Pengaturan | Isi |
 |---|---|
-| Build command | `npm run build` |
+| Build command | `npm run build:ci` |
 | Deploy command (branch produksi `main`) | `npx wrangler deploy` |
 | Non-production branch deploy command | `npx wrangler versions upload` (biarkan default) |
 
 > **Jangan** mengisi perintah branch non-produksi dengan `wrangler deploy`. Perintah itu akan menimpa deployment produksi dengan kode branch tersebut. `versions upload` hanya membuat versi preview dengan alamat `<nama-branch>-kedai…`.
 
-Build command wajib `npm run build`: tanpa itu `wrangler deploy` gagal dengan "Missing entry-point to Worker script", karena file worker dibuat oleh build Astro.
+Build command wajib `npm run build:ci` (atau minimal `npm run build`): tanpa build itu `wrangler deploy` gagal dengan "Missing entry-point to Worker script", karena file worker dibuat oleh build Astro.
 
 GitHub Actions (`.github/workflows/build.yml`) hanya menjalankan type check dan build di setiap push sebagai pemeriksaan. Tidak ada secret Cloudflare yang dibutuhkan di GitHub.
 
-**Migrasi database tidak otomatis.** Jalankan manual setiap ada file baru di `migrations/`:
+**Migrasi database otomatis.** `npm run build:ci` (`scripts/ci-build.mjs`) membangun aplikasi lalu menerapkan migrasi D1 sesuai branch:
+
+| Branch | Migrasi |
+|---|---|
+| `main` | `fotokopi-db` (produksi) |
+| `dev` | `fotokopi-preview-db` |
+| lainnya | tidak ada (database preview dipakai bersama; gabungkan ke `dev` agar skema ikut berubah) |
+
+Migrasi berjalan **sebelum** deploy. Kalau migrasi gagal, build ikut gagal dan kode baru tidak ter-deploy. Tulis migrasi yang kompatibel dengan kode lama (tambah kolom/tabel, jangan langsung menghapus atau mengganti nama) supaya tidak ada jeda error.
+
+Syaratnya, token build Workers Builds harus punya izin **D1: Edit**. Kalau build gagal dengan error otorisasi D1, beri izin itu pada token build (*Settings → Builds → API token*). Sementara itu, set variable `SKIP_MIGRATIONS=1` di *Settings → Variables and secrets* pada bagian Build, dan jalankan migrasi manual:
 
 ```bash
 npm run db:migrate:preview   # fotokopi-preview-db
