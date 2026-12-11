@@ -32,7 +32,7 @@ npm run dev                       # http://localhost:4321 → buka /daftar untuk
 | Environment | Branch | Database D1 | Worker |
 |---|---|---|---|
 | Produksi | `main` | `fotokopi-db` | `fotokopi-dashboard` |
-| Preview | `dev` | `fotokopi-preview-db` | `fotokopi-dashboard-preview` |
+| Preview | `dev` | `fotokopi-preview-db` | `kedai` |
 
 Keduanya didefinisikan di `wrangler.jsonc` (preview = `env.preview`).
 
@@ -42,7 +42,7 @@ Setiap push ke `dev`, `.github/workflows/build.yml` otomatis:
 
 1. `npm ci`, `npm run check` (type check), `npm run build` dengan `CLOUDFLARE_ENV=preview`
 2. Migrasi D1 `fotokopi-preview-db` (`npm run db:migrate:preview`)
-3. `wrangler deploy` ke worker `fotokopi-dashboard-preview`
+3. `wrangler deploy` ke worker `kedai`
 
 Langkah 2 dan 3 hanya jalan kalau secret berikut sudah diisi di GitHub (Settings → Secrets and variables → Actions). Kalau belum, workflow hanya build.
 

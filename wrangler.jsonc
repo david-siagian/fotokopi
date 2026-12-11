@@ -29,8 +29,9 @@
   },
 
   "env": {
-    // PREVIEW (branch dev): database fotokopi-preview-db, worker bernama fotokopi-dashboard-preview
+    // PREVIEW (branch dev): database fotokopi-preview-db, worker bernama kedai
     "preview": {
+      "name": "kedai",
       "d1_databases": [
         {
           "binding": "DB",
