@@ -90,6 +90,23 @@ npm run deploy           # produksi (fotokopi-db)
 
 ## Struktur
 
+### Struktur organisasi
+
+Tim kami adalah tim yang tumbuh seperti sebuah keluarga: saling menjaga, saling mendukung, dan selalu kompak di setiap langkah. Kami bekerja dengan hati yang hangat namun tetap profesional, karena kebersamaan membuat kami kuat dan tanggung jawab membuat kami dipercaya.
+
+| Jabatan | Nama |
+| --- | --- |
+| CEO | Reyzaldi |
+| Secretary | Anggoro |
+| Head Barista | Reyzaldi |
+| Head of Sales | Reyzaldi |
+| Head of Operation | Reyzaldi |
+| Head of R&D | Reyzaldi |
+| Head of Commissioner | Stevanus |
+| Anak Magang | Nopal, Viko, Riandika, David, Rafi |
+
+### Struktur kode
+
 ```
 src/
   db/schema.ts        skema tabel (Drizzle)
