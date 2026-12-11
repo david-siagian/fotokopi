@@ -3,6 +3,7 @@ import { inArray } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import StatCard from "../../components/StatCard.astro";
 import DateField from "../../components/DateField.astro";
+import StatusConfirm from "../../components/StatusConfirm.astro";
 import { getDb } from "../../db/client";
 import { sales } from "../../db/schema";
 import { addonDistribution, getSalesByDate, groupOrders, itemDistribution, type OrderStatus } from "../../db/queries";
@@ -172,7 +173,14 @@ const statusStyle: Record<OrderStatus, string> = {
 
   {
     filter === "belum-lunas" && unpaid.length > 1 && (
-      <form method="post" class="mb-3" data-confirm={`Tandai ${unpaid.length} pesanan (${rupiah(unpaidTotal)}) sebagai lunas?`}>
+      <form
+        method="post"
+        class="mb-3"
+        data-status-tone="paid"
+        data-status-title="Tandai semua lunas?"
+        data-status-detail={`${unpaid.length} pesanan · ${rupiah(unpaidTotal)}`}
+        data-status-ok="Ya, lunas semua"
+      >
         <input type="hidden" name="intent" value="pay_all" />
         <input type="hidden" name="ids" value={unpaidIds.join(",")} />
         <button class="btn-secondary w-full md:w-auto">✓ Lunas semua ({rupiah(unpaidTotal)})</button>
@@ -218,10 +226,16 @@ const statusStyle: Record<OrderStatus, string> = {
             ))}
             <div class="mt-3 grid grid-cols-2 gap-2">
               {[
-                { intent: "set_paid", done: o.paid, at: o.paidAt, label: "Lunas", undo: `Batalkan status lunas ${o.buyerName}?` },
-                { intent: "set_ready", done: o.ready, at: o.readyAt, label: "Siap", undo: `Batalkan status siap ${o.buyerName}?` },
+                { intent: "set_paid", done: o.paid, at: o.paidAt, label: "Lunas", tone: "paid", ask: "Tandai lunas?", ok: "Ya, lunas", undo: "Batalkan status lunas?" },
+                { intent: "set_ready", done: o.ready, at: o.readyAt, label: "Siap", tone: "ready", ask: "Tandai siap?", ok: "Ya, siap", undo: "Batalkan status siap?" },
               ].map((b) => (
-                <form method="post" data-confirm={b.done ? b.undo : undefined}>
+                <form
+                  method="post"
+                  data-status-tone={b.done ? "undo" : b.tone}
+                  data-status-title={b.done ? b.undo : b.ask}
+                  data-status-detail={`${o.buyerName} · ${rupiah(o.total)}`}
+                  data-status-ok={b.done ? "Ya, batalkan" : b.ok}
+                >
                   <input type="hidden" name="intent" value={b.intent} />
                   <input type="hidden" name="ids" value={o.ids.join(",")} />
                   <input type="hidden" name="value" value={b.done ? "0" : "1"} />
@@ -246,6 +260,7 @@ const statusStyle: Record<OrderStatus, string> = {
     }
   </ul>
 
+  <StatusConfirm />
   <a class="fab md:hidden" href={`/dashboard?date=${date}#tambah`} aria-label="Tambah pesanan">+</a>
 </Layout>
 
@@ -253,12 +268,6 @@ const statusStyle: Record<OrderStatus, string> = {
   const dateInput = document.querySelector<HTMLInputElement>("#date");
   dateInput?.addEventListener("change", () => {
     if (dateInput.value) (document.querySelector("#date-form") as HTMLFormElement).submit();
-  });
-
-  document.querySelectorAll<HTMLFormElement>("form[data-confirm]").forEach((f) => {
-    f.addEventListener("submit", (e) => {
-      if (!window.confirm(f.dataset.confirm)) e.preventDefault();
-    });
   });
 
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
