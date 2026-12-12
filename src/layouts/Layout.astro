@@ -14,6 +14,8 @@ interface Props {
 }
 const { title, flash, bare = false } = Astro.props;
 const path = Astro.url.pathname;
+const ogImage = `${Astro.url.origin}/og-image.jpg`;
+const ogDesc = "Fotokopi — Filter & Espresso Bar. Curated Coffees to Wake You Up.";
 const nav = [
   { href: "/dashboard/pesanan", label: "Pesanan", icon: "M9 3h6v3H9z M8 4.5H5.5v16h13v-16H16 M9 13l2 2 4-4" },
   { href: "/dashboard", label: "Penjualan", icon: "M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v2 M12 3v2" },
@@ -38,6 +40,17 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
     <link rel="icon" href="/favicon-64.png" type="image/png" sizes="64x64" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>{title} · Fotokopi</title>
+    <meta name="description" content={ogDesc} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Fotokopi" />
+    <meta property="og:title" content={`${title} · Fotokopi`} />
+    <meta property="og:description" content={ogDesc} />
+    <meta property="og:url" content={Astro.url.href} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={ogImage} />
   </head>
   <body class="min-h-dvh bg-paper font-sans text-stone-900 antialiased">
     {
