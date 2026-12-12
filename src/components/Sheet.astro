@@ -35,6 +35,8 @@ const { id, title, center = false } = Astro.props;
     const t = e.target as HTMLElement;
     const opener = t.closest<HTMLElement>("[data-sheet-open]");
     if (opener) {
+      // Pembuka berupa tautan (mis. /login): jangan ikut berpindah halaman.
+      e.preventDefault();
       document.querySelectorAll<HTMLDialogElement>("dialog.sheet[open]").forEach((d) => d.close());
       (document.getElementById(opener.dataset.sheetOpen!) as HTMLDialogElement | null)?.showModal();
       return;
