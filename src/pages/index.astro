@@ -379,9 +379,10 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
           Unduh QRIS
         </a>
-        <button type="button" id="success-done" class="rise btn-primary mt-8 h-12 rounded-full px-8 text-base md:text-base" style="--d:420ms">
-          Selesai
-        </button>
+        <div class="rise mt-8 flex items-center justify-center gap-3" style="--d:420ms">
+          <button type="button" data-success-close class="btn-secondary h-12 rounded-full px-6 text-base md:text-base">Bayar Nanti</button>
+          <button type="button" id="success-done" data-success-close class="btn-primary h-12 rounded-full px-8 text-base md:text-base">Selesai</button>
+        </div>
       </div>
     )
   }
@@ -692,10 +693,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (paid > 0) $("success-total").textContent = `Total: ${rp.format(paid)}`;
     cart = [];
     sessionStorage.removeItem(LAST_KEY);
-    $("success-done").addEventListener("click", () => {
-      success.style.opacity = "0";
-      setTimeout(() => success.remove(), 300);
-    });
+    success.querySelectorAll("[data-success-close]").forEach((b) =>
+      b.addEventListener("click", () => {
+        success.style.opacity = "0";
+        setTimeout(() => success.remove(), 300);
+      }),
+    );
   }
 
   const toast = document.getElementById("toast");
