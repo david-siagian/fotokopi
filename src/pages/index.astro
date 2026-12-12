@@ -362,7 +362,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   {
     flash?.type === "success" && (
-      <div id="success" class="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
+      <div id="success" class="fixed inset-0 z-50 flex overflow-y-auto bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
+        <div class="m-auto flex w-full flex-col items-center">
         <svg viewBox="0 0 52 52" class="pop size-20 text-emerald-600" fill="none" aria-hidden="true">
           <circle cx="26" cy="26" r="25" fill="currentColor" opacity="0.12" />
           <path class="draw" pathLength="1" d="M16 27l7 7 13-15" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -370,9 +371,35 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         <h1 class="rise mt-6 text-2xl font-semibold tracking-tight" style="--d:200ms">Pesanan terkirim</h1>
         <p class="rise mt-2 max-w-xs text-stone-500" style="--d:260ms">{flash.message}</p>
         <ul id="success-lines" class="rise mt-8 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
-        <button type="button" id="success-done" class="rise btn-primary mt-8 h-12 rounded-full px-8 text-base md:text-base" style="--d:380ms">
-          Selesai
-        </button>
+        <p id="success-total" class="rise mt-6 text-lg font-semibold tabular-nums empty:hidden" style="--d:340ms"></p>
+        <div class="rise mt-6 flex w-full max-w-sm flex-col gap-3" style="--d:380ms">
+          <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>
+          <button type="button" data-success-close class="btn-secondary h-12 w-full rounded-full text-base md:text-base">Selesai</button>
+        </div>
+
+        <!-- Lembar QRIS -->
+        <dialog id="qris-sheet" class="sheet" aria-label="QRIS">
+          <div class="flex flex-col">
+            <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
+            <div class="flex items-start gap-3 px-5 pt-4">
+              <div class="min-w-0 flex-1 text-left">
+                
+                <p id="qris-total" class="text-xl font-semibold tracking-tight tabular-nums"></p>
+              </div>
+              <button type="button" data-close class="grid size-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
+                <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
+              </button>
+            </div>
+            <div class="flex flex-col items-center px-5 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+              <img src="/qris.jpg" alt="QRIS Kedai Fotokopi" width="1080" height="1313" decoding="async" class="w-full max-w-72 rounded-3xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.15)]" />
+              <a href="/qris.jpg" download="QRIS-Kedai-Fotokopi.jpg" class="btn-secondary mt-4 h-11 px-6">
+                <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
+                Unduh QRIS
+              </a>
+            </div>
+          </div>
+        </dialog>
+        </div>
       </div>
     )
   }
@@ -679,12 +706,29 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </li>`,
       )
       .join("");
+    const paid = last.filter((l) => itemById(l.id)).reduce((s, l) => s + unit(l) * l.qty, 0);
+    if (paid > 0) {
+      $("success-total").textContent = `Total: ${rp.format(paid)}`;
+      $("qris-total").textContent = `Total: ${rp.format(paid)}`;
+    }
+    const qrisSheet = $<HTMLDialogElement>("qris-sheet");
+    $("qris-open").addEventListener("click", () => qrisSheet.showModal());
+    qrisSheet.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeSheet(qrisSheet);
+    });
+    qrisSheet.addEventListener("click", (e) => {
+      const t = e.target as HTMLElement;
+      if (t === qrisSheet || t.closest("[data-close]")) closeSheet(qrisSheet);
+    });
     cart = [];
     sessionStorage.removeItem(LAST_KEY);
-    $("success-done").addEventListener("click", () => {
-      success.style.opacity = "0";
-      setTimeout(() => success.remove(), 300);
-    });
+    success.querySelectorAll("[data-success-close]").forEach((b) =>
+      b.addEventListener("click", () => {
+        success.style.opacity = "0";
+        setTimeout(() => success.remove(), 300);
+      }),
+    );
   }
 
   const toast = document.getElementById("toast");
