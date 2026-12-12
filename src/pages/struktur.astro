@@ -2,6 +2,9 @@
 import Layout from "../layouts/Layout.astro";
 
 // Halaman publik: struktur organisasi tim.
+// Sementara disembunyikan: ubah ke true untuk menampilkan lagi (dan aktifkan tautan di index.astro).
+const SHOW_TEAM = false;
+if (!SHOW_TEAM) return new Response(null, { status: 404 });
 const heads = [
   { role: "Head Barista", name: "Reyzaldi" },
   { role: "Head of Sales", name: "Reyzaldi" },
