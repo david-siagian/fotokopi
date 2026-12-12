@@ -76,7 +76,7 @@
   label {
     touch-action: manipulation;
   }
-  body:has(dialog[open]) {
+  body:has(dialog[open], #success) {
     overflow: hidden;
   }
 }
