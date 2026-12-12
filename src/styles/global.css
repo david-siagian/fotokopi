@@ -193,6 +193,34 @@ dialog.sheet.closing::backdrop {
   }
 }
 
+/* Varian di tengah layar di semua ukuran (mis. login). */
+dialog.sheet.sheet-center {
+  inset: 0;
+  margin: auto;
+  width: calc(100% - 2rem);
+  height: fit-content;
+  max-width: 24rem;
+  border-radius: 1.5rem;
+}
+dialog.sheet.sheet-center[open] {
+  animation: sheet-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+dialog.sheet.sheet-center.closing {
+  animation: sheet-pop-out 0.17s ease-in forwards;
+}
+@keyframes sheet-pop {
+  from {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+}
+@keyframes sheet-pop-out {
+  to {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+}
+
 /* Dialog konfirmasi (hapus): lebih ramping di layar lebar. */
 @media (min-width: 768px) {
   dialog.sheet.confirm-sheet {

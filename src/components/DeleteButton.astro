@@ -77,6 +77,10 @@ const { intent, id, title, detail, ids, icon = false } = Astro.props;
       btn.disabled = true;
       btn.textContent = "Menghapus…";
       f.dataset.confirmed = "1";
+      // Ingat posisi gulir agar setelah hapus (redirect + muat ulang) halaman tidak kembali ke atas.
+      try {
+        sessionStorage.setItem("delete-scroll", JSON.stringify({ path: location.pathname, y: window.scrollY }));
+      } catch {}
       f.requestSubmit();
     });
     // Klik di latar belakang menutup dialog.
@@ -112,6 +116,23 @@ const { intent, id, title, detail, ids, icon = false } = Astro.props;
     pending = null;
     dlg?.close();
   });
+
+  // Pulihkan posisi gulir setelah penghapusan (sekali pakai).
+  try {
+    const raw = sessionStorage.getItem("delete-scroll");
+    if (raw) {
+      sessionStorage.removeItem("delete-scroll");
+      const { path, y } = JSON.parse(raw);
+      if (path === location.pathname && !location.hash && y > 0) {
+        history.scrollRestoration = "manual";
+        const html = document.documentElement;
+        const prev = html.style.scrollBehavior;
+        html.style.scrollBehavior = "auto";
+        window.scrollTo(0, y);
+        html.style.scrollBehavior = prev;
+      }
+    }
+  } catch {}
 
   document.querySelectorAll<HTMLFormElement>("form[data-confirm-title]").forEach((f) => {
     if (f.dataset.bound) return;
