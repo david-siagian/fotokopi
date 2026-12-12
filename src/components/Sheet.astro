@@ -3,11 +3,13 @@
 interface Props {
   id: string;
   title: string;
+  /** Selalu di tengah layar (termasuk di HP), bukan lembar dari bawah. */
+  center?: boolean;
 }
-const { id, title } = Astro.props;
+const { id, title, center = false } = Astro.props;
 ---
 
-<dialog id={id} class="sheet" aria-labelledby={`${id}-title`}>
+<dialog id={id} class:list={["sheet", center && "sheet-center"]} aria-labelledby={`${id}-title`}>
   <div class="sticky top-0 z-10 bg-white/90 backdrop-blur">
     <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
     <div class="flex items-center justify-between px-4 pt-3 pb-2">
