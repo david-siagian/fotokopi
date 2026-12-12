@@ -225,12 +225,13 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
   </div>
 
   <form method="get" id="date-form" class="mb-4 flex items-center gap-2">
-    <a class="btn-secondary w-11 shrink-0 px-0 text-xl" href={`/dashboard?date=${shiftDate(date, -1)}`} aria-label="Hari sebelumnya">‹</a>
+    <a class="btn-secondary w-11 shrink-0 px-0 text-xl" href={`/dashboard?date=${shiftDate(date, -1)}`} data-replace aria-label="Hari sebelumnya">‹</a>
     <label class="sr-only" for="date">Pilih tanggal</label>
     <DateField class="min-w-0 flex-1 md:w-48 md:flex-none" id="date" name="date" value={date} max={maxDate} />
     <a
       class:list={["btn-secondary w-11 shrink-0 px-0 text-xl", date >= maxDate && "pointer-events-none opacity-40"]}
       href={`/dashboard?date=${shiftDate(date, 1)}`}
+      data-replace
       aria-label="Hari berikutnya"
       aria-disabled={date >= maxDate ? "true" : undefined}>›</a
     >
@@ -658,7 +659,7 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
 <script>
   const dateInput = document.querySelector<HTMLInputElement>("#date");
   dateInput?.addEventListener("change", () => {
-    if (dateInput.value) (document.querySelector("#date-form") as HTMLFormElement).submit();
+    if (dateInput.value) location.replace(`/dashboard?date=${encodeURIComponent(dateInput.value)}`);
   });
 
   const form = document.querySelector<HTMLFormElement>("#sale-form");

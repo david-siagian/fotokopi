@@ -435,7 +435,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 <script type="application/json" id="catalog" set:html={JSON.stringify(catalog).replace(/</g, "\\u003c")} />
 
 <script is:inline define:vars={{ openLogin }}>
-  if (openLogin) document.addEventListener("DOMContentLoaded", () => document.getElementById("login-sheet")?.showModal());
+  if (openLogin)
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("login-sheet")?.showModal();
+      // Parameter ?masuk/gagal/next hanya pemicu buka modal: buang dari URL entri ini (tanpa entri baru)
+      // supaya setelah modal ditutup, tombol Kembali / muat ulang tidak membukanya lagi.
+      history.replaceState(null, "", location.pathname);
+    });
 </script>
 
 <script>

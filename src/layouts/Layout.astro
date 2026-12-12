@@ -53,6 +53,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                 {nav.map((n) => (
                   <a
                     href={n.href}
+                    data-replace
                     class:list={[
                       "rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition",
                       isActive(n.href) ? "bg-stone-900 text-white" : "text-stone-500 hover:bg-black/5 hover:text-stone-900",
@@ -88,6 +89,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
             {nav.map((n) => (
               <a
                 href={n.href}
+                data-replace
                 class:list={[
                   "flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition",
                   isActive(n.href) ? "text-stone-900" : "text-stone-400",
@@ -129,5 +131,56 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
     </main>
     {!bare && <SelectEnhance />}
     {!bare && <RupiahInput />}
+    <script>
+      // Alur riwayat (tombol Kembali):
+      //  - Form POST dikirim lewat fetch lalu hasil redirect MENGGANTI entri saat ini,
+      //    jadi simpan/hapus/ubah status/login/keluar tidak menambah entri riwayat.
+      //  - a[data-replace] (tab menu, filter, panah tanggal) berpindah tanpa entri baru.
+      //  - a[data-back] (tombol tutup/batal) kembali ke halaman asal bila ada, bukan menumpuk entri.
+      // Dialog/lembar isian memang tidak pernah masuk riwayat.
+      document.addEventListener("click", (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[data-replace], a[data-back]");
+        if (!a || a.target || a.hasAttribute("download") || a.getAttribute("aria-disabled") === "true") return;
+        e.preventDefault();
+        if (a.hasAttribute("data-back")) {
+          const sameOrigin = document.referrer && new URL(document.referrer).origin === location.origin;
+          if (sameOrigin && history.length > 1) history.back();
+          else location.replace(a.href);
+        } else {
+          location.replace(a.href);
+        }
+      });
+
+      document.addEventListener("submit", async (e) => {
+        const f = e.target as HTMLFormElement;
+        if (e.defaultPrevented || f.method.toLowerCase() !== "post" || f.target || f.hasAttribute("data-native")) return;
+        if (f.enctype === "multipart/form-data" || new URL(f.action, location.href).origin !== location.origin) return;
+        e.preventDefault();
+        const body = new URLSearchParams(new FormData(f, e.submitter) as unknown as Record<string, string>);
+        const buttons = f.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+        buttons.forEach((b) => (b.disabled = true));
+        try {
+          const res = await fetch(f.action, { method: "POST", body, redirect: "follow", credentials: "same-origin" });
+          if (res.redirected) {
+            location.replace(res.url);
+            return;
+          }
+          // Tanpa redirect (mis. login salah): tampilkan hasilnya di halaman ini.
+          const html = await res.text();
+          document.open();
+          document.write(html);
+          document.close();
+        } catch {
+          buttons.forEach((b) => (b.disabled = false));
+          const msg = document.createElement("p");
+          msg.setAttribute("role", "alert");
+          msg.className = "mb-3 rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700";
+          msg.textContent = "Koneksi bermasalah. Coba lagi.";
+          f.prepend(msg);
+          setTimeout(() => msg.remove(), 5000);
+        }
+      });
+    </script>
   </body>
 </html>
