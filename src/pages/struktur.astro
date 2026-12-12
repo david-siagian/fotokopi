@@ -8,7 +8,7 @@ const heads = [
   { role: "Head of Operation", name: "Reyzaldi" },
   { role: "Head of R&D", name: "Reyzaldi" },
 ];
-const interns = ["Nopal", "Viko", "Riandika", "David", "Rafi"];
+const qc = ["Nopal", "Viko", "Riandika", "David", "Rafi"];
 const card =
   "rounded-3xl bg-white p-5 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]";
 ---
@@ -58,9 +58,9 @@ const card =
         </ul>
       </div>
       <div class={`${card} rise`} style="--d:220ms">
-        <p class="text-xs font-semibold tracking-wider text-stone-400 uppercase">Anak Magang</p>
+        <p class="text-xs font-semibold tracking-wider text-stone-400 uppercase">Juru Cicip</p>
         <ul class="mt-3 flex flex-wrap gap-2">
-          {interns.map((n) => <li class="rounded-full bg-cream-100 px-3.5 py-1.5 text-sm font-medium">{n}</li>)}
+          {qc.map((n) => <li class="rounded-full bg-cream-100 px-3.5 py-1.5 text-sm font-medium">{n}</li>)}
         </ul>
       </div>
     </div>
