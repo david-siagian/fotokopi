@@ -3,52 +3,23 @@ import Layout from "../layouts/Layout.astro";
 import { getDb } from "../db/client";
 import { authenticate, countUsers, createSession } from "../lib/auth";
 
-const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard/pesanan";
+const rawNext = (Astro.request.method === "POST" ? String((await Astro.request.clone().formData()).get("next") ?? "") : Astro.url.searchParams.get("next")) || "/dashboard/pesanan";
 // Hanya izinkan redirect ke path internal.
 const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard/pesanan";
+const back = (failed: boolean) => `/?masuk=1${failed ? "&gagal=1" : ""}&next=${encodeURIComponent(next)}`;
 
 if (Astro.locals.user) return Astro.redirect(next);
 // Belum ada akun sama sekali: arahkan membuat admin pertama.
 if ((await countUsers(getDb())) === 0) return Astro.redirect("/daftar");
 
-let error: string | null = null;
-let username = "";
-if (Astro.request.method === "POST") {
-  const form = await Astro.request.formData();
-  username = String(form.get("username") ?? "").trim();
-  const password = String(form.get("password") ?? "");
-  const db = getDb();
-  const user = username && password ? await authenticate(db, username, password) : null;
-  if (user) {
-    await createSession(db, Astro.cookies, user.id);
-    return Astro.redirect(next);
-  }
-  error = "Username atau password salah.";
-  Astro.response.status = 401;
-}
+// Login tampil sebagai modal di halaman pesanan.
+if (Astro.request.method !== "POST") return Astro.redirect(back(false));
+const form = await Astro.request.formData();
+const username = String(form.get("username") ?? "").trim();
+const password = String(form.get("password") ?? "");
+const db = getDb();
+const user = username && password ? await authenticate(db, username, password) : null;
+if (!user) return Astro.redirect(back(true));
+await createSession(db, Astro.cookies, user.id);
+return Astro.redirect(next);
 ---
-
-<Layout title="Masuk" bare>
-  <div class="flex min-h-dvh items-center justify-center px-4 py-10">
-    <div class="w-full max-w-sm">
-      <div class="mb-6 text-center">
-        <img src="/logo.png" alt="Fotokopi" width="160" height="160" class="mx-auto h-36 w-auto" />
-        <h1 class="mt-6 text-[1.75rem] font-semibold tracking-tight">Masuk</h1>
-        <p class="mt-1 text-sm text-stone-500">Dashboard Fotokopi</p>
-      </div>
-      <form method="post" class="card space-y-4 p-6 sm:p-7">
-        {error && <p class="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700" role="alert">{error}</p>}
-        <div>
-          <label class="label" for="username">Username</label>
-          <input class="input" id="username" name="username" autocomplete="username" required value={username} autofocus />
-        </div>
-        <div>
-          <label class="label" for="password">Password</label>
-          <input class="input" id="password" name="password" type="password" autocomplete="current-password" required />
-        </div>
-        <button class="btn-primary h-12 w-full text-base md:min-h-12 md:text-base">Masuk</button>
-      </form>
-      <a href="/" class="btn-secondary mt-4 h-12 w-full text-base md:min-h-12 md:text-base">Ke Halaman Pesanan</a>
-    </div>
-  </div>
-</Layout>
