@@ -2,6 +2,7 @@
 import { inArray } from "drizzle-orm";
 import { z } from "zod";
 import Layout from "../layouts/Layout.astro";
+import Sheet from "../components/Sheet.astro";
 import { getDb } from "../db/client";
 import { saleAddons, sales } from "../db/schema";
 import { getActiveAddons, getActiveMenu, getSalesByDate, groupOrders } from "../db/queries";
@@ -107,6 +108,11 @@ const [menu, addonList, batchRows] = await Promise.all([getActiveMenu(db), getAc
 const batchOrders = groupOrders(batchRows).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
 const batchCups = batchOrders.reduce((n, o) => n + o.cups, 0);
 const isAdmin = !!Astro.locals.user;
+// Modal login: dibuka otomatis lewat /login atau saat login gagal (?masuk=1[&gagal=1]).
+const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard/pesanan";
+const loginNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard/pesanan";
+const openLogin = !isAdmin && Astro.url.searchParams.has("masuk");
+const loginFailed = openLogin && Astro.url.searchParams.has("gagal");
 
 const initials = (s: string) =>
   s
@@ -146,6 +152,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       </a>
       <a
         href={isAdmin ? "/dashboard/pesanan" : "/login"}
+        data-sheet-open={isAdmin ? undefined : "login-sheet"}
         class="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900"
       >
         <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -376,9 +383,33 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       </div>
     )
   }
+  {
+    !isAdmin && (
+      <Sheet id="login-sheet" title="Masuk">
+        <p class="-mt-1 mb-4 text-sm text-stone-500">Dashboard Fotokopi</p>
+        <form method="post" action="/login" class="space-y-4">
+          <input type="hidden" name="next" value={loginNext} />
+          {loginFailed && <p class="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700" role="alert">Username atau password salah.</p>}
+          <div>
+            <label class="label" for="login-username">Username</label>
+            <input class="input" id="login-username" name="username" autocomplete="username" required />
+          </div>
+          <div>
+            <label class="label" for="login-password">Password</label>
+            <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required />
+          </div>
+          <button class="btn-primary h-12 w-full text-base md:min-h-12 md:text-base">Masuk</button>
+        </form>
+      </Sheet>
+    )
+  }
 </Layout>
 
 <script type="application/json" id="catalog" set:html={JSON.stringify(catalog).replace(/</g, "\\u003c")} />
+
+<script is:inline define:vars={{ openLogin }}>
+  if (openLogin) document.addEventListener("DOMContentLoaded", () => document.getElementById("login-sheet")?.showModal());
+</script>
 
 <script>
   type Opt = { name: string; choices: string[] };
