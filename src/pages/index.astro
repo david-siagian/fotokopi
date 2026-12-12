@@ -370,7 +370,11 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         <h1 class="rise mt-6 text-2xl font-semibold tracking-tight" style="--d:200ms">Pesanan terkirim</h1>
         <p class="rise mt-2 max-w-xs text-stone-500" style="--d:260ms">{flash.message}</p>
         <ul id="success-lines" class="rise mt-8 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
-        <img src="/qris.jpg" alt="QRIS Kedai Fotokopi" width="1080" height="1313" decoding="async" class="rise mt-6 w-full max-w-64 rounded-3xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.15)]" style="--d:350ms" />
+        <div class="rise mt-8 text-center" style="--d:340ms">
+          <p class="font-medium">Silakan bayar via QRIS berikut</p>
+          <p id="success-total" class="mt-1 text-lg font-semibold tabular-nums empty:hidden"></p>
+        </div>
+        <img src="/qris.jpg" alt="QRIS Kedai Fotokopi" width="1080" height="1313" decoding="async" class="rise mt-4 w-full max-w-64 rounded-3xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.15)]" style="--d:350ms" />
         <a href="/qris.jpg" download="QRIS-Kedai-Fotokopi.jpg" class="rise btn-secondary mt-4 h-11 rounded-full px-6" style="--d:380ms">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
           Unduh QRIS
@@ -684,6 +688,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </li>`,
       )
       .join("");
+    const paid = last.filter((l) => itemById(l.id)).reduce((s, l) => s + unit(l) * l.qty, 0);
+    if (paid > 0) $("success-total").textContent = `Total: ${rp.format(paid)}`;
     cart = [];
     sessionStorage.removeItem(LAST_KEY);
     $("success-done").addEventListener("click", () => {
