@@ -362,7 +362,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   {
     flash?.type === "success" && (
-      <div id="success" class="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
+      <div id="success" class="fixed inset-0 z-50 flex overflow-y-auto bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
+        <div class="m-auto flex w-full flex-col items-center">
         <svg viewBox="0 0 52 52" class="pop size-20 text-emerald-600" fill="none" aria-hidden="true">
           <circle cx="26" cy="26" r="25" fill="currentColor" opacity="0.12" />
           <path class="draw" pathLength="1" d="M16 27l7 7 13-15" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -382,6 +383,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         <div class="rise mt-8 flex items-center justify-center gap-3" style="--d:420ms">
           <button type="button" data-success-close class="btn-secondary h-12 rounded-full px-6 text-base md:text-base">Bayar Nanti</button>
           <button type="button" id="success-done" data-success-close class="btn-primary h-12 rounded-full px-8 text-base md:text-base">Selesai</button>
+        </div>
         </div>
       </div>
     )
