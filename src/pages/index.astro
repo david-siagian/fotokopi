@@ -301,7 +301,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   <!-- Lembar keranjang + data pemesan -->
   <dialog id="cart-sheet" class="sheet" aria-labelledby="cs-title">
-    <form method="post" id="order-form" class="flex flex-col">
+    <form method="post" id="order-form" data-native class="flex flex-col">
       <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
       <div class="flex items-center justify-between px-5 pt-4">
         <h2 id="cs-title" class="text-xl font-semibold tracking-tight">Pesananmu</h2>
@@ -371,7 +371,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   {
     flash?.type === "success" && (
-      <div id="success" class="fixed inset-0 z-50 flex overflow-y-auto bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
+      <div id="success" class="fixed inset-0 z-50 flex overflow-y-auto overscroll-contain bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
         <div class="m-auto flex w-full flex-col items-center">
         <svg viewBox="0 0 52 52" class="pop size-20 text-emerald-600" fill="none" aria-hidden="true">
           <circle cx="26" cy="26" r="25" fill="currentColor" opacity="0.12" />
