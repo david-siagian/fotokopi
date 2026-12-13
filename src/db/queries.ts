@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
-import { addons, capitalExpenses, menuItems, saleAddons, sales, type ExpenseCategory } from "./schema";
+import { addons, capitalExpenses, menuItems, saleAddons, sales, settings, type ExpenseCategory } from "./schema";
+import { DEFAULT_ORDER_HOURS, isHHMM, type OrderHours } from "../lib/orderHours";
 
 export type SaleRow = typeof sales.$inferSelect & {
   addons: { id: number | null; name: string; price: number }[];
@@ -213,3 +214,29 @@ export const getActiveMenu = (db: Db) =>
 
 export const getActiveAddons = (db: Db) =>
   db.select().from(addons).where(eq(addons.isActive, true)).orderBy(asc(addons.name));
+
+/** Jam pemesanan dari tabel settings. Bila tabel belum termigrasi / kosong, pakai bawaan (tanpa batas). */
+export async function getOrderHours(db: Db): Promise<OrderHours> {
+  try {
+    const rows = await db.select().from(settings);
+    const m = new Map(rows.map((r) => [r.key, r.value]));
+    const open = m.get("order_open");
+    const close = m.get("order_close");
+    return {
+      enabled: true, // jam pemesanan selalu dibatasi
+      open: isHHMM(open) ? open : DEFAULT_ORDER_HOURS.open,
+      close: isHHMM(close) ? close : DEFAULT_ORDER_HOURS.close,
+    };
+  } catch {
+    return DEFAULT_ORDER_HOURS;
+  }
+}
+
+export async function saveOrderHours(db: Db, h: OrderHours) {
+  // Aman bila migrasi 0004 belum jalan (mis. database preview yang hanya dimigrasi dari dev).
+  await db.run(sql`CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY NOT NULL, value text NOT NULL)`);
+  const entries = { order_hours_enabled: h.enabled ? "1" : "0", order_open: h.open, order_close: h.close };
+  for (const [key, value] of Object.entries(entries)) {
+    await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+  }
+}
