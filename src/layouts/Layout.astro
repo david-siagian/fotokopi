@@ -216,6 +216,23 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         }
       });
 
+      // Pulihkan posisi gulir setelah simpan form di halaman yang sama (sekali pakai).
+      try {
+        const raw = sessionStorage.getItem("form-scroll");
+        if (raw) {
+          sessionStorage.removeItem("form-scroll");
+          const { path, y } = JSON.parse(raw);
+          if (path === location.pathname && !location.hash && y > 0) {
+            history.scrollRestoration = "manual";
+            const html = document.documentElement;
+            const prev = html.style.scrollBehavior;
+            html.style.scrollBehavior = "auto";
+            window.scrollTo(0, y);
+            html.style.scrollBehavior = prev;
+          }
+        }
+      } catch {}
+
       document.addEventListener("submit", async (e) => {
         const f = e.target as HTMLFormElement;
         if (e.defaultPrevented || f.method.toLowerCase() !== "post" || f.target || f.hasAttribute("data-native")) return;
@@ -227,6 +244,10 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         try {
           const res = await fetch(f.action, { method: "POST", body, redirect: "follow", credentials: "same-origin" });
           if (res.redirected) {
+            // Kembali ke halaman yang sama (mis. Simpan pengaturan): ingat posisi gulir.
+            try {
+              if (new URL(res.url).pathname === location.pathname) sessionStorage.setItem("form-scroll", JSON.stringify({ path: location.pathname, y: window.scrollY }));
+            } catch {}
             location.replace(res.url);
             return;
           }
