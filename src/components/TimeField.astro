@@ -1,0 +1,133 @@
+---
+// Kolom jam dengan pemilih sendiri (bukan bawaan browser). Menampilkan "06.00".
+// <input type="hidden"> menyimpan nilai HH:MM untuk pengiriman form.
+interface Props {
+  id: string;
+  name: string;
+  value: string;
+  class?: string;
+}
+const { id, name, value, class: cls } = Astro.props;
+---
+
+<div class:list={["relative", cls]} data-timefield>
+  <button type="button" data-trigger class="input flex cursor-pointer items-center justify-between gap-2 text-left" aria-haspopup="dialog" aria-expanded="false">
+    <span data-timelabel class="tabular-nums">{value.replace(":", ".")}</span>
+    <svg viewBox="0 0 24 24" class="size-4 shrink-0 text-stone-400" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2" />
+    </svg>
+  </button>
+  <input type="hidden" {id} {name} {value} />
+</div>
+
+<script>
+  const pad = (n: number) => String(n).padStart(2, "0");
+  let current: (() => void) | null = null;
+
+  function enhance(field: HTMLElement) {
+    const input = field.querySelector<HTMLInputElement>("input[type=hidden]")!;
+    const btn = field.querySelector<HTMLButtonElement>("[data-trigger]")!;
+    const labelEl = field.querySelector<HTMLElement>("[data-timelabel]")!;
+    const lbl = input.id ? document.querySelector<HTMLElement>(`label[for="${input.id}"]`) : null;
+    if (lbl) {
+      lbl.id ||= `${input.id}-label`;
+      lbl.addEventListener("click", () => btn.focus());
+      btn.setAttribute("aria-labelledby", `${lbl.id} ${(labelEl.id ||= `${input.id}-text`)}`);
+    }
+    let panel: HTMLDivElement | null = null;
+    let h = 0;
+    let m = 0;
+
+    const sync = () => {
+      const v = `${pad(h)}:${pad(m)}`;
+      const changed = input.value !== v;
+      input.value = v;
+      labelEl.textContent = `${pad(h)}.${pad(m)}`;
+      if (changed) input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    function close(refocus = false) {
+      if (!panel) return;
+      panel.remove();
+      panel = null;
+      btn.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("resize", onDismiss);
+      document.removeEventListener("scroll", onScroll, true);
+      current = null;
+      if (refocus) btn.focus();
+    }
+    const outside = (e: Event) => {
+      if (!field.contains(e.target as Node)) close();
+    };
+    const onDismiss = () => close();
+    const onScroll = (e: Event) => {
+      if (panel && !panel.contains(e.target as Node)) close();
+    };
+
+    const cell = (kind: "h" | "m", v: number, on: boolean) =>
+      `<button type="button" data-${kind}="${v}" ${on ? 'aria-pressed="true"' : ""} class="grid h-10 w-full place-items-center rounded-full text-sm tabular-nums transition ${
+        on ? "bg-stone-900 font-semibold text-white" : "text-stone-900 hover:bg-stone-100"
+      } focus-visible:ring-2 focus-visible:ring-maroon-500/60 focus-visible:outline-none">${pad(v)}</button>`;
+
+    function render() {
+      if (!panel) return;
+      const mins = [...new Set([...Array.from({ length: 12 }, (_, i) => i * 5), m])].sort((a, b) => a - b);
+      panel.innerHTML = `
+        <div class="grid grid-cols-2 gap-2">
+          <div><p class="pb-1 text-center text-xs font-medium text-stone-400">Jam</p><div data-col="h" class="max-h-56 space-y-0.5 overflow-y-auto overscroll-contain">${Array.from({ length: 24 }, (_, i) => cell("h", i, i === h)).join("")}</div></div>
+          <div><p class="pb-1 text-center text-xs font-medium text-stone-400">Menit</p><div data-col="m" class="max-h-56 space-y-0.5 overflow-y-auto overscroll-contain">${mins.map((i) => cell("m", i, i === m)).join("")}</div></div>
+        </div>
+        <button type="button" data-done class="mt-2 h-10 w-full rounded-full bg-stone-900 text-sm font-medium text-white transition active:scale-[0.98]">Selesai</button>`;
+      panel.querySelectorAll<HTMLElement>("[aria-pressed=true]").forEach((el) => el.scrollIntoView({ block: "center" }));
+    }
+
+    function open() {
+      if (panel) return;
+      current?.();
+      [h, m] = (input.value || "00:00").split(":").map(Number);
+      panel = document.createElement("div");
+      panel.tabIndex = -1;
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-label", "Pilih jam");
+      panel.className = "fixed z-50 rounded-3xl bg-white p-3 shadow-[0_10px_40px_-8px_rgb(0_0_0/0.25)] outline-none ring-1 ring-black/5";
+      panel.style.animation = "fade-in 0.12s ease-out";
+      field.append(panel);
+      panel.addEventListener("click", (e) => {
+        const t = e.target as HTMLElement;
+        const hb = t.closest<HTMLElement>("[data-h]");
+        const mb = t.closest<HTMLElement>("[data-m]");
+        if (hb) h = Number(hb.dataset.h);
+        else if (mb) m = Number(mb.dataset.m);
+        else if (t.closest("[data-done]")) return close(true);
+        else return;
+        const tops = [...panel!.querySelectorAll<HTMLElement>("[data-col]")].map((c) => c.scrollTop);
+        sync();
+        render();
+        panel!.querySelectorAll<HTMLElement>("[data-col]").forEach((c, i) => (c.scrollTop = tops[i]));
+      });
+      panel.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault(); // jangan ikut menutup lembar (dialog)
+          e.stopPropagation();
+          close(true);
+        }
+      });
+      const r = btn.getBoundingClientRect();
+      const w = Math.min(220, window.innerWidth - 16);
+      panel.style.width = `${w}px`;
+      panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+      const below = window.innerHeight - r.bottom - 8;
+      if (below >= 330 || below >= r.top) panel.style.top = `${r.bottom + 6}px`;
+      else panel.style.bottom = `${window.innerHeight - r.top + 6}px`;
+      btn.setAttribute("aria-expanded", "true");
+      render();
+      document.addEventListener("pointerdown", outside, true);
+      window.addEventListener("resize", onDismiss);
+      setTimeout(() => panel && document.addEventListener("scroll", onScroll, true), 0);
+      current = close;
+    }
+    btn.addEventListener("click", () => (panel ? close() : open()));
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-timefield]").forEach(enhance);
+</script>

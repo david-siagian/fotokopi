@@ -5,7 +5,8 @@ import Layout from "../layouts/Layout.astro";
 import Sheet from "../components/Sheet.astro";
 import { getDb } from "../db/client";
 import { saleAddons, sales } from "../db/schema";
-import { getActiveAddons, getActiveMenu, getSalesByDate, groupOrders } from "../db/queries";
+import { getActiveAddons, getActiveMenu, getOrderHours, getSalesByDate, groupOrders } from "../db/queries";
+import { closedMessage, dotTime, orderState } from "../lib/orderHours";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
 import { firstIssue, setFlash, takeFlash } from "../lib/flash";
 
@@ -21,6 +22,13 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   // Honeypot: bot mengisi kolom tersembunyi ini.
   if (String(form.get("website") ?? "") !== "") return Astro.redirect("/");
+
+  // Di luar jam pemesanan (diatur admin) pesanan ditolak.
+  const gate = orderState(await getOrderHours(db));
+  if (!gate.open) {
+    setFlash(Astro.cookies, { type: "error", message: closedMessage(gate) });
+    return Astro.redirect("/");
+  }
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
   const [menu, addonList] = await Promise.all([getActiveMenu(db), getActiveAddons(db)]);
@@ -102,6 +110,8 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies);
+const orderGate = orderState(await getOrderHours(db));
+const closed = !orderGate.open;
 const batchDate = shiftDate(todayWIB(), 1);
 const [menu, addonList, batchRows] = await Promise.all([getActiveMenu(db), getActiveAddons(db), getSalesByDate(db, batchDate)]);
 // Daftar pemesan batch besok: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
@@ -183,6 +193,22 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       <p class="mt-2 text-sm text-stone-500">Pesanan untuk besok, {weekdayName(tomorrow)} {shortDate(tomorrow)}.</p>
     </section>
 
+    {
+      !orderGate.open && (
+        <div role="status" class="rise mb-5 flex items-start gap-3 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
+          <svg viewBox="0 0 24 24" class="mt-0.5 size-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2" />
+          </svg>
+          <div>
+            <p class="font-semibold">Pemesanan sudah tutup</p>
+            <p class="mt-0.5 text-sm">
+              Akan dibuka kembali {orderGate.reopenDay} pukul {dotTime(orderGate.reopenAt)} WIB.
+            </p>
+          </div>
+        </div>
+      )
+    }
+
     {menu.length === 0 && <p class="rounded-3xl bg-white px-6 py-12 text-center text-stone-500">Menu belum tersedia. Mampir lagi nanti ya.</p>}
 
     {
@@ -195,8 +221,11 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
             {menu.map((m, i) => (
               <li class="rise" style={`--d:${100 + i * 50}ms`}>
                 <div
-                  data-menu={m.id}
-                  class="relative flex cursor-pointer items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] transition hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] active:scale-[0.985]"
+                  data-menu={closed ? undefined : m.id}
+                  class:list={[
+                    "relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]",
+                    closed ? "opacity-70" : "cursor-pointer transition hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] active:scale-[0.985]",
+                  ]}
                 >
                   {photoOf(m.name) ? (
                     <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class="size-20 shrink-0 rounded-2xl bg-cream-100 object-cover" />
@@ -218,7 +247,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                     {m.description && <p class="mt-0.5 line-clamp-1 text-sm text-stone-500">{m.description}</p>}
                     <p class="mt-1 text-sm font-semibold text-maroon-700 tabular-nums">{rupiah(m.price)}</p>
                   </div>
-                  <div class="relative z-10 shrink-0">
+                  <div class:list={["relative z-10 shrink-0", closed && "hidden"]}>
                     <button
                       type="button"
                       data-quick

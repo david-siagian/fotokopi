@@ -1,0 +1,76 @@
+---
+import { z } from "zod";
+import Layout from "../../layouts/Layout.astro";
+import TimeField from "../../components/TimeField.astro";
+import { getDb } from "../../db/client";
+import { getOrderHours, saveOrderHours } from "../../db/queries";
+import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+import { closedMessage, dotTime, isHHMM, orderState } from "../../lib/orderHours";
+
+const db = getDb();
+
+const HoursInput = z
+  .object({
+        open: z.string().refine(isHHMM, "Jam buka tidak valid"),
+    close: z.string().refine(isHHMM, "Jam tutup tidak valid"),
+  })
+  .refine((v) => v.open !== v.close, { message: "Jam buka dan jam tutup tidak boleh sama", path: ["close"] });
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const parsed = HoursInput.safeParse({
+    open: form.get("open"),
+    close: form.get("close"),
+  });
+  if (!parsed.success) {
+    setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+  } else {
+    try {
+      await saveOrderHours(db, { ...parsed.data, enabled: true });
+      setFlash(Astro.cookies, { type: "success", message: "Pengaturan jam pemesanan tersimpan." });
+    } catch {
+      setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan. Pastikan migrasi database sudah dijalankan." });
+    }
+  }
+  return Astro.redirect("/dashboard/pengaturan");
+}
+
+const flash = takeFlash(Astro.cookies);
+const hours = await getOrderHours(db);
+const state = orderState(hours);
+---
+
+<Layout title="Pengaturan" flash={flash}>
+  <div class="mb-4">
+    <p class="text-sm font-medium text-maroon-700">Lainnya</p>
+    <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Pengaturan</h1>
+  </div>
+
+  <section class="max-w-xl">
+    <h2 class="mb-2 text-lg font-semibold">Jam pemesanan</h2>
+    <form method="post" class="card space-y-4 p-4">
+      <p class="text-sm text-stone-500">
+        Pembeli hanya bisa memesan di halaman pesan pada rentang jam ini (WIB). Di luar jam tersebut, muncul keterangan bahwa pemesanan sudah tutup beserta jam
+        buka berikutnya. Pesanan yang dicatat admin di dashboard tidak dibatasi.
+      </p>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="open">Buka pukul</label>
+          <TimeField id="open" name="open" value={hours.open} />
+        </div>
+        <div>
+          <label class="label" for="close">Tutup pukul</label>
+          <TimeField id="close" name="close" value={hours.close} />
+        </div>
+      </div>
+      <p class:list={["rounded-xl px-3.5 py-2.5 text-sm", state.open ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"]}>
+        {
+          state.open
+            ? `Sekarang pemesanan dibuka (${dotTime(hours.open)}–${dotTime(hours.close)} WIB).`
+            : `Sekarang: ${closedMessage(state)}`
+        }
+      </p>
+      <button class="btn-primary w-full sm:w-auto">Simpan</button>
+    </form>
+  </section>
+</Layout>
