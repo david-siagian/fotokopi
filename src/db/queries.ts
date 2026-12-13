@@ -233,6 +233,8 @@ export async function getOrderHours(db: Db): Promise<OrderHours> {
 }
 
 export async function saveOrderHours(db: Db, h: OrderHours) {
+  // Aman bila migrasi 0004 belum jalan (mis. database preview yang hanya dimigrasi dari dev).
+  await db.run(sql`CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY NOT NULL, value text NOT NULL)`);
   const entries = { order_hours_enabled: h.enabled ? "1" : "0", order_open: h.open, order_close: h.close };
   for (const [key, value] of Object.entries(entries)) {
     await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
