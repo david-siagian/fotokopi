@@ -1,13 +1,10 @@
 ---
-import { and, eq, inArray } from "drizzle-orm";
-import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import StatCard from "../../components/StatCard.astro";
 import DeleteButton from "../../components/DeleteButton.astro";
 import Sheet from "../../components/Sheet.astro";
 import DateField from "../../components/DateField.astro";
 import { getDb } from "../../db/client";
-import { addons, menuItems, saleAddons, sales } from "../../db/schema";
 import {
   addonDistribution,
   getActiveAddons,
@@ -17,7 +14,8 @@ import {
   itemDistribution,
 } from "../../db/queries";
 import { isIsoDate, number, percent, rupiah, shiftDate, shortDate, timeWIB, todayWIB, weekdayName } from "../../lib/format";
-import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+import { setFlash, takeFlash } from "../../lib/flash";
+import { createSale, deleteSale, editSale } from "../../lib/sales";
 
 const db = getDb();
 const today = todayWIB();
@@ -26,158 +24,13 @@ const maxDate = shiftDate(today, 1);
 const qDate = Astro.url.searchParams.get("date");
 const date = isIsoDate(qDate) ? qDate : today;
 
-const SaleInput = z.object({
-  buyerName: z.string().trim().min(1, "Nama pembeli wajib diisi").max(80),
-  menuItemId: z.coerce.number().int().positive("Pilih item"),
-  qty: z.coerce.number().int().min(1, "Jumlah minimal 1").max(100),
-  notes: z.string().trim().max(200).optional(),
-  saleDate: z.string().refine((s) => isIsoDate(s) && s <= shiftDate(todayWIB(), 1), "Tanggal tidak valid"),
-  addonIds: z.array(z.coerce.number().int().positive()).max(20),
-  paid: z.boolean(),
-  ready: z.boolean(),
-});
-
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const intent = form.get("intent");
-  let redirectDate = date;
-
-  if (intent === "create_sale") {
-    const parsed = SaleInput.safeParse({
-      buyerName: form.get("buyer_name"),
-      menuItemId: form.get("menu_item_id"),
-      qty: form.get("qty") || 1,
-      notes: form.get("notes") || undefined,
-      saleDate: form.get("sale_date"),
-      addonIds: form.getAll("addon_ids"),
-      paid: form.get("paid") === "1",
-      ready: form.get("ready") === "1",
-    });
-    if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
-    } else {
-      const input = parsed.data;
-      redirectDate = input.saleDate;
-      const item = await db.query.menuItems.findFirst({
-        where: and(eq(menuItems.id, input.menuItemId), eq(menuItems.isActive, true)),
-      });
-      // Pilihan varian (mis. Hot/Iced, Beans) harus salah satu dari daftar menu.
-      const chosen = (item?.options ?? []).map((_, i) => String(form.get(`opt_${input.menuItemId}_${i}`) ?? ""));
-      const badOption = item?.options.findIndex((g, i) => !g.choices.includes(chosen[i])) ?? -1;
-
-      if (!item) {
-        setFlash(Astro.cookies, { type: "error", message: "Item tidak ditemukan atau tidak aktif." });
-      } else if (badOption >= 0) {
-        setFlash(Astro.cookies, { type: "error", message: `Pilih ${item.options[badOption].name.toLowerCase()} untuk ${item.name}.` });
-      } else {
-        const chosenAddons = input.addonIds.length
-          ? await db
-              .select()
-              .from(addons)
-              .where(and(inArray(addons.id, [...new Set(input.addonIds)]), eq(addons.isActive, true)))
-          : [];
-        const [created] = await db
-          .insert(sales)
-          .values({
-            buyerName: input.buyerName,
-            menuItemId: item.id,
-            itemName: item.name,
-            variant: chosen.length ? chosen.join(" · ") : null,
-            itemPrice: item.price,
-            qty: input.qty,
-            notes: input.notes ?? null,
-            saleDate: input.saleDate,
-            paidAt: input.paid ? new Date() : null,
-            readyAt: input.ready ? new Date() : null,
-          })
-          .returning({ id: sales.id });
-        if (chosenAddons.length) {
-          try {
-            await db.insert(saleAddons).values(
-              chosenAddons.map((a) => ({ saleId: created.id, addonId: a.id, addonName: a.name, addonPrice: a.price })),
-            );
-          } catch (e) {
-            await db.delete(sales).where(eq(sales.id, created.id));
-            throw e;
-          }
-        }
-        setFlash(Astro.cookies, { type: "success", message: `Penjualan untuk ${input.buyerName} tersimpan.` });
-      }
-    }
-  } else if (intent === "edit_sale") {
-    const id = Number(form.get("id"));
-    const parsed = SaleInput.safeParse({
-      buyerName: form.get("buyer_name"),
-      menuItemId: form.get("menu_item_id"),
-      qty: form.get("qty") || 1,
-      notes: form.get("notes") || undefined,
-      saleDate: form.get("sale_date"),
-      addonIds: form.getAll("addon_ids"),
-      paid: form.get("paid") === "1",
-      ready: form.get("ready") === "1",
-    });
-    const current = Number.isInteger(id) && id > 0 ? await db.query.sales.findFirst({ where: eq(sales.id, id) }) : undefined;
-    if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
-    } else if (!current) {
-      setFlash(Astro.cookies, { type: "error", message: "Penjualan tidak ditemukan." });
-    } else {
-      const input = parsed.data;
-      redirectDate = input.saleDate;
-      const changed = input.menuItemId !== current.menuItemId;
-      const item = await db.query.menuItems.findFirst({ where: eq(menuItems.id, input.menuItemId) });
-      let error = "";
-      let variant = current.variant;
-      if (!item || (changed && !item.isActive)) {
-        error = "Item tidak ditemukan atau tidak aktif.";
-      } else if (item.options.length && (changed || form.has(`opt_${item.id}_0`))) {
-        const chosen = item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? ""));
-        const bad = item.options.findIndex((g, i) => !g.choices.includes(chosen[i]));
-        if (bad >= 0) error = `Pilih ${item.options[bad].name.toLowerCase()} untuk ${item.name}.`;
-        variant = chosen.join(" · ");
-      } else if (changed) {
-        variant = null;
-      }
-      if (error) {
-        setFlash(Astro.cookies, { type: "error", message: error });
-      } else {
-        const now = new Date();
-        await db
-          .update(sales)
-          .set({
-            buyerName: input.buyerName,
-            notes: input.notes ?? null,
-            qty: input.qty,
-            saleDate: input.saleDate,
-            variant,
-            ...(changed && item ? { menuItemId: item.id, itemName: item.name, itemPrice: item.price } : {}),
-            paidAt: input.paid ? (current.paidAt ?? now) : null,
-            readyAt: input.ready ? (current.readyAt ?? now) : null,
-          })
-          .where(eq(sales.id, id));
-        const activeAddons = await db.select().from(addons).where(eq(addons.isActive, true));
-        const activeIds = new Set(activeAddons.map((a) => a.id));
-        const wanted = new Set(input.addonIds);
-        const have = await db.select().from(saleAddons).where(eq(saleAddons.saleId, id));
-        const haveIds = new Set(have.map((a) => a.addonId));
-        // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
-        const drop = have.filter((a) => a.addonId !== null && activeIds.has(a.addonId) && !wanted.has(a.addonId)).map((a) => a.id);
-        const add = activeAddons.filter((a) => wanted.has(a.id) && !haveIds.has(a.id));
-        if (drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, drop));
-        if (add.length) {
-          await db.insert(saleAddons).values(add.map((a) => ({ saleId: id, addonId: a.id, addonName: a.name, addonPrice: a.price })));
-        }
-        setFlash(Astro.cookies, { type: "success", message: `Penjualan ${input.buyerName} diperbarui.` });
-      }
-    }
-  } else if (intent === "delete_sale") {
-    const id = Number(form.get("id"));
-    if (Number.isInteger(id) && id > 0) {
-      await db.delete(sales).where(eq(sales.id, id));
-      setFlash(Astro.cookies, { type: "success", message: "Penjualan dihapus." });
-    }
-  }
-  return Astro.redirect(`/dashboard?date=${redirectDate}`);
+  const handler = intent === "create_sale" ? createSale : intent === "edit_sale" ? editSale : intent === "delete_sale" ? deleteSale : null;
+  const result = handler ? await handler(db, form) : { flash: null };
+  if (result.flash) setFlash(Astro.cookies, result.flash);
+  return Astro.redirect(`/dashboard?date=${result.redirectDate ?? date}`);
 }
 
 const flash = takeFlash(Astro.cookies);
