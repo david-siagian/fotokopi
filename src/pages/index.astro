@@ -104,7 +104,7 @@ if (Astro.request.method === "POST") {
 const flash = takeFlash(Astro.cookies);
 const batchDate = shiftDate(todayWIB(), 1);
 const [menu, addonList, batchRows] = await Promise.all([getActiveMenu(db), getActiveAddons(db), getSalesByDate(db, batchDate)]);
-// Daftar pemesan batch besok: hanya nama & jumlah cup (publik, tanpa harga/catatan).
+// Daftar pemesan batch besok: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
 const batchOrders = groupOrders(batchRows).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
 const batchCups = batchOrders.reduce((n, o) => n + o.cups, 0);
 const isAdmin = !!Astro.locals.user;
@@ -243,10 +243,23 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
           </summary>
           <ol class="divide-y divide-stone-100 border-t border-black/5">
             {batchOrders.map((o, i) => (
-              <li class="flex items-baseline gap-3 px-5 py-2.5 text-sm">
-                <span class="w-5 shrink-0 text-stone-400 tabular-nums">{i + 1}</span>
-                <span class="min-w-0 flex-1 truncate font-medium">{o.buyerName}</span>
-                <span class="shrink-0 text-stone-500 tabular-nums">{o.cups} cup</span>
+              <li class="px-5 py-2.5 text-sm">
+                <div class="flex items-baseline gap-3">
+                  <span class="w-5 shrink-0 text-stone-400 tabular-nums">{i + 1}</span>
+                  <span class="min-w-0 flex-1 truncate font-medium">{o.buyerName}</span>
+                  <span class="shrink-0 text-stone-500 tabular-nums">{o.cups} cup</span>
+                </div>
+                <ul class="mt-0.5 space-y-0.5 pl-8 text-stone-500">
+                  {o.rows.map((r) => (
+                    <li class="flex items-baseline gap-2">
+                      <span class="min-w-0 flex-1">
+                        {r.itemName}
+                        {r.variant && <span class="text-stone-400"> · {r.variant}</span>}
+                      </span>
+                      {r.qty > 1 && <span class="shrink-0 tabular-nums">×{r.qty}</span>}
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ol>
