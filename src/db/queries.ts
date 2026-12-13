@@ -240,3 +240,28 @@ export async function saveOrderHours(db: Db, h: OrderHours) {
     await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
   }
 }
+
+const ENSURE_SETTINGS = sql`CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY NOT NULL, value text NOT NULL)`;
+
+/** Maksimal cup untuk pesanan besok; null = tanpa limit. */
+export async function getOrderLimit(db: Db): Promise<number | null> {
+  try {
+    const [row] = await db.select().from(settings).where(eq(settings.key, "order_limit"));
+    const n = row ? Number(row.value) : NaN;
+    return Number.isInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveOrderLimit(db: Db, limit: number | null) {
+  await db.run(ENSURE_SETTINGS);
+  const value = limit === null ? "" : String(limit);
+  await db.insert(settings).values({ key: "order_limit", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+}
+
+/** Total cup (jumlah qty) pada satu tanggal. */
+export async function countCups(db: Db, date: string): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`coalesce(sum(${sales.qty}), 0)` }).from(sales).where(eq(sales.saleDate, date));
+  return Number(row?.n ?? 0);
+}

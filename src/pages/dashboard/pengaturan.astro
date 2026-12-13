@@ -3,9 +3,10 @@ import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { getOrderHours, saveOrderHours } from "../../db/queries";
+import { countCups, getOrderHours, getOrderLimit, saveOrderHours, saveOrderLimit } from "../../db/queries";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { closedMessage, dotTime, isHHMM, orderState } from "../../lib/orderHours";
+import { shiftDate, todayWIB, weekdayName } from "../../lib/format";
 
 const db = getDb();
 
@@ -18,6 +19,21 @@ const HoursInput = z
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  if (form.get("intent") === "limit") {
+    const unlimited = form.get("unlimited") === "on";
+    const n = Number(form.get("limit"));
+    if (!unlimited && !(Number.isInteger(n) && n >= 1 && n <= 9999)) {
+      setFlash(Astro.cookies, { type: "error", message: "Limit harus bilangan bulat 1–9999 cup." });
+    } else {
+      try {
+        await saveOrderLimit(db, unlimited ? null : n);
+        setFlash(Astro.cookies, { type: "success", message: "Limit pemesanan tersimpan." });
+      } catch {
+        setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan limit pemesanan." });
+      }
+    }
+    return Astro.redirect("/dashboard/pengaturan");
+  }
   const parsed = HoursInput.safeParse({
     open: form.get("open"),
     close: form.get("close"),
@@ -38,6 +54,9 @@ if (Astro.request.method === "POST") {
 const flash = takeFlash(Astro.cookies);
 const hours = await getOrderHours(db);
 const state = orderState(hours);
+const limit = await getOrderLimit(db);
+const tomorrow = shiftDate(todayWIB(), 1);
+const booked = await countCups(db, tomorrow);
 ---
 
 <Layout title="Pengaturan" flash={flash}>
@@ -73,4 +92,36 @@ const state = orderState(hours);
       <button class="btn-primary w-full sm:w-auto">Simpan</button>
     </form>
   </section>
+
+  <section class="mt-6 max-w-xl">
+    <h2 class="mb-2 text-lg font-semibold">Limit pemesanan</h2>
+    <form method="post" class="card space-y-4 p-4" data-limit-form>
+      <input type="hidden" name="intent" value="limit" />
+      <p class="text-sm text-stone-500">
+        Batas jumlah cup yang bisa dipesan untuk besok. Setelah penuh, pembeli tidak bisa memesan lagi. Pesanan yang dicatat admin di dashboard tidak dibatasi.
+      </p>
+      <div>
+        <label class="label" for="limit">Maksimal cup untuk besok</label>
+        <input class="input disabled:opacity-50" type="number" inputmode="numeric" id="limit" name="limit" min="1" max="9999" value={limit ?? ""} disabled={limit === null} placeholder="mis. 50" />
+      </div>
+      <label class="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="unlimited" checked={limit === null} class="h-5 w-5 accent-maroon-700" /> Tanpa limit
+      </label>
+      <p class="rounded-xl bg-stone-100 px-3.5 py-2.5 text-sm text-stone-700">
+        Pesanan untuk besok ({weekdayName(tomorrow)}): <b>{booked} cup</b>
+        {limit !== null && ` dari ${limit} · ${Math.max(0, limit - booked) === 0 ? "sudah penuh" : `sisa ${limit - booked} cup`}`}
+      </p>
+      <button class="btn-primary w-full sm:w-auto">Simpan</button>
+    </form>
+  </section>
+
+  <script>
+    const f = document.querySelector<HTMLFormElement>("[data-limit-form]")!;
+    const box = f.querySelector<HTMLInputElement>("[name=unlimited]")!;
+    const num = f.querySelector<HTMLInputElement>("[name=limit]")!;
+    box.addEventListener("change", () => {
+      num.disabled = box.checked;
+      if (!box.checked) num.focus();
+    });
+  </script>
 </Layout>

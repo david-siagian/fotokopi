@@ -5,7 +5,7 @@ import Layout from "../layouts/Layout.astro";
 import Sheet from "../components/Sheet.astro";
 import { getDb } from "../db/client";
 import { saleAddons, sales } from "../db/schema";
-import { getActiveAddons, getActiveMenu, getOrderHours, getSalesByDate, groupOrders } from "../db/queries";
+import { getActiveAddons, getActiveMenu, countCups, getOrderHours, getOrderLimit, getSalesByDate, groupOrders } from "../db/queries";
 import { closedMessage, dotTime, orderState } from "../lib/orderHours";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
 import { firstIssue, setFlash, takeFlash } from "../lib/flash";
@@ -66,6 +66,17 @@ if (Astro.request.method === "POST") {
   }
   if (!error && lines.length === 0) error = "Tambahkan minimal satu menu.";
 
+  // Limit pesanan besok (diatur admin): tolak bila melebihi sisa kuota.
+  if (!error) {
+    const limit = await getOrderLimit(db);
+    if (limit !== null) {
+      const left = limit - (await countCups(db, shiftDate(todayWIB(), 1)));
+      const want = lines.reduce((n, l) => n + l.qty, 0);
+      if (left <= 0) error = "Pesanan untuk besok sudah penuh.";
+      else if (want > left) error = "Pesanan untuk besok hampir penuh. Kurangi jumlah pesananmu.";
+    }
+  }
+
   if (error || !parsed.success) {
     setFlash(Astro.cookies, { type: "error", message: error ?? "Input tidak valid" });
     return Astro.redirect("/");
@@ -111,8 +122,12 @@ if (Astro.request.method === "POST") {
 
 const flash = takeFlash(Astro.cookies);
 const orderGate = orderState(await getOrderHours(db));
-const closed = !orderGate.open;
 const batchDate = shiftDate(todayWIB(), 1);
+const orderLimit = await getOrderLimit(db);
+const bookedCups = orderLimit === null ? 0 : await countCups(db, batchDate);
+const quotaLeft = orderLimit === null ? null : Math.max(0, orderLimit - bookedCups);
+const full = quotaLeft === 0;
+const closed = !orderGate.open || full;
 const [menu, addonList, batchRows] = await Promise.all([getActiveMenu(db), getActiveAddons(db), getSalesByDate(db, batchDate)]);
 // Daftar pemesan batch besok: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
 const batchOrders = groupOrders(batchRows).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
@@ -209,6 +224,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       )
     }
 
+    {
+      orderGate.open && full && (
+        <div role="status" class="rise mb-5 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
+          <p class="font-semibold">Pesanan untuk besok sudah penuh</p>
+        </div>
+      )
+    }
     {menu.length === 0 && <p class="rounded-3xl bg-white px-6 py-12 text-center text-stone-500">Menu belum tersedia. Mampir lagi nanti ya.</p>}
 
     {
