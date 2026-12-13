@@ -61,6 +61,10 @@
       btn.disabled = true;
       btn.textContent = "Menyimpan…";
       f.dataset.confirmed = "1";
+      // Ingat posisi gulir agar setelah redirect + muat ulang halaman tidak kembali ke atas.
+      try {
+        sessionStorage.setItem("status-scroll", JSON.stringify({ path: location.pathname, y: window.scrollY }));
+      } catch {}
       f.requestSubmit();
     });
     dlg.addEventListener("click", (e) => {
@@ -100,6 +104,23 @@
     pending = null;
     dlg?.close();
   });
+
+  // Pulihkan posisi gulir setelah ubah status (sekali pakai).
+  try {
+    const raw = sessionStorage.getItem("status-scroll");
+    if (raw) {
+      sessionStorage.removeItem("status-scroll");
+      const { path, y } = JSON.parse(raw);
+      if (path === location.pathname && !location.hash && y > 0) {
+        history.scrollRestoration = "manual";
+        const html = document.documentElement;
+        const prev = html.style.scrollBehavior;
+        html.style.scrollBehavior = "auto";
+        window.scrollTo(0, y);
+        html.style.scrollBehavior = prev;
+      }
+    }
+  } catch {}
 
   document.querySelectorAll<HTMLFormElement>("form[data-status-title]").forEach((f) => {
     if (f.dataset.bound) return;
