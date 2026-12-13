@@ -152,6 +152,16 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         Our Team
       </a>
       */}
+      <button
+        type="button"
+        id="qris-open-header"
+        class="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900"
+      >
+        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h2v2h-2z M18 14h2v2h-2z M14 18h2v2h-2z M18 18h2v2h-2z"></path>
+        </svg>
+        QRIS
+      </button>
       <a
         href={isAdmin ? "/dashboard/pesanan" : "/login"}
         data-sheet-open={isAdmin ? undefined : "login-sheet"}
@@ -399,32 +409,34 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
           <button type="button" data-success-close class="btn-secondary h-12 w-full rounded-full text-base md:text-base">Selesai</button>
         </div>
 
-        <!-- Lembar QRIS -->
-        <dialog id="qris-sheet" class="sheet" aria-label="QRIS">
-          <div class="flex flex-col">
-            <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
-            <div class="flex items-start gap-3 px-5 pt-4">
-              <div class="min-w-0 flex-1 text-left">
-                
-                <p id="qris-total" class="text-xl font-semibold tracking-tight tabular-nums"></p>
-              </div>
-              <button type="button" data-close class="grid size-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
-                <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
-              </button>
-            </div>
-            <div class="flex flex-col items-center px-5 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-              <img src="/qris.jpg" alt="QRIS Kedai Fotokopi" width="1080" height="1313" decoding="async" class="w-full max-w-72 rounded-3xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.15)]" />
-              <a href="/qris.jpg" download="QRIS-Kedai-Fotokopi.jpg" class="btn-secondary mt-4 h-11 px-6">
-                <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
-                Unduh QRIS
-              </a>
-            </div>
-          </div>
-        </dialog>
         </div>
       </div>
     )
   }
+  <!-- Lembar QRIS -->
+  <dialog id="qris-sheet" class="sheet" aria-label="QRIS">
+    <div class="flex flex-col">
+      <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
+      <div class="flex items-start gap-3 px-5 pt-4">
+        <div class="min-w-0 flex-1 text-left">
+          
+          <p class="text-xs font-medium text-stone-500">Bayar dengan QRIS</p>
+          <p id="qris-total" class="text-xl font-semibold tracking-tight tabular-nums empty:hidden"></p>
+        </div>
+        <button type="button" data-close class="grid size-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
+        </button>
+      </div>
+      <div class="flex flex-col items-center px-5 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+        <img src="/qris.jpg" alt="QRIS Kedai Fotokopi" width="1080" height="1313" decoding="async" class="w-full max-w-72 rounded-3xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.15)]" />
+        <a href="/qris.jpg" download="QRIS-Kedai-Fotokopi.jpg" class="btn-secondary mt-4 h-11 px-6">
+          <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
+          Unduh QRIS
+        </a>
+      </div>
+    </div>
+  </dialog>
+
   {
     !isAdmin && (
       <Sheet id="login-sheet" title="Masuk" center>
@@ -743,6 +755,16 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   });
 
   // ---------- Hasil kirim ----------
+  const qrisSheet = $<HTMLDialogElement>("qris-sheet");
+  document.querySelectorAll("#qris-open, #qris-open-header").forEach((b) => b.addEventListener("click", () => qrisSheet.showModal()));
+  qrisSheet.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    closeSheet(qrisSheet);
+  });
+  qrisSheet.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    if (t === qrisSheet || t.closest("[data-close]")) closeSheet(qrisSheet);
+  });
   const success = document.getElementById("success");
   if (success) {
     let last: Line[] = [];
@@ -763,16 +785,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       $("success-total").textContent = `Total: ${rp.format(paid)}`;
       $("qris-total").textContent = `Total: ${rp.format(paid)}`;
     }
-    const qrisSheet = $<HTMLDialogElement>("qris-sheet");
-    $("qris-open").addEventListener("click", () => qrisSheet.showModal());
-    qrisSheet.addEventListener("cancel", (e) => {
-      e.preventDefault();
-      closeSheet(qrisSheet);
-    });
-    qrisSheet.addEventListener("click", (e) => {
-      const t = e.target as HTMLElement;
-      if (t === qrisSheet || t.closest("[data-close]")) closeSheet(qrisSheet);
-    });
     cart = [];
     sessionStorage.removeItem(LAST_KEY);
     success.querySelectorAll("[data-success-close]").forEach((b) =>
