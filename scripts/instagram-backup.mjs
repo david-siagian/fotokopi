@@ -36,9 +36,9 @@ async function graph(path, params = {}) {
   const u = new URL(path.startsWith("http") ? path : `${GRAPH}/${path}`);
   if (!path.startsWith("http")) {
     for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-    u.searchParams.set("access_token", TOKEN);
   }
-  const r = await fetch(u);
+  u.searchParams.delete("access_token"); // token dikirim lewat header, bukan query
+  const r = await fetch(u, { headers: { Authorization: `Bearer ${TOKEN}` } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(`Graph ${r.status}: ${j.error?.message || r.statusText}`);
   return j;
