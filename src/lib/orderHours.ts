@@ -3,7 +3,7 @@ import { TIMEZONE } from "./format";
 /** Jam buka-tutup pemesanan (WIB). Bila `enabled` false, pemesanan terbuka sepanjang waktu. */
 export type OrderHours = { enabled: boolean; open: string; close: string };
 
-export const DEFAULT_ORDER_HOURS: OrderHours = { enabled: false, open: "06:00", close: "21:00" };
+export const DEFAULT_ORDER_HOURS: OrderHours = { enabled: true, open: "06:00", close: "21:00" };
 
 export const isHHMM = (s: unknown): s is string => typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const toMin = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));

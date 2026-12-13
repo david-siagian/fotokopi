@@ -11,8 +11,7 @@ const db = getDb();
 
 const HoursInput = z
   .object({
-    enabled: z.boolean(),
-    open: z.string().refine(isHHMM, "Jam buka tidak valid"),
+        open: z.string().refine(isHHMM, "Jam buka tidak valid"),
     close: z.string().refine(isHHMM, "Jam tutup tidak valid"),
   })
   .refine((v) => v.open !== v.close, { message: "Jam buka dan jam tutup tidak boleh sama", path: ["close"] });
@@ -20,7 +19,6 @@ const HoursInput = z
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const parsed = HoursInput.safeParse({
-    enabled: form.get("enabled") === "on",
     open: form.get("open"),
     close: form.get("close"),
   });
@@ -28,7 +26,7 @@ if (Astro.request.method === "POST") {
     setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
   } else {
     try {
-      await saveOrderHours(db, parsed.data);
+      await saveOrderHours(db, { ...parsed.data, enabled: true });
       setFlash(Astro.cookies, { type: "success", message: "Pengaturan jam pemesanan tersimpan." });
     } catch {
       setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan. Pastikan migrasi database sudah dijalankan." });
@@ -55,9 +53,6 @@ const state = orderState(hours);
         Pembeli hanya bisa memesan di halaman pesan pada rentang jam ini (WIB). Di luar jam tersebut, muncul keterangan bahwa pemesanan sudah tutup beserta jam
         buka berikutnya. Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
-      <label class="flex items-center gap-2 text-sm font-medium">
-        <input type="checkbox" name="enabled" checked={hours.enabled} class="h-5 w-5 accent-maroon-700" /> Batasi jam pemesanan
-      </label>
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="label" for="open">Buka pukul</label>
@@ -71,9 +66,7 @@ const state = orderState(hours);
       <p class:list={["rounded-xl px-3.5 py-2.5 text-sm", state.open ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"]}>
         {
           state.open
-            ? hours.enabled
-              ? `Sekarang pemesanan dibuka (${dotTime(hours.open)}–${dotTime(hours.close)} WIB).`
-              : "Pemesanan dibuka sepanjang waktu."
+            ? `Sekarang pemesanan dibuka (${dotTime(hours.open)}–${dotTime(hours.close)} WIB).`
             : `Sekarang: ${closedMessage(state)}`
         }
       </p>
