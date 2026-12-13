@@ -72,8 +72,8 @@ if (Astro.request.method === "POST") {
     if (limit !== null) {
       const left = limit - (await countCups(db, shiftDate(todayWIB(), 1)));
       const want = lines.reduce((n, l) => n + l.qty, 0);
-      if (left <= 0) error = "Kuota pemesanan untuk besok sudah penuh.";
-      else if (want > left) error = `Kuota pemesanan besok tinggal ${left} cup. Kurangi jumlah pesananmu.`;
+      if (left <= 0) error = "Pesanan untuk besok sudah penuh.";
+      else if (want > left) error = "Pesanan untuk besok hampir penuh. Kurangi jumlah pesananmu.";
     }
   }
 
@@ -227,17 +227,10 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     {
       orderGate.open && full && (
         <div role="status" class="rise mb-5 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
-          <p class="font-semibold">Kuota pemesanan sudah penuh</p>
-          <p class="mt-0.5 text-sm">Pesanan untuk besok sudah mencapai batas {orderLimit} cup.</p>
+          <p class="font-semibold">Pesanan untuk besok sudah penuh</p>
         </div>
       )
     }
-    {
-      orderGate.open && quotaLeft !== null && quotaLeft > 0 && (
-        <p class="rise mb-4 text-sm text-stone-500" style="--d:30ms">Sisa kuota besok: <span class="font-semibold text-stone-700">{quotaLeft} cup</span></p>
-      )
-    }
-
     {menu.length === 0 && <p class="rounded-3xl bg-white px-6 py-12 text-center text-stone-500">Menu belum tersedia. Mampir lagi nanti ya.</p>}
 
     {
