@@ -100,3 +100,9 @@ export const capitalExpenses = sqliteTable(
   },
   (t) => [index("capital_expenses_date_idx").on(t.expenseDate)],
 );
+
+/** Pengaturan aplikasi sederhana (key/value), mis. jam buka-tutup pemesanan. */
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});
