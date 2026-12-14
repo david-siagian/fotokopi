@@ -247,19 +247,30 @@ export async function saveOrderHours(db: Db, h: OrderHours) {
 
 const ENSURE_SETTINGS = sql`CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY NOT NULL, value text NOT NULL)`;
 
-/** Batas jam pesan untuk hari ini (HH:MM, WIB). */
-export async function getTodayCutoff(db: Db): Promise<string> {
+/** Pengaturan batas jam pesan hari ini (HH:MM, WIB); `enabled` false = tanpa batas. */
+export async function getTodayCutoffSetting(db: Db): Promise<{ time: string; enabled: boolean }> {
   try {
-    const [row] = await db.select().from(settings).where(eq(settings.key, "order_today_cutoff"));
-    return row && isHHMM(row.value) ? row.value : DEFAULT_TODAY_CUTOFF;
+    const rows = await db.select().from(settings);
+    const m = new Map(rows.map((r) => [r.key, r.value]));
+    const t = m.get("order_today_cutoff");
+    return { time: isHHMM(t) ? t : DEFAULT_TODAY_CUTOFF, enabled: m.get("order_today_cutoff_enabled") !== "0" };
   } catch {
-    return DEFAULT_TODAY_CUTOFF;
+    return { time: DEFAULT_TODAY_CUTOFF, enabled: true };
   }
 }
 
-export async function saveTodayCutoff(db: Db, cutoff: string) {
+/** Batas jam pesan untuk hari ini; null bila dinonaktifkan (hari ini selalu dibuka). */
+export async function getTodayCutoff(db: Db): Promise<string | null> {
+  const c = await getTodayCutoffSetting(db);
+  return c.enabled ? c.time : null;
+}
+
+export async function saveTodayCutoff(db: Db, cutoff: string, enabled = true) {
   await db.run(ENSURE_SETTINGS);
-  await db.insert(settings).values({ key: "order_today_cutoff", value: cutoff }).onConflictDoUpdate({ target: settings.key, set: { value: cutoff } });
+  const entries = { order_today_cutoff: cutoff, order_today_cutoff_enabled: enabled ? "1" : "0" };
+  for (const [key, value] of Object.entries(entries)) {
+    await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+  }
 }
 
 /** Maksimal cup per hari pemesanan (berlaku sama untuk hari ini dan besok); null = tanpa limit. */
