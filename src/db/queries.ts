@@ -98,11 +98,15 @@ export function groupOrders(rows: SaleRow[]): OrderGroup[] {
 }
 
 /** Jumlah pesanan (pembeli) yang belum siap pada tanggal tertentu, untuk badge di navigasi. */
-export async function countPendingOrders(db: Db, date: string) {
-  const [row] = await db
+export function pendingOrdersQuery(db: Db, date: string) {
+  return db
     .select({ n: sql<number>`count(distinct lower(trim(${sales.buyerName})))` })
     .from(sales)
     .where(and(eq(sales.saleDate, date), isNull(sales.readyAt)));
+}
+
+export async function countPendingOrders(db: Db, date: string) {
+  const [row] = await pendingOrdersQuery(db, date);
   return row?.n ?? 0;
 }
 
