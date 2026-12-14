@@ -53,7 +53,7 @@ export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string, now 
   }
   // Pesan hari ini selalu buka sejak 00.00 sampai batas jam pesan hari ini (tidak mengikuti jam buka umum).
   if (nowMinutes(now) < toMin(todayCutoff)) return { open: true };
-  return { open: false, title: "Pemesanan hari ini sudah tutup", detail: `Pesanan hari ini ditutup jam ${dotTime(todayCutoff)} WIB.${gate.open ? " Tapi tenang, kamu masih bisa pesan untuk besok kok." : ""}` };
+  return { open: false, title: "Pemesanan hari ini sudah tutup", detail: `Pesanan hari ini ditutup jam ${dotTime(todayCutoff)} WIB.` };
 }
 
 export const dayClosedMessage = (s: Extract<DayState, { open: false }>) => `${s.title}. ${s.detail}`;
