@@ -1,6 +1,7 @@
 import type { AstroCookies } from "astro";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
+import { pendingOrdersQuery } from "../db/queries";
 import { sessions, users } from "../db/schema";
 
 export const SESSION_COOKIE = "fk_session";
@@ -84,14 +85,24 @@ export async function createSession(db: Db, cookies: AstroCookies, userId: numbe
   });
 }
 
-export async function getSessionUser(db: Db, token: string) {
-  const [row] = await db
+function sessionQuery(db: Db, hash: string) {
+  return db
     .select({ id: users.id, username: users.username })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.id, await sha256Hex(token)), gt(sessions.expiresAt, new Date())))
+    .where(and(eq(sessions.id, hash), gt(sessions.expiresAt, new Date())))
     .limit(1);
+}
+
+export async function getSessionUser(db: Db, token: string) {
+  const [row] = await sessionQuery(db, await sha256Hex(token));
   return row ?? null;
+}
+
+/** Cek sesi sekaligus hitung pesanan belum siap, dalam satu perjalanan ke D1 (db.batch). */
+export async function getSessionAndPending(db: Db, token: string, date: string) {
+  const [sess, pend] = await db.batch([sessionQuery(db, await sha256Hex(token)), pendingOrdersQuery(db, date)]);
+  return { user: sess[0] ?? null, pending: pend[0]?.n ?? 0 };
 }
 
 export async function destroySession(db: Db, cookies: AstroCookies) {
