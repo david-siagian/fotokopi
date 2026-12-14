@@ -86,26 +86,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 ---
 
 <Layout title="Pesan" bare>
-  {/* Refresh dari posisi hampir di atas (tarik-untuk-refresh): mulai tepat di 0 sejak render pertama.
-      Dijalankan paling awal supaya browser tidak sempat memulihkan offset kecil (beberapa piksel)
-      yang membuat tarik-untuk-refresh berikutnya gagal dan terlihat bergeser. */}
-  <script is:inline>
-    (function () {
-      try {
-        var n = performance.getEntriesByType("navigation")[0];
-        if (n && n.type === "reload" && sessionStorage.getItem("near-top") === "1") {
-          history.scrollRestoration = "manual";
-          scrollTo(0, 0);
-          document.addEventListener("DOMContentLoaded", function () { scrollTo(0, 0); });
-        }
-        addEventListener("pagehide", function () {
-          var near = scrollY <= 24;
-          sessionStorage.setItem("near-top", near ? "1" : "0");
-          history.scrollRestoration = near ? "manual" : "auto";
-        });
-      } catch (e) {}
-    })();
-  </script>
   <header class="sticky top-0 z-30 border-b border-black/5 bg-paper/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
     <div class="mx-auto flex h-14 max-w-xl items-center justify-between px-5">
       <a href="/" class="flex items-center gap-2 text-lg font-bold tracking-tight text-maroon-700" aria-label="Fotokopi">
@@ -927,32 +907,4 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   render();
   // Validasi gagal: buka lagi keranjang supaya pembeli bisa langsung memperbaiki.
   if (toast && cart.length) cartSheet.showModal();
-
-  // Chrome (Android) hanya mengizinkan tarik-untuk-refresh bila posisi gulir tepat 0. Setelah
-  // refresh, halaman ini sering berhenti beberapa piksel di bawah atas (mis. y=3), sehingga
-  // tarikan berikutnya tidak terbaca. Posisi 1-24px dari atas dirapatkan ke 0 begitu gulir
-  // berhenti dan jari tidak sedang menyentuh layar.
-  {
-    const SNAP_MAX = 24;
-    let touching = false;
-    let idle: ReturnType<typeof setTimeout> | undefined;
-    // instant: instan (saat jari mulai menyentuh); selain itu meluncur halus agar tidak terlihat memaksa.
-    const snap = (instant = false) => {
-      if (touching || scrollY <= 0 || scrollY > SNAP_MAX || document.querySelector("dialog[open], #success")) return;
-      scrollTo({ top: 0, behavior: instant ? "instant" : "smooth" });
-    };
-    const later = () => {
-      clearTimeout(idle);
-      idle = setTimeout(() => snap(), 150);
-    };
-    addEventListener("scroll", later, { passive: true });
-    addEventListener("touchstart", () => {
-      snap(true);
-      touching = true;
-    }, { passive: true });
-    addEventListener("load", () => { history.scrollRestoration = "auto"; }, { once: true });
-    for (const t of ["touchend", "touchcancel"]) addEventListener(t, () => { touching = false; later(); }, { passive: true });
-    addEventListener("load", later, { once: true });
-    later();
-  }
 </script>
