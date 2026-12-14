@@ -83,8 +83,8 @@ const quotaText = (n: number) =>
     <form method="post" class="card space-y-4 p-4">
       <p class="text-sm text-stone-500">
         Pembeli hanya bisa memesan di halaman pesan pada rentang jam ini (WIB). Di luar jam tersebut, muncul keterangan bahwa pemesanan sudah tutup beserta jam
-        buka berikutnya. Pesanan untuk hari ini juga harus belum melewati batas pesan hari ini; setelah lewat, hanya pesanan untuk besok yang bisa dibuat.
-        Atur batas sama dengan jam buka agar pesan hari ini ditutup. Pesanan yang dicatat admin di dashboard tidak dibatasi.
+        buka berikutnya. Pesanan untuk hari ini dibuka sejak 00.00 sampai batas pesan hari ini (tidak mengikuti jam buka); setelah lewat, hanya pesanan untuk besok yang bisa dibuat.
+        Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
       <div class="grid grid-cols-2 gap-3">
         <div>
@@ -104,7 +104,7 @@ const quotaText = (n: number) =>
         <p class:list={["rounded-xl px-3.5 py-2.5 text-sm", todayState.open ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"]}>
           {
             todayState.open
-              ? `Pesan hari ini: dibuka (${dotTime(hours.open)}–${dotTime(cutoff)} WIB).`
+              ? `Pesan hari ini: dibuka (00.00–${dotTime(cutoff)} WIB).`
               : `Pesan hari ini: ${dayClosedMessage(todayState)}`
           }
         </p>

@@ -42,7 +42,7 @@ function nowMinutes(now: Date) {
 
 /**
  * Status pemesanan untuk satu hari. Besok mengikuti jam buka-tutup umum; hari ini
- * juga harus belum melewati batas jam pesan hari ini.
+ * buka sejak 00.00 sampai batas jam pesan hari ini.
  */
 export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string, now = new Date()): DayState {
   const gate = orderState(h, now);
@@ -51,11 +51,8 @@ export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string, now 
       ? { open: true }
       : { open: false, title: "Pemesanan sudah tutup", detail: `Akan dibuka kembali ${gate.reopenDay} pukul ${dotTime(gate.reopenAt)} WIB.` };
   }
-  const cutoffPassed = nowMinutes(now) >= toMin(todayCutoff);
-  if (gate.open && !cutoffPassed) return { open: true };
-  if (!gate.open && gate.reopenDay === "hari ini" && toMin(h.open) < toMin(todayCutoff)) {
-    return { open: false, title: "Pemesanan hari ini belum dibuka", detail: `Dibuka pukul ${dotTime(h.open)} WIB, batas pesan hari ini pukul ${dotTime(todayCutoff)} WIB.` };
-  }
+  // Pesan hari ini selalu buka sejak 00.00 sampai batas jam pesan hari ini (tidak mengikuti jam buka umum).
+  if (nowMinutes(now) < toMin(todayCutoff)) return { open: true };
   return { open: false, title: "Pemesanan hari ini sudah tutup", detail: `Batas pesan hari ini pukul ${dotTime(todayCutoff)} WIB.${gate.open ? " Kamu masih bisa memesan untuk besok." : ""}` };
 }
 
