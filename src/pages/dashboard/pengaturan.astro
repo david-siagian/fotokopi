@@ -90,7 +90,7 @@ const quotaText = (n: number) =>
       <div>
         <p class="label">Batas Pesan Besok</p>
         <label class="mb-2 flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Nonaktifkan batas jam untuk pemesanan besok
+          <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Tanpa Batas Jam
         </label>
         <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3" data-hours-fields>
           <TimeField id="open" name="open" value={hours.open} disabled={!hours.enabled} />
