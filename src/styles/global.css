@@ -233,6 +233,13 @@ dialog.sheet.sheet-center.closing {
   display: none;
 }
 
+/* Halaman pesan: matikan scroll anchoring. Saat refresh, Chrome memulihkan posisi gulir dengan
+   menempel ke elemen acuan; di atas halaman itu elemen ber-animasi .rise (mulai 0,75rem lebih rendah),
+   sehingga posisi berhenti beberapa piksel di bawah 0 dan tarik-untuk-refresh berikutnya gagal. */
+html:has(main[data-day]) {
+  overflow-anchor: none;
+}
+
 /* Halaman pesan: bagian khusus satu hari disembunyikan bila bukan hari yang sedang dipilih. */
 main[data-day="today"] [data-for-day="tomorrow"],
 main[data-day="tomorrow"] [data-for-day="today"] {
