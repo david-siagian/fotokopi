@@ -24,26 +24,38 @@ const flash = takeFlash(Astro.cookies);
 const day: OrderDay = Astro.url.searchParams.get("hari") === "ini" ? "today" : "tomorrow";
 const todayDate = todayWIB();
 const tomorrow = shiftDate(todayDate, 1);
-const batchDate = day === "today" ? todayDate : tomorrow;
-const [hours, todayCutoff, orderLimit] = await Promise.all([getOrderHours(db), getTodayCutoff(db), getOrderLimit(db)]);
+// Semua query saling bebas, jadi dijalankan bersamaan (satu putaran ke D1, bukan tiga berurutan).
+// Hitungan cup dibaca selalu; nilainya hanya dipakai bila ada batas pesanan.
+const [hours, todayCutoff, orderLimit, countToday, countTomorrow, menu, addonList, rowsToday, rowsTomorrow] = await Promise.all([
+  getOrderHours(db),
+  getTodayCutoff(db),
+  getOrderLimit(db),
+  countCups(db, todayDate),
+  countCups(db, tomorrow),
+  getActiveMenu(db),
+  getActiveAddons(db),
+  getSalesByDate(db, todayDate),
+  getSalesByDate(db, tomorrow),
+]);
 const dayStates = { today: dayState("today", hours, todayCutoff), tomorrow: dayState("tomorrow", hours, todayCutoff) };
-const orderGate = dayStates[day];
-const [cupsToday, cupsTomorrow] =
-  orderLimit === null ? [0, 0] : await Promise.all([countCups(db, todayDate), countCups(db, tomorrow)]);
+const [cupsToday, cupsTomorrow] = orderLimit === null ? [0, 0] : [countToday, countTomorrow];
 const isFull = (cups: number) => orderLimit !== null && cups >= orderLimit;
 const fullByDay = { today: isFull(cupsToday), tomorrow: isFull(cupsTomorrow) };
-const full = fullByDay[day];
-const closed = !orderGate.open || full;
-const dayWord = day === "today" ? "hari ini" : "besok";
+// Data kedua hari dikirim sekaligus; tab Hari ini / Besok hanya menukar tampilan di browser (tanpa ke server).
+const closedByDay = { today: !dayStates.today.open || fullByDay.today, tomorrow: !dayStates.tomorrow.open || fullByDay.tomorrow };
+const dayWords: Record<OrderDay, string> = { today: "hari ini", tomorrow: "besok" };
 const tabs: { key: OrderDay; label: string; date: string; href: string }[] = [
   { key: "today", label: "Hari ini", date: todayDate, href: "/?hari=ini" },
   { key: "tomorrow", label: "Besok", date: tomorrow, href: "/" },
 ];
 const tabNote = (k: OrderDay) => (!dayStates[k].open ? "Tutup" : fullByDay[k] ? "Penuh" : null);
-const [menu, addonList, batchRows] = await Promise.all([getActiveMenu(db), getActiveAddons(db), getSalesByDate(db, batchDate)]);
-// Daftar pemesan batch besok: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
-const batchOrders = groupOrders(batchRows).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
-const batchCups = batchOrders.reduce((n, o) => n + o.cups, 0);
+// Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
+const batchByDay = Object.fromEntries(
+  (["today", "tomorrow"] as const).map((d) => {
+    const orders = groupOrders(d === "today" ? rowsToday : rowsTomorrow).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
+    return [d, { orders, cups: orders.reduce((n, o) => n + o.cups, 0) }];
+  }),
+) as Record<OrderDay, { orders: ReturnType<typeof groupOrders>; cups: number }>;
 const isAdmin = !!Astro.locals.user;
 // Modal login: dibuka otomatis lewat /login atau saat login gagal (?masuk=1[&gagal=1]).
 const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard/pesanan";
@@ -68,6 +80,7 @@ const greeting = hour < 4 ? "Selamat malam" : hour < 11 ? "Selamat pagi" : hour 
 const catalog = {
   menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options, photo: photoOf(m.name) })),
   addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
+  closed: closedByDay,
 };
 const closeIcon = "M6 6l12 12M18 6L6 18";
 ---
@@ -112,10 +125,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     </div>
   </header>
 
-  <main class="mx-auto max-w-xl px-5 pb-36" data-day={day}>
+  <main class="group/main mx-auto max-w-xl px-5 pb-36" data-day={day} data-closed={String(closedByDay[day])}>
     <section class="rise pt-8 pb-7">
       <p class="text-sm font-medium text-stone-500">{greeting}</p>
-      <h1 class="mt-1 text-[2rem] leading-[1.15] font-semibold tracking-tight text-balance">Mau ngopi apa {dayWord}?</h1>
+      <h1 class="mt-1 text-[2rem] leading-[1.15] font-semibold tracking-tight text-balance">
+        Mau ngopi apa <span data-for-day="today">{dayWords.today}</span><span data-for-day="tomorrow">{dayWords.tomorrow}</span>?
+      </h1>
       <nav aria-label="Pilih hari pesanan" class="mt-4 grid grid-cols-2 gap-1 rounded-3xl bg-stone-200/60 p-1">
         {
           tabs.map((t) => (
@@ -142,25 +157,29 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     </section>
 
     {
-      !orderGate.open && (
-        <div role="status" class="rise mb-5 flex items-start gap-3 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
-          <svg viewBox="0 0 24 24" class="mt-0.5 size-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2" />
-          </svg>
-          <div>
-            <p class="font-semibold">{orderGate.title}</p>
-            <p class="mt-0.5 text-sm">{orderGate.detail}</p>
+      (["today", "tomorrow"] as const).map((d) => {
+        const gate = dayStates[d];
+        return (
+          <div data-for-day={d}>
+            {!gate.open && (
+              <div role="status" class="rise mb-5 flex items-start gap-3 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
+                <svg viewBox="0 0 24 24" class="mt-0.5 size-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2" />
+                </svg>
+                <div>
+                  <p class="font-semibold">{gate.title}</p>
+                  <p class="mt-0.5 text-sm">{gate.detail}</p>
+                </div>
+              </div>
+            )}
+            {gate.open && fullByDay[d] && (
+              <div role="status" class="rise mb-5 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
+                <p class="font-semibold">Pesanan untuk {dayWords[d]} sudah penuh</p>
+              </div>
+            )}
           </div>
-        </div>
-      )
-    }
-
-    {
-      orderGate.open && full && (
-        <div role="status" class="rise mb-5 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
-          <p class="font-semibold">Pesanan untuk {dayWord} sudah penuh</p>
-        </div>
-      )
+        );
+      })
     }
     {menu.length === 0 && <p class="rounded-3xl bg-white px-6 py-12 text-center text-stone-500">Menu belum tersedia. Mampir lagi nanti ya.</p>}
 
@@ -174,11 +193,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
             {menu.map((m, i) => (
               <li class="rise" style={`--d:${100 + i * 50}ms`}>
                 <div
-                  data-menu={closed ? undefined : m.id}
-                  class:list={[
-                    "relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]",
-                    closed ? "opacity-70" : "cursor-pointer transition hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] active:scale-[0.985]",
-                  ]}
+                  data-menu={m.id}
+                  class="relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] group-data-[closed=true]/main:opacity-70 group-data-[closed=false]/main:cursor-pointer group-data-[closed=false]/main:transition group-data-[closed=false]/main:hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] group-data-[closed=false]/main:active:scale-[0.985]"
                 >
                   {photoOf(m.name) ? (
                     <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class="size-20 shrink-0 rounded-2xl bg-cream-100 object-cover" />
@@ -200,7 +216,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                     {m.description && <p class="mt-0.5 line-clamp-1 text-sm text-stone-500">{m.description}</p>}
                     <p class="mt-1 text-sm font-semibold text-maroon-700 tabular-nums">{rupiah(m.price)}</p>
                   </div>
-                  <div class:list={["relative z-10 shrink-0", closed && "hidden"]}>
+                  <div class="relative z-10 shrink-0 group-data-[closed=true]/main:hidden">
                     <button
                       type="button"
                       data-quick
@@ -225,10 +241,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       )
     }
     {
-      batchOrders.length > 0 && (
+      (["today", "tomorrow"] as const).map((d) => {
+        const { orders: batchOrders, cups: batchCups } = batchByDay[d];
+        return batchOrders.length > 0 && (
+          <div data-for-day={d}>
         <details open class="rise mt-7 overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]">
           <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4">
-            <span class="font-semibold">Sudah pesan untuk {dayWord}</span>
+            <span class="font-semibold">Sudah pesan untuk {dayWords[d]}</span>
             <span class="text-sm text-stone-500">
               {batchOrders.length} pemesan · {batchCups} cup ▾
             </span>
@@ -256,7 +275,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
             ))}
           </ol>
         </details>
-      )
+                </div>
+        );
+      })
     }
   </main>
 
@@ -351,7 +372,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       </div>
 
       <div class="hidden" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off" /></div>
-      <input type="hidden" name="order_day" value={day} />
+      <input type="hidden" name="order_day" id="order-day" value={day} />
       <div id="payload" hidden></div>
 
       <div class="sticky bottom-0 mt-5 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
@@ -424,7 +445,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </button>
       </div>
       <div class="flex flex-col items-center px-5 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-        <img src="/qris.jpg" alt="QRIS Kedai Fotokopi" width="1080" height="1440" decoding="async" class="w-full max-w-72 rounded-3xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.15)]" />
+        <img src="/qris.jpg" alt="QRIS Kedai Fotokopi" width="900" height="1200" loading="lazy" decoding="async" class="w-full max-w-72 rounded-3xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.15)]" />
         <a href="/qris.jpg" download="QRIS-Kedai-Fotokopi.jpg" class="btn-secondary mt-4 h-11 px-6">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
           Unduh QRIS
@@ -473,7 +494,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   type Addon = { id: number; name: string; price: number };
   type Line = { id: number; qty: number; opts: string[]; addons: number[] };
 
-  const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as { menu: Item[]; addons: Addon[] };
+  const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as { menu: Item[]; addons: Addon[]; closed: Record<string, boolean> };
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
   const short = (n: number) => (n % 1000 === 0 ? `${n / 1000}rb` : rp.format(n));
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -485,7 +506,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   const LAST_KEY = "fk_last_order";
   const NAME_KEY = "fk_name";
   const CART_DAY_KEY = "fk_cart_day";
-  const DAY = document.querySelector<HTMLElement>("[data-day]")!.dataset.day!;
+  const mainEl = document.querySelector<HTMLElement>("main[data-day]")!;
+  let DAY = mainEl.dataset.day!;
 
   const itemById = (id: number) => cat.menu.find((m) => m.id === id);
   const addonById = (id: number) => cat.addons.find((a) => a.id === id);
@@ -627,19 +649,41 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     const t = e.target as HTMLElement;
     if (t === switchSheet || t.closest("[data-close]")) closeSheet(switchSheet);
   });
-  let switchHref = "";
+  // Tab dipasang sebagai tautan biasa (cadangan tanpa JS), tapi data kedua hari sudah ada di halaman:
+  // berganti hari hanya menukar tampilan di browser, tanpa permintaan ke server.
+  const TAB_ON = "bg-white text-stone-900 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_4px_12px_-4px_rgb(0_0_0/0.12)]".split(" ");
+  const TAB_OFF = "text-stone-500 hover:text-stone-800".split(" ");
+  function setDay(d: string) {
+    DAY = d;
+    mainEl.dataset.day = d;
+    mainEl.dataset.closed = String(!!cat.closed[d]);
+    document.querySelectorAll<HTMLAnchorElement>("[data-day-tab]").forEach((a) => {
+      const on = a.dataset.dayTab === d;
+      if (on) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+      a.classList.remove(...(on ? TAB_OFF : TAB_ON));
+      a.classList.add(...(on ? TAB_ON : TAB_OFF));
+    });
+    $<HTMLInputElement>("order-day").value = d;
+    history.replaceState(null, "", location.pathname + (d === "today" ? "?hari=ini" : ""));
+    render();
+  }
+  let switchTo = "";
   document.querySelectorAll<HTMLAnchorElement>("[data-day-tab]").forEach((a) =>
     a.addEventListener("click", (e) => {
-      if (a.dataset.dayTab === DAY || !cart.length) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
-      switchHref = a.href;
+      const d = a.dataset.dayTab!;
+      if (d === DAY) return;
+      if (!cart.length) return setDay(d);
+      switchTo = d;
       switchSheet.showModal();
     }),
   );
   $("switch-ok").addEventListener("click", () => {
     cart = [];
     sessionStorage.removeItem(CART_KEY);
-    location.href = switchHref;
+    closeSheet(switchSheet, () => setDay(switchTo));
   });
 
   // ---------- Lembar varian / add on ----------
@@ -726,10 +770,10 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   // ---------- Kartu menu ----------
   // Ketuk kartu atau tombol + selalu membuka lembar pilihan. Tombol − (atau hapus) mengurangi pesanan terakhir menu itu.
-  document.querySelector("main")!.addEventListener("click", (e) => {
+  mainEl.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     const card = t.closest<HTMLElement>("[data-menu]");
-    if (!card) return;
+    if (!card || mainEl.dataset.closed === "true") return;
     const id = Number(card.dataset.menu);
     if (t.closest("[data-dec]")) {
       const i = cart.findLastIndex((l) => l.id === id);
