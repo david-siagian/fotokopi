@@ -144,7 +144,7 @@ const quotaText = (n: number) =>
         <input class="input disabled:opacity-50" type="number" inputmode="numeric" id="limit" name="limit" min="1" max="9999" value={limit ?? ""} disabled={limit === null} placeholder="mis. 50" />
       </div>
       <label class="flex items-center gap-2 text-sm font-medium">
-        <input type="checkbox" name="unlimited" checked={limit === null} class="h-5 w-5 accent-maroon-700" /> Tanpa limit
+        <input type="checkbox" name="unlimited" checked={limit === null} class="h-5 w-5 accent-maroon-700" /> Tanpa Limit
       </label>
       <div class="space-y-1 rounded-xl bg-stone-100 px-3.5 py-2.5 text-sm text-stone-700">
         <p>Hari ini ({weekdayName(today)}): <b>{quotaText(bookedToday)}</b></p>
