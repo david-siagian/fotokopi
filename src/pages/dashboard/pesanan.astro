@@ -159,6 +159,15 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     </div>
   </div>
 
+  {/* Refresh/tarik-untuk-refresh dengan URL ber-anchor (#o-123, sisa tandai lunas/siap/edit): buang anchor-nya
+      sebelum kartu pesanan tiba lewat streaming, supaya browser tidak melompat ke kartu itu. */}
+  <script is:inline>
+    try {
+      if (location.hash && performance.getEntriesByType("navigation")[0]?.type === "reload") {
+        history.replaceState(history.state, "", location.pathname + location.search);
+      }
+    } catch {}
+  </script>
   <div class="stream">
     <div class="skel" aria-hidden="true">
       <div class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
