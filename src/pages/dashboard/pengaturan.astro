@@ -35,6 +35,7 @@ if (Astro.request.method === "POST") {
     }
     return Astro.redirect("/dashboard/pengaturan");
   }
+  const noHourLimit = form.get("no_hour_limit") === "on";
   const parsed = HoursInput.safeParse({
     open: form.get("open"),
     close: form.get("close"),
@@ -45,7 +46,7 @@ if (Astro.request.method === "POST") {
   } else {
     try {
       const { cutoff: c, ...h } = parsed.data;
-      await saveOrderHours(db, { ...h, enabled: true });
+      await saveOrderHours(db, { ...h, enabled: !noHourLimit });
       await saveTodayCutoff(db, c);
       setFlash(Astro.cookies, { type: "success", message: "Pengaturan jam pemesanan tersimpan." });
     } catch {
@@ -86,16 +87,19 @@ const quotaText = (n: number) =>
         buka berikutnya. Pesanan untuk hari ini dibuka sejak 00.00 sampai batas pesan hari ini (tidak mengikuti jam buka); setelah lewat, hanya pesanan untuk besok yang bisa dibuat.
         Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-2 gap-3" data-hours-fields>
         <div>
           <label class="label" for="open">Buka pukul</label>
-          <TimeField id="open" name="open" value={hours.open} />
+          <TimeField id="open" name="open" value={hours.open} disabled={!hours.enabled} />
         </div>
         <div>
           <label class="label" for="close">Tutup pukul</label>
-          <TimeField id="close" name="close" value={hours.close} />
+          <TimeField id="close" name="close" value={hours.close} disabled={!hours.enabled} />
         </div>
       </div>
+      <label class="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Nonaktifkan batas jam untuk pemesanan besok
+      </label>
       <div>
         <label class="label" for="cutoff">Batas pesan hari ini pukul</label>
         <TimeField id="cutoff" name="cutoff" value={cutoff} />
@@ -111,7 +115,9 @@ const quotaText = (n: number) =>
         <p class:list={["rounded-xl px-3.5 py-2.5 text-sm", state.open ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"]}>
           {
             state.open
-              ? `Pesan besok: dibuka (${dotTime(hours.open)}–${dotTime(hours.close)} WIB).`
+              ? hours.enabled
+                ? `Pesan besok: dibuka (${dotTime(hours.open)}–${dotTime(hours.close)} WIB).`
+                : "Pesan besok: selalu dibuka (tanpa batas jam)."
               : `Pesan besok: ${closedMessage(state)}`
           }
         </p>
@@ -143,6 +149,10 @@ const quotaText = (n: number) =>
   </section>
 
   <script>
+    const hf = document.querySelector<HTMLElement>("[data-hours-fields]")!;
+    const nl = hf.closest("form")!.querySelector<HTMLInputElement>("[name=no_hour_limit]")!;
+    nl.addEventListener("change", () => hf.querySelectorAll<HTMLButtonElement>("[data-trigger]").forEach((b) => (b.disabled = nl.checked)));
+
     const f = document.querySelector<HTMLFormElement>("[data-limit-form]")!;
     const box = f.querySelector<HTMLInputElement>("[name=unlimited]")!;
     const num = f.querySelector<HTMLInputElement>("[name=limit]")!;

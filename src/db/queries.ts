@@ -227,7 +227,7 @@ export async function getOrderHours(db: Db): Promise<OrderHours> {
     const open = m.get("order_open");
     const close = m.get("order_close");
     return {
-      enabled: true, // jam pemesanan selalu dibatasi
+      enabled: m.get("order_hours_enabled") !== "0",
       open: isHHMM(open) ? open : DEFAULT_ORDER_HOURS.open,
       close: isHHMM(close) ? close : DEFAULT_ORDER_HOURS.close,
     };
