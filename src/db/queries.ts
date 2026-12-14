@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { addons, capitalExpenses, menuItems, saleAddons, sales, settings, type ExpenseCategory } from "./schema";
-import { DEFAULT_ORDER_HOURS, isHHMM, type OrderHours } from "../lib/orderHours";
+import { DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
 
 export type SaleRow = typeof sales.$inferSelect & {
   addons: { id: number | null; name: string; price: number }[];
@@ -247,7 +247,22 @@ export async function saveOrderHours(db: Db, h: OrderHours) {
 
 const ENSURE_SETTINGS = sql`CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY NOT NULL, value text NOT NULL)`;
 
-/** Maksimal cup untuk pesanan besok; null = tanpa limit. */
+/** Batas jam pesan untuk hari ini (HH:MM, WIB). */
+export async function getTodayCutoff(db: Db): Promise<string> {
+  try {
+    const [row] = await db.select().from(settings).where(eq(settings.key, "order_today_cutoff"));
+    return row && isHHMM(row.value) ? row.value : DEFAULT_TODAY_CUTOFF;
+  } catch {
+    return DEFAULT_TODAY_CUTOFF;
+  }
+}
+
+export async function saveTodayCutoff(db: Db, cutoff: string) {
+  await db.run(ENSURE_SETTINGS);
+  await db.insert(settings).values({ key: "order_today_cutoff", value: cutoff }).onConflictDoUpdate({ target: settings.key, set: { value: cutoff } });
+}
+
+/** Maksimal cup per hari pemesanan (berlaku sama untuk hari ini dan besok); null = tanpa limit. */
 export async function getOrderLimit(db: Db): Promise<number | null> {
   try {
     const [row] = await db.select().from(settings).where(eq(settings.key, "order_limit"));
