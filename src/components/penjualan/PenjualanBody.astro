@@ -1,0 +1,382 @@
+---
+// Bagian yang bergantung data: dirender setelah rangka terkirim (streaming).
+import StatCard from "../StatCard.astro";
+import DeleteButton from "../DeleteButton.astro";
+import Sheet from "../Sheet.astro";
+import SaleSheet from "./SaleSheet.astro";
+import DateField from "../DateField.astro";
+import { getDb } from "../../db/client";
+import { addonDistribution, getActiveAddons, getActiveMenu, getExpenseTotalByDate, getSalesByDate, itemDistribution } from "../../db/queries";
+import { number, percent, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
+
+interface Props {
+  date: string;
+}
+const { date } = Astro.props;
+const db = getDb();
+const today = todayWIB();
+// Pre-order boleh dicatat sampai besok.
+const maxDate = shiftDate(today, 1);
+const [rows, menu, addonList, capitalToday] = await Promise.all([
+  getSalesByDate(db, date),
+  getActiveMenu(db),
+  getActiveAddons(db),
+  getExpenseTotalByDate(db, date),
+]);
+const distribution = itemDistribution(rows);
+const addonDist = addonDistribution(rows);
+const revenue = rows.reduce((n, r) => n + r.total, 0);
+const cups = rows.reduce((n, r) => n + r.qty, 0);
+const buyers = new Set(rows.map((r) => r.buyerName.toLowerCase())).size;
+const maxQty = Math.max(1, ...distribution.map((d) => d.qty));
+const isToday = date === today;
+// Data untuk lembar edit (diisi lewat JS agar tidak ada satu dialog per baris).
+const editData = Object.fromEntries(
+  rows.map((r) => [
+    r.id,
+    {
+      buyerName: r.buyerName,
+      menuItemId: r.menuItemId,
+      itemName: r.itemName,
+      variant: r.variant,
+      qty: r.qty,
+      notes: r.notes ?? "",
+      saleDate: r.saleDate,
+      paid: !!r.paidAt,
+      ready: !!r.readyAt,
+      addonIds: r.addons.map((a) => a.id).filter((n): n is number => n !== null),
+    },
+  ]),
+);
+const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
+---
+
+<div data-stream-data>
+  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+    <StatCard label="Omzet" value={rupiah(revenue)} hint={unpaidTotal ? `${rows.length} transaksi · ${rupiah(unpaidTotal)} belum lunas` : `${rows.length} transaksi`} />
+    <StatCard label="Cup terjual" value={number(cups)} hint={`${buyers} pembeli`} />
+    <StatCard label="Modal hari ini" value={rupiah(capitalToday)} />
+    <StatCard
+      label="Selisih hari ini"
+      value={rupiah(revenue - capitalToday)}
+      hint="Omzet − modal"
+      tone={revenue - capitalToday >= 0 ? "positive" : "negative"}
+    />
+  </section>
+
+  <div class="space-y-5">
+    <section class="card overflow-hidden">
+      <div class="flex items-center justify-between border-b border-black/5 px-4 py-3">
+        <h2 class="card-title">Daftar Pembeli</h2>
+        <span class="text-sm text-stone-500">{rows.length} baris</span>
+      </div>
+
+      {rows.length === 0 && <p class="px-4 py-10 text-center text-stone-500">Belum ada penjualan pada tanggal ini.</p>}
+
+      <!-- HP: kartu -->
+      <ul class="divide-y divide-stone-100 md:hidden">
+        {
+          rows.map((r) => (
+            <li class="px-4 py-3">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="font-semibold">{r.buyerName}{r.source === "order" && <span class="ml-1.5 rounded-full bg-maroon-50 px-2 py-0.5 text-[11px] font-semibold text-maroon-700">Online</span>}{r.paidAt ? <span class="ml-1.5 rounded-full bg-green-50 px-2 py-0.5 text-[11px] font-semibold text-green-700 ring-1 ring-green-200">Lunas</span> : <span class="ml-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">Belum lunas</span>}</p>
+                  <p class="text-sm text-stone-700">
+                    {r.itemName}
+                    {r.qty > 1 && <span class="ml-1 rounded bg-maroon-50 px-1.5 text-xs font-semibold text-maroon-700">×{r.qty}</span>}
+                  </p>
+                  {r.variant && <p class="text-xs text-stone-500">{r.variant}</p>}
+                </div>
+                <p class="shrink-0 font-semibold tabular-nums">{rupiah(r.total)}</p>
+              </div>
+              {r.addons.length > 0 && (
+                <div class="mt-1.5 flex flex-wrap gap-1.5">
+                  {r.addons.map((a) => (
+                    <span class="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-700">
+                      {a.name} +{rupiah(a.price)}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {r.notes && <p class="mt-1.5 text-sm text-stone-500 italic">“{r.notes}”</p>}
+              <div class="mt-1 flex items-center justify-between text-xs text-stone-400">
+                <span>
+                  {rupiah(r.itemPrice)}
+                  {r.qty > 1 ? ` × ${r.qty}` : ""} · input {timeWIB(r.createdAt)}
+                </span>
+                <div class="flex items-center justify-end gap-1.5"><button type="button" class="btn-secondary w-11 px-0" data-edit={r.id} aria-label="Edit" title="Edit">
+                    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+                  </button><DeleteButton intent="delete_sale" id={r.id} title="Hapus pesanan?" detail={`${r.buyerName} · ${r.itemName}${r.qty > 1 ? ` × ${r.qty}` : ""} · ${rupiah(r.total)}`} icon /></div>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+      {
+        rows.length > 0 && (
+          <div class="flex items-center justify-between border-t border-black/10 px-4 py-3 font-semibold md:hidden">
+            <span>Total</span>
+            <span class="tabular-nums">{rupiah(revenue)}</span>
+          </div>
+        )
+      }
+
+      <!-- Layar lebar: tabel -->
+      {
+        rows.length > 0 && (
+          <div class="hidden overflow-x-auto md:block">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="w-8">#</th>
+                  <th>Nama Pembeli</th>
+                  <th>Item</th>
+                  <th class="num">Harga Item</th>
+                  <th>Add On</th>
+                  <th>Keterangan</th>
+                  <th>Tanggal Beli</th>
+                  <th class="num">Total</th>
+                  <th><span class="sr-only">Aksi</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr class="hover:bg-stone-50">
+                    <td class="text-stone-400 tabular-nums">{i + 1}</td>
+                    <td class="font-medium">{r.buyerName}{r.source === "order" && <span class="ml-1.5 rounded-full bg-maroon-50 px-2 py-0.5 text-[11px] font-semibold text-maroon-700">Online</span>}{r.paidAt ? <span class="ml-1.5 rounded-full bg-green-50 px-2 py-0.5 text-[11px] font-semibold text-green-700 ring-1 ring-green-200">Lunas</span> : <span class="ml-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">Belum lunas</span>}</td>
+                    <td>
+                      <div class="whitespace-nowrap">
+                        {r.itemName}
+                        {r.qty > 1 && <span class="ml-1 rounded bg-maroon-50 px-1.5 text-xs font-semibold text-maroon-700">×{r.qty}</span>}
+                      </div>
+                      {r.variant && <div class="text-xs text-stone-500">{r.variant}</div>}
+                    </td>
+                    <td class="num">{rupiah(r.itemPrice)}</td>
+                    <td>
+                      {r.addons.length === 0 ? (
+                        <span class="text-stone-400">–</span>
+                      ) : (
+                        <ul class="space-y-0.5">
+                          {r.addons.map((a) => (
+                            <li class="whitespace-nowrap">
+                              {a.name} <span class="text-xs text-stone-500">+{rupiah(a.price)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td class="max-w-56 text-stone-600">{r.notes ?? <span class="text-stone-400">–</span>}</td>
+                    <td class="whitespace-nowrap text-stone-600">
+                      {shortDate(r.saleDate)}
+                      <div class="text-xs text-stone-400">input {timeWIB(r.createdAt)}</div>
+                    </td>
+                    <td class="num font-semibold">{rupiah(r.total)}</td>
+                    <td class="text-right">
+                      <div class="flex items-center justify-end gap-1.5"><button type="button" class="btn-secondary w-11 px-0" data-edit={r.id} aria-label="Edit" title="Edit">
+                    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+                  </button><DeleteButton intent="delete_sale" id={r.id} title="Hapus pesanan?" detail={`${r.buyerName} · ${r.itemName}${r.qty > 1 ? ` × ${r.qty}` : ""} · ${rupiah(r.total)}`} icon /></div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="7">Total</td>
+                  <td class="num">{rupiah(revenue)}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )
+      }
+    </section>
+
+    <section class="card overflow-hidden">
+      <div class="border-b border-black/5 px-4 py-3">
+        <h2 class="card-title">Distribusi Item Terjual</h2>
+      </div>
+      {distribution.length === 0 && <p class="px-4 py-8 text-center text-stone-500">Belum ada data.</p>}
+
+      <!-- HP: daftar dengan bar -->
+      <ul class="divide-y divide-stone-100 md:hidden">
+        {
+          distribution.map((d) => (
+            <li class="px-4 py-3">
+              <div class="flex items-baseline justify-between gap-3">
+                <p class="font-medium">{d.name}</p>
+                <p class="shrink-0 text-sm tabular-nums">
+                  <span class="font-semibold">{number(d.qty)}</span> <span class="text-stone-500">· {percent(d.share)}</span>
+                </p>
+              </div>
+              {d.variants.length > 0 && <p class="text-xs text-stone-500">{d.variants.map((v) => `${v.name} (${v.qty})`).join(", ")}</p>}
+              <div class="mt-1.5 flex items-center gap-3">
+                <div class="h-2.5 flex-1 rounded-full bg-stone-100">
+                  <div class="h-2.5 rounded-full bg-stone-900" style={`width:${(d.qty / maxQty) * 100}%`} />
+                </div>
+                <span class="text-sm text-stone-600 tabular-nums">{rupiah(d.revenue)}</span>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+      {
+        distribution.length > 0 && (
+          <div class="flex items-center justify-between border-t border-black/10 px-4 py-3 font-semibold md:hidden">
+            <span>Total · {number(cups)} cup</span>
+            <span class="tabular-nums">{rupiah(revenue)}</span>
+          </div>
+        )
+      }
+
+      <!-- Layar lebar: tabel -->
+      {
+        distribution.length > 0 && (
+          <div class="hidden overflow-x-auto md:block">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th class="num">Qty</th>
+                  <th class="w-2/5">Porsi</th>
+                  <th class="num">Omzet</th>
+                </tr>
+              </thead>
+              <tbody>
+                {distribution.map((d) => (
+                  <tr>
+                    <td>
+                      <div class="font-medium">{d.name}</div>
+                      {d.variants.length > 0 && (
+                        <div class="text-xs text-stone-500">{d.variants.map((v) => `${v.name} (${v.qty})`).join(", ")}</div>
+                      )}
+                    </td>
+                    <td class="num">{number(d.qty)}</td>
+                    <td>
+                      <div class="flex items-center gap-2">
+                        <div class="h-2.5 flex-1 rounded-full bg-stone-100">
+                          <div class="h-2.5 rounded-full bg-stone-900" style={`width:${(d.qty / maxQty) * 100}%`} />
+                        </div>
+                        <span class="w-12 text-right text-xs text-stone-600 tabular-nums">{percent(d.share)}</span>
+                      </div>
+                    </td>
+                    <td class="num">{rupiah(d.revenue)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  <td class="num">{number(cups)}</td>
+                  <td />
+                  <td class="num">{rupiah(revenue)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )
+      }
+      {
+        addonDist.length > 0 && (
+          <div class="border-t border-black/5 px-4 py-3 text-sm">
+            <span class="font-medium text-stone-700">Add on: </span>
+            {addonDist.map((a, i) => (
+              <span class="text-stone-600">
+                {i > 0 && " · "}
+                {a.name} ×{a.qty} ({rupiah(a.revenue)})
+              </span>
+            ))}
+          </div>
+        )
+      }
+    </section>
+  </div>
+
+  <button type="button" class="fab md:hidden" data-sheet-open="sale-sheet" aria-label="Tambah penjualan">+</button>
+
+  <SaleSheet date={date} maxDate={maxDate} menu={menu} addonList={addonList} />
+
+  <Sheet id="edit-sheet" title="Edit Penjualan">
+    <form method="post" id="edit-form" class="space-y-4">
+      <input type="hidden" name="intent" value="edit_sale" />
+      <input type="hidden" name="id" value="" />
+      <div>
+        <label class="label" for="e_buyer_name">Nama pembeli</label>
+        <input class="input" id="e_buyer_name" name="buyer_name" required maxlength="80" autocomplete="off" autocapitalize="words" />
+      </div>
+      <div>
+        <label class="label" for="e_menu_item_id">Item</label>
+        <select class="input" id="e_menu_item_id" name="menu_item_id" required>
+          {
+            menu.map((m) => (
+              <option value={m.id}>
+                {m.name} — {rupiah(m.price)}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      {
+        menu.map((m) =>
+          m.options.length > 0 ? (
+            <fieldset class="grid grid-cols-2 gap-3" data-options-for={m.id} hidden>
+              {m.options.map((g, i) => (
+                <div>
+                  <label class="label" for={`e_opt_${m.id}_${i}`}>
+                    {g.name}
+                  </label>
+                  <select class="input" id={`e_opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`} required disabled>
+                    {g.choices.map((c) => (
+                      <option value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </fieldset>
+          ) : null,
+        )
+      }
+      {
+        addonList.length > 0 && (
+          <fieldset>
+            <legend class="label">Add on</legend>
+            <div class="grid gap-2">
+              {addonList.map((a) => (
+                <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3.5 ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900 has-focus-visible:ring-2 has-focus-visible:ring-maroon-500/50">
+                  <input type="checkbox" name="addon_ids" value={a.id} class="sr-only" />
+                  <span class="flex-1">{a.name}</span>
+                  <span class="opacity-60 tabular-nums">+{rupiah(a.price)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )
+      }
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="e_qty">Jumlah</label>
+          <input class="input text-center" type="number" inputmode="numeric" id="e_qty" name="qty" min="1" max="100" value="1" required />
+        </div>
+        <div>
+          <label class="label" for="e_sale_date">Tanggal beli</label>
+          <DateField id="e_sale_date" name="sale_date" value={date} max={maxDate} required />
+        </div>
+      </div>
+      <div>
+        <label class="label" for="e_notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
+        <textarea class="input" id="e_notes" name="notes" rows="2" maxlength="200"></textarea>
+      </div>
+      <fieldset>
+        <legend class="label">Status</legend>
+        <div class="flex flex-wrap gap-2">
+          <label class="chip"><input type="checkbox" name="paid" value="1" class="sr-only" /> Sudah bayar</label>
+          <label class="chip"><input type="checkbox" name="ready" value="1" class="sr-only" /> Sudah siap</label>
+        </div>
+      </fieldset>
+      <div class="sticky bottom-0 -mx-4 flex items-center justify-end border-t border-black/5 bg-white/90 px-4 backdrop-blur pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+        <button class="btn-primary px-6">Simpan</button>
+      </div>
+    </form>
+  </Sheet>
+  <script is:inline id="edit-data" type="application/json" set:html={JSON.stringify(editData).replace(/</g, "\\u003c")} />
+</div>

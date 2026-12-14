@@ -14,6 +14,10 @@
 - Jika terjadi konflik saat merge, hentikan dan tanyakan ke user sebelum menyelesaikannya.
 - Jangan membuat pull request kecuali diminta secara eksplisit.
 
+## Aturan pengecekan
+
+- Jangan menjalankan `astro check` (terlalu lambat). Cukup tinjau diff secara manual; build penuh hanya jika diminta.
+
 ## Aturan tampilan (UI)
 
 - **Jangan pernah memakai kontrol bawaan browser** untuk dropdown/filter pilihan, tanggal, waktu, dan sejenisnya. Tampilannya harus seragam dengan komponen yang sudah ada:

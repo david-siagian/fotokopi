@@ -227,3 +227,14 @@ dialog.sheet.sheet-center.closing {
     max-width: 24rem;
   }
 }
+
+/* Streaming: kerangka abu-abu tampil sampai data (.data-stream) tiba, lalu disembunyikan. */
+.stream:has([data-stream-data]) > .skel {
+  display: none;
+}
+
+/* Halaman pesan: bagian khusus satu hari disembunyikan bila bukan hari yang sedang dipilih. */
+main[data-day="today"] [data-for-day="tomorrow"],
+main[data-day="tomorrow"] [data-for-day="today"] {
+  display: none;
+}
