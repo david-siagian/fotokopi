@@ -87,13 +87,11 @@ const quotaText = (n: number) =>
         buka berikutnya. Pesanan untuk hari ini dibuka sejak 00.00 sampai batas pesan hari ini (tidak mengikuti jam buka); setelah lewat, hanya pesanan untuk besok yang bisa dibuat.
         Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
-      <div class="grid grid-cols-2 gap-3" data-hours-fields>
-        <div>
-          <label class="label" for="open">Buka pukul</label>
+      <div>
+        <label class="label" for="open">Jam pesan besok</label>
+        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3" data-hours-fields>
           <TimeField id="open" name="open" value={hours.open} disabled={!hours.enabled} />
-        </div>
-        <div>
-          <label class="label" for="close">Tutup pukul</label>
+          <span class="text-stone-400" aria-hidden="true">-</span>
           <TimeField id="close" name="close" value={hours.close} disabled={!hours.enabled} />
         </div>
       </div>
