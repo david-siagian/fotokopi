@@ -255,12 +255,16 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   });
 
   // Refresh (mis. tarik ke bawah) saat posisi masih di dekat atas: tetap di atas.
-  // Tanpa ini, posisi yang dipulihkan browser bisa bergeser ke bawah ketika rangka
-  // abu-abu diganti data asli yang tingginya berbeda.
+  // Browser memulihkan posisi gulir lama saat tinggi halaman masih berubah (rangka abu-abu
+  // diganti data asli), sehingga halaman bisa bergeser sedikit ke bawah. Untuk entri riwayat
+  // ini pemulihan otomatis dimatikan bila posisinya di dekat atas, dan posisi atas dijaga
+  // sampai pengguna menyentuh/menggulir sendiri (maks. 3 detik).
   const NEAR_TOP_KEY = "pesanan-near-top";
   addEventListener("pagehide", () => {
+    const near = scrollY < 80;
     try {
-      sessionStorage.setItem(NEAR_TOP_KEY, scrollY < 80 ? "1" : "0");
+      sessionStorage.setItem(NEAR_TOP_KEY, near ? "1" : "0");
+      history.scrollRestoration = near ? "manual" : "auto";
     } catch {}
   });
   try {
@@ -268,14 +272,21 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     if (nav?.type === "reload" && sessionStorage.getItem(NEAR_TOP_KEY) === "1") {
       const html = document.documentElement;
       const toTop = () => {
+        if (scrollY === 0) return;
         const prev = html.style.scrollBehavior;
         html.style.scrollBehavior = "auto";
         scrollTo(0, 0);
         html.style.scrollBehavior = prev;
       };
+      const stop = () => {
+        removeEventListener("scroll", toTop);
+        for (const t of ["touchstart", "wheel", "keydown", "pointerdown"]) removeEventListener(t, stop);
+        history.scrollRestoration = "auto";
+      };
       toTop();
-      requestAnimationFrame(toTop);
-      addEventListener("load", toTop, { once: true });
+      addEventListener("scroll", toTop, { passive: true });
+      for (const t of ["touchstart", "wheel", "keydown", "pointerdown"]) addEventListener(t, stop, { passive: true, once: true });
+      setTimeout(stop, 3000);
     }
   } catch {}
 
