@@ -302,7 +302,7 @@ const statusStyle: Record<OrderStatus, string> = {
                   {o.buyerName}
                   {o.online && <span class="ml-1.5 rounded-full bg-maroon-50 px-2 py-0.5 text-[11px] font-semibold text-maroon-700">Online</span>}
                 </p>
-                <p class="text-xs text-stone-400">masuk {timeWIB(o.firstAt)}</p>
+                <p class="text-xs text-stone-400">masuk {shortDate(todayWIB(o.firstAt))}, {timeWIB(o.firstAt)}</p>
               </div>
               <p class="shrink-0 font-semibold tabular-nums">{rupiah(o.total)}</p>
             </div>
