@@ -6,12 +6,13 @@ interface Props {
   name: string;
   value: string;
   class?: string;
+  disabled?: boolean;
 }
-const { id, name, value, class: cls } = Astro.props;
+const { id, name, value, class: cls, disabled = false } = Astro.props;
 ---
 
 <div class:list={["relative", cls]} data-timefield>
-  <button type="button" data-trigger class="input flex cursor-pointer items-center justify-between gap-2 text-left" aria-haspopup="dialog" aria-expanded="false">
+  <button type="button" data-trigger class="input flex cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 items-center justify-between gap-2 text-left" aria-haspopup="dialog" aria-expanded="false" disabled={disabled}>
     <span data-timelabel class="tabular-nums">{value.replace(":", ".")}</span>
     <svg viewBox="0 0 24 24" class="size-4 shrink-0 text-stone-400" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2" />

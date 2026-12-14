@@ -3,7 +3,7 @@ import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderHours, getOrderLimit, getTodayCutoff, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
+import { countCups, getOrderHours, getOrderLimit, getTodayCutoffSetting, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { closedMessage, dayClosedMessage, dayState, dotTime, isHHMM, orderState } from "../../lib/orderHours";
 import { shiftDate, todayWIB, weekdayName } from "../../lib/format";
@@ -35,6 +35,8 @@ if (Astro.request.method === "POST") {
     }
     return Astro.redirect("/dashboard/pengaturan");
   }
+  const noHourLimit = form.get("no_hour_limit") === "on";
+  const noCutoff = form.get("no_cutoff") === "on";
   const parsed = HoursInput.safeParse({
     open: form.get("open"),
     close: form.get("close"),
@@ -45,8 +47,8 @@ if (Astro.request.method === "POST") {
   } else {
     try {
       const { cutoff: c, ...h } = parsed.data;
-      await saveOrderHours(db, { ...h, enabled: true });
-      await saveTodayCutoff(db, c);
+      await saveOrderHours(db, { ...h, enabled: !noHourLimit });
+      await saveTodayCutoff(db, c, !noCutoff);
       setFlash(Astro.cookies, { type: "success", message: "Pengaturan jam pemesanan tersimpan." });
     } catch {
       setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan. Pastikan migrasi database sudah dijalankan." });
@@ -61,13 +63,13 @@ const tomorrow = shiftDate(today, 1);
 // Semua query dijalankan paralel (satu putaran ke D1), bukan satu per satu.
 const [hours, cutoff, limit, booked, bookedToday] = await Promise.all([
   getOrderHours(db),
-  getTodayCutoff(db),
+  getTodayCutoffSetting(db),
   getOrderLimit(db),
   countCups(db, tomorrow),
   countCups(db, today),
 ]);
 const state = orderState(hours);
-const todayState = dayState("today", hours, cutoff);
+const todayState = dayState("today", hours, cutoff.enabled ? cutoff.time : null);
 const quotaText = (n: number) =>
   `${n} cup` + (limit !== null ? ` dari ${limit} · ${Math.max(0, limit - n) === 0 ? "sudah penuh" : `sisa ${limit - n} cup`}` : "");
 ---
@@ -86,32 +88,42 @@ const quotaText = (n: number) =>
         buka berikutnya. Pesanan untuk hari ini dibuka sejak 00.00 sampai batas pesan hari ini (tidak mengikuti jam buka); setelah lewat, hanya pesanan untuk besok yang bisa dibuat.
         Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="label" for="open">Buka pukul</label>
-          <TimeField id="open" name="open" value={hours.open} />
-        </div>
-        <div>
-          <label class="label" for="close">Tutup pukul</label>
-          <TimeField id="close" name="close" value={hours.close} />
+      <div>
+        <p class="label">Batas Pesan Besok</p>
+        <label class="mb-2 flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Tanpa batas jam
+        </label>
+        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3" data-hours-fields>
+          <TimeField id="open" name="open" value={hours.open} disabled={!hours.enabled} />
+          <span class="text-stone-400" aria-hidden="true">-</span>
+          <TimeField id="close" name="close" value={hours.close} disabled={!hours.enabled} />
         </div>
       </div>
       <div>
-        <label class="label" for="cutoff">Batas pesan hari ini pukul</label>
-        <TimeField id="cutoff" name="cutoff" value={cutoff} />
+        <p class="label">Batas Pesan Hari Ini</p>
+        <label class="mb-2 flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" name="no_cutoff" checked={!cutoff.enabled} class="h-5 w-5 accent-maroon-700" /> Tanpa batas jam
+        </label>
+        <div data-cutoff-field>
+          <TimeField id="cutoff" name="cutoff" value={cutoff.time} disabled={!cutoff.enabled} />
+        </div>
       </div>
       <div class="space-y-2">
         <p class:list={["rounded-xl px-3.5 py-2.5 text-sm", todayState.open ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"]}>
           {
             todayState.open
-              ? `Pesan hari ini: dibuka (00.00–${dotTime(cutoff)} WIB).`
+              ? cutoff.enabled
+                ? `Pesan hari ini: dibuka (00.00–${dotTime(cutoff.time)} WIB).`
+                : "Pesan hari ini: selalu dibuka (tanpa batas jam)."
               : `Pesan hari ini: ${dayClosedMessage(todayState)}`
           }
         </p>
         <p class:list={["rounded-xl px-3.5 py-2.5 text-sm", state.open ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"]}>
           {
             state.open
-              ? `Pesan besok: dibuka (${dotTime(hours.open)}–${dotTime(hours.close)} WIB).`
+              ? hours.enabled
+                ? `Pesan besok: dibuka (${dotTime(hours.open)}–${dotTime(hours.close)} WIB).`
+                : "Pesan besok: selalu dibuka (tanpa batas jam)."
               : `Pesan besok: ${closedMessage(state)}`
           }
         </p>
@@ -143,6 +155,13 @@ const quotaText = (n: number) =>
   </section>
 
   <script>
+    const hf = document.querySelector<HTMLElement>("[data-hours-fields]")!;
+    const nl = hf.closest("form")!.querySelector<HTMLInputElement>("[name=no_hour_limit]")!;
+    nl.addEventListener("change", () => hf.querySelectorAll<HTMLButtonElement>("[data-trigger]").forEach((b) => (b.disabled = nl.checked)));
+
+    const nc = document.querySelector<HTMLInputElement>("[name=no_cutoff]")!;
+    nc.addEventListener("change", () => document.querySelectorAll<HTMLButtonElement>("[data-cutoff-field] [data-trigger]").forEach((b) => (b.disabled = nc.checked)));
+
     const f = document.querySelector<HTMLFormElement>("[data-limit-form]")!;
     const box = f.querySelector<HTMLInputElement>("[name=unlimited]")!;
     const num = f.querySelector<HTMLInputElement>("[name=limit]")!;
