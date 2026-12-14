@@ -3,7 +3,7 @@ import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderHours, getOrderLimit, saveOrderHours, saveOrderLimit } from "../../db/queries";
+import { countCups, getOrderHours, getOrderLimit, getTodayCutoff, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { closedMessage, dotTime, isHHMM, orderState } from "../../lib/orderHours";
 import { shiftDate, todayWIB, weekdayName } from "../../lib/format";
@@ -19,6 +19,20 @@ const HoursInput = z
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  if (form.get("intent") === "today") {
+    const cutoff = String(form.get("cutoff") ?? "");
+    if (!isHHMM(cutoff)) {
+      setFlash(Astro.cookies, { type: "error", message: "Batas jam pesan hari ini tidak valid." });
+    } else {
+      try {
+        await saveTodayCutoff(db, cutoff);
+        setFlash(Astro.cookies, { type: "success", message: "Batas pesan hari ini tersimpan." });
+      } catch {
+        setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan batas pesan hari ini." });
+      }
+    }
+    return Astro.redirect("/dashboard/pengaturan");
+  }
   if (form.get("intent") === "limit") {
     const unlimited = form.get("unlimited") === "on";
     const n = Number(form.get("limit"));
@@ -54,9 +68,13 @@ if (Astro.request.method === "POST") {
 const flash = takeFlash(Astro.cookies);
 const hours = await getOrderHours(db);
 const state = orderState(hours);
+const cutoff = await getTodayCutoff(db);
+const today = todayWIB();
 const limit = await getOrderLimit(db);
 const tomorrow = shiftDate(todayWIB(), 1);
-const booked = await countCups(db, tomorrow);
+const [booked, bookedToday] = await Promise.all([countCups(db, tomorrow), countCups(db, today)]);
+const quotaText = (n: number) =>
+  `${n} cup` + (limit !== null ? ` dari ${limit} · ${Math.max(0, limit - n) === 0 ? "sudah penuh" : `sisa ${limit - n} cup`}` : "");
 ---
 
 <Layout title="Pengaturan" flash={flash}>
@@ -94,23 +112,39 @@ const booked = await countCups(db, tomorrow);
   </section>
 
   <section class="mt-6 max-w-xl">
+    <h2 class="mb-2 text-lg font-semibold">Pesan untuk hari ini</h2>
+    <form method="post" class="card space-y-4 p-4">
+      <input type="hidden" name="intent" value="today" />
+      <p class="text-sm text-stone-500">
+        Pembeli bisa memesan untuk hari ini selama masih di dalam jam pemesanan di atas dan belum melewati batas ini (WIB). Setelah lewat, hanya pesanan untuk
+        besok yang bisa dibuat. Atur sama dengan jam buka agar pesan hari ini ditutup.
+      </p>
+      <div>
+        <label class="label" for="cutoff">Batas pesan hari ini pukul</label>
+        <TimeField id="cutoff" name="cutoff" value={cutoff} />
+      </div>
+      <button class="btn-primary w-full sm:w-auto">Simpan</button>
+    </form>
+  </section>
+
+  <section class="mt-6 max-w-xl">
     <h2 class="mb-2 text-lg font-semibold">Limit pemesanan</h2>
     <form method="post" class="card space-y-4 p-4" data-limit-form>
       <input type="hidden" name="intent" value="limit" />
       <p class="text-sm text-stone-500">
-        Batas jumlah cup yang bisa dipesan untuk besok. Setelah penuh, pembeli tidak bisa memesan lagi. Pesanan yang dicatat admin di dashboard tidak dibatasi.
+        Batas jumlah cup per hari, berlaku sama untuk pesanan hari ini dan besok (dihitung terpisah per tanggal). Setelah penuh, pembeli tidak bisa memesan lagi. Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
       <div>
-        <label class="label" for="limit">Maksimal cup untuk besok</label>
+        <label class="label" for="limit">Maksimal cup per hari</label>
         <input class="input disabled:opacity-50" type="number" inputmode="numeric" id="limit" name="limit" min="1" max="9999" value={limit ?? ""} disabled={limit === null} placeholder="mis. 50" />
       </div>
       <label class="flex items-center gap-2 text-sm font-medium">
         <input type="checkbox" name="unlimited" checked={limit === null} class="h-5 w-5 accent-maroon-700" /> Tanpa limit
       </label>
-      <p class="rounded-xl bg-stone-100 px-3.5 py-2.5 text-sm text-stone-700">
-        Pesanan untuk besok ({weekdayName(tomorrow)}): <b>{booked} cup</b>
-        {limit !== null && ` dari ${limit} · ${Math.max(0, limit - booked) === 0 ? "sudah penuh" : `sisa ${limit - booked} cup`}`}
-      </p>
+      <div class="space-y-1 rounded-xl bg-stone-100 px-3.5 py-2.5 text-sm text-stone-700">
+        <p>Hari ini ({weekdayName(today)}): <b>{quotaText(bookedToday)}</b></p>
+        <p>Besok ({weekdayName(tomorrow)}): <b>{quotaText(booked)}</b></p>
+      </div>
       <button class="btn-primary w-full sm:w-auto">Simpan</button>
     </form>
   </section>

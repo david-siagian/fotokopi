@@ -2,8 +2,8 @@ import { inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { saleAddons, sales } from "../db/schema";
-import { countCups, getActiveAddons, getActiveMenu, getOrderHours, getOrderLimit } from "../db/queries";
-import { closedMessage, orderState } from "./orderHours";
+import { countCups, getActiveAddons, getActiveMenu, getOrderHours, getOrderLimit, getTodayCutoff } from "../db/queries";
+import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
 import { shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 
@@ -20,9 +20,13 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
   // Honeypot: bot mengisi kolom tersembunyi ini.
   if (String(form.get("website") ?? "") !== "") return null;
 
-  // Di luar jam pemesanan (diatur admin) pesanan ditolak.
-  const gate = orderState(await getOrderHours(db));
-  if (!gate.open) return { type: "error", message: closedMessage(gate) };
+  // Hari yang dipesan: hari ini atau besok (bawaan besok).
+  const day: OrderDay = form.get("order_day") === "today" ? "today" : "tomorrow";
+  const dayLabel = day === "today" ? "hari ini" : "besok";
+
+  // Di luar jam pemesanan / batas jam hari ini (diatur admin) pesanan ditolak.
+  const gate = dayState(day, await getOrderHours(db), await getTodayCutoff(db));
+  if (!gate.open) return { type: "error", message: dayClosedMessage(gate) };
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
   const [menu, addonList] = await Promise.all([getActiveMenu(db), getActiveAddons(db)]);
@@ -60,21 +64,21 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
   }
   if (!error && lines.length === 0) error = "Tambahkan minimal satu menu.";
 
-  // Limit pesanan besok (diatur admin): tolak bila melebihi sisa kuota.
+  // Limit pesanan per hari (diatur admin): tolak bila melebihi sisa kuota hari yang dipesan.
+  const saleDate = shiftDate(todayWIB(), day === "today" ? 0 : 1);
   if (!error) {
     const limit = await getOrderLimit(db);
     if (limit !== null) {
-      const left = limit - (await countCups(db, shiftDate(todayWIB(), 1)));
+      const left = limit - (await countCups(db, saleDate));
       const want = lines.reduce((n, l) => n + l.qty, 0);
-      if (left <= 0) error = "Pesanan untuk besok sudah penuh.";
-      else if (want > left) error = "Pesanan untuk besok hampir penuh. Kurangi jumlah pesananmu.";
+      if (left <= 0) error = `Pesanan untuk ${dayLabel} sudah penuh.`;
+      else if (want > left) error = `Pesanan untuk ${dayLabel} hampir penuh. Kurangi jumlah pesananmu.`;
     }
   }
 
   if (error || !parsed.success) return { type: "error", message: error ?? "Input tidak valid" };
 
-  // Pesanan dibuat hari ini untuk dibuat/diambil besok.
-  const saleDate = shiftDate(todayWIB(), 1);
+  // Pesanan dicatat pada tanggal hari yang dipilih (hari ini atau besok).
   const created: number[] = [];
   try {
     for (const l of lines) {

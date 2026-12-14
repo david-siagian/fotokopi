@@ -196,7 +196,8 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       // Alur riwayat (tombol Kembali):
       //  - Form POST dikirim lewat fetch lalu hasil redirect MENGGANTI entri saat ini,
       //    jadi simpan/hapus/ubah status/login/keluar tidak menambah entri riwayat.
-      //  - a[data-replace] (tab menu, filter, panah tanggal) berpindah tanpa entri baru.
+      //  - a[data-replace] (tab menu, filter, panah tanggal) berpindah tanpa entri baru;
+      //    bila tujuannya halaman yang sama, posisi gulir dipertahankan.
       //  - a[data-back] (tombol tutup/batal) kembali ke halaman asal bila ada, bukan menumpuk entri.
       // Dialog/lembar isian memang tidak pernah masuk riwayat.
       document.addEventListener("click", (e) => {
@@ -209,6 +210,11 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
           if (sameOrigin && history.length > 1) history.back();
           else location.replace(a.href);
         } else {
+          // Filter/panah tanggal di halaman yang sama: ingat posisi gulir agar tidak melompat ke atas.
+          try {
+            if (new URL(a.href).pathname === location.pathname && !new URL(a.href).hash)
+              sessionStorage.setItem("form-scroll", JSON.stringify({ path: location.pathname, y: window.scrollY }));
+          } catch {}
           location.replace(a.href);
         }
       });
