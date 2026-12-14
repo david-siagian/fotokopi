@@ -254,6 +254,31 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null) : "";
   });
 
+  // Refresh (mis. tarik ke bawah) saat posisi masih di dekat atas: tetap di atas.
+  // Tanpa ini, posisi yang dipulihkan browser bisa bergeser ke bawah ketika rangka
+  // abu-abu diganti data asli yang tingginya berbeda.
+  const NEAR_TOP_KEY = "pesanan-near-top";
+  addEventListener("pagehide", () => {
+    try {
+      sessionStorage.setItem(NEAR_TOP_KEY, scrollY < 80 ? "1" : "0");
+    } catch {}
+  });
+  try {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    if (nav?.type === "reload" && sessionStorage.getItem(NEAR_TOP_KEY) === "1") {
+      const html = document.documentElement;
+      const toTop = () => {
+        const prev = html.style.scrollBehavior;
+        html.style.scrollBehavior = "auto";
+        scrollTo(0, 0);
+        html.style.scrollBehavior = prev;
+      };
+      toTop();
+      requestAnimationFrame(toTop);
+      addEventListener("load", toTop, { once: true });
+    }
+  } catch {}
+
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
   // kecuali tab tidak terlihat atau ada kalender/lembar yang sedang terbuka.
   let busy = false;
