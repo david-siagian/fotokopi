@@ -66,13 +66,17 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies);
-const hours = await getOrderHours(db);
-const state = orderState(hours);
-const cutoff = await getTodayCutoff(db);
 const today = todayWIB();
-const limit = await getOrderLimit(db);
-const tomorrow = shiftDate(todayWIB(), 1);
-const [booked, bookedToday] = await Promise.all([countCups(db, tomorrow), countCups(db, today)]);
+const tomorrow = shiftDate(today, 1);
+// Semua query dijalankan paralel (satu putaran ke D1), bukan satu per satu.
+const [hours, cutoff, limit, booked, bookedToday] = await Promise.all([
+  getOrderHours(db),
+  getTodayCutoff(db),
+  getOrderLimit(db),
+  countCups(db, tomorrow),
+  countCups(db, today),
+]);
+const state = orderState(hours);
 const quotaText = (n: number) =>
   `${n} cup` + (limit !== null ? ` dari ${limit} · ${Math.max(0, limit - n) === 0 ? "sudah penuh" : `sisa ${limit - n} cup`}` : "");
 ---
