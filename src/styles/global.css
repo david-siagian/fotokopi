@@ -101,6 +101,10 @@ dialog.sheet {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+#qris-sheet {
+  background-color: var(--color-cream-100);
+  background-image: repeating-linear-gradient(45deg, rgb(114 28 35 / 0.06) 0 1px, transparent 1px 10px);
+}
 dialog.sheet[open] {
   animation: sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
