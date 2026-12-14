@@ -299,6 +299,36 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     }
   } catch {}
 
+  // Chrome (Android) hanya mengizinkan tarik-untuk-refresh bila posisi gulir tepat 0. Bila
+  // halaman berhenti beberapa piksel di bawah atas (mis. setelah refresh), tarikan berikutnya
+  // tidak terbaca sebagai refresh. Jadi selama halaman ini terbuka: posisi 1–24px dari atas
+  // dirapatkan ke 0 begitu gulir berhenti dan jari tidak sedang menyentuh layar.
+  {
+    const SNAP_MAX = 24;
+    let touching = false;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const snap = () => {
+      if (touching || scrollY <= 0 || scrollY > SNAP_MAX) return;
+      const html = document.documentElement;
+      const prev = html.style.scrollBehavior;
+      html.style.scrollBehavior = "auto";
+      scrollTo(0, 0);
+      html.style.scrollBehavior = prev;
+    };
+    const later = () => {
+      clearTimeout(idle);
+      idle = setTimeout(snap, 120);
+    };
+    addEventListener("scroll", later, { passive: true });
+    addEventListener("touchstart", () => {
+      snap();
+      touching = true;
+    }, { passive: true });
+    for (const t of ["touchend", "touchcancel"]) addEventListener(t, () => { touching = false; later(); }, { passive: true });
+    addEventListener("load", later, { once: true });
+    later();
+  }
+
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
   // kecuali tab tidak terlihat atau ada kalender/lembar yang sedang terbuka.
   let busy = false;
