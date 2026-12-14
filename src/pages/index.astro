@@ -908,27 +908,33 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   // Validasi gagal: buka lagi keranjang supaya pembeli bisa langsung memperbaiki.
   if (toast && cart.length) cartSheet.showModal();
 
-  // SEMENTARA (diagnosis): tambahkan ?debug=1 di alamat untuk melihat posisi gulir setelah refresh.
-  if (new URLSearchParams(location.search).has("debug")) {
-    const box = document.createElement("pre");
-    box.style.cssText = "position:fixed;left:4px;top:64px;z-index:99;max-width:94vw;margin:0;padding:4px 6px;border-radius:6px;background:rgba(0,0,0,.82);color:#7CFC90;font:10px/1.35 monospace;pointer-events:none;white-space:pre-wrap";
-    document.body.append(box);
-    const t0 = performance.now();
-    const log: string[] = [];
-    const navType = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
-    const rec = (e: string) => {
-      const vv = window.visualViewport;
-      log.push(`${Math.round(performance.now() - t0)}ms ${e} y=${scrollY.toFixed(1)} sh=${document.documentElement.scrollHeight} ih=${innerHeight} vv=${vv ? vv.offsetTop.toFixed(1) + "/" + vv.height.toFixed(0) : "-"}`);
-      box.textContent = `nav=${navType} restore=${history.scrollRestoration}\n` + log.slice(-14).join("\n");
+  // Chrome (Android) hanya mengizinkan tarik-untuk-refresh bila posisi gulir tepat 0. Setelah
+  // refresh, halaman ini sering berhenti beberapa piksel di bawah atas (mis. y=3), sehingga
+  // tarikan berikutnya tidak terbaca. Posisi 1-24px dari atas dirapatkan ke 0 begitu gulir
+  // berhenti dan jari tidak sedang menyentuh layar.
+  {
+    const SNAP_MAX = 24;
+    let touching = false;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const snap = () => {
+      if (touching || scrollY <= 0 || scrollY > SNAP_MAX || document.querySelector("dialog[open], #success")) return;
+      const html = document.documentElement;
+      const prev = html.style.scrollBehavior;
+      html.style.scrollBehavior = "auto";
+      scrollTo(0, 0);
+      html.style.scrollBehavior = prev;
     };
-    rec("start");
-    addEventListener("scroll", () => rec("scroll"), { passive: true });
-    addEventListener("resize", () => rec("resize"));
-    addEventListener("load", () => rec("load"));
-    addEventListener("touchstart", () => rec("touch"), { passive: true });
-    setTimeout(() => rec("+1s"), 1000);
-    setTimeout(() => rec("+2s"), 2000);
-    window.visualViewport?.addEventListener("resize", () => rec("vv-resize"));
-    window.visualViewport?.addEventListener("scroll", () => rec("vv-scroll"));
+    const later = () => {
+      clearTimeout(idle);
+      idle = setTimeout(snap, 120);
+    };
+    addEventListener("scroll", later, { passive: true });
+    addEventListener("touchstart", () => {
+      snap();
+      touching = true;
+    }, { passive: true });
+    for (const t of ["touchend", "touchcancel"]) addEventListener(t, () => { touching = false; later(); }, { passive: true });
+    addEventListener("load", later, { once: true });
+    later();
   }
 </script>
