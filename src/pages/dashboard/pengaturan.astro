@@ -89,7 +89,7 @@ const quotaText = (n: number) =>
         Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
       <div>
-        <p class="label">Batas Pesan Besok</p>
+        <p class="label !text-base !font-semibold !text-stone-800">Batas Pesan Besok</p>
         <label class="mb-2 flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Tanpa batas jam
         </label>
@@ -100,7 +100,7 @@ const quotaText = (n: number) =>
         </div>
       </div>
       <div>
-        <p class="label">Batas Pesan Hari Ini</p>
+        <p class="label !text-base !font-semibold !text-stone-800">Batas Pesan Hari Ini</p>
         <label class="mb-2 flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" name="no_cutoff" checked={!cutoff.enabled} class="h-5 w-5 accent-maroon-700" /> Tanpa batas jam
         </label>
@@ -140,7 +140,7 @@ const quotaText = (n: number) =>
         Batas jumlah cup per hari, berlaku sama untuk pesanan hari ini dan besok (dihitung terpisah per tanggal). Setelah penuh, pembeli tidak bisa memesan lagi. Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
       <div>
-        <label class="label" for="limit">Maksimal cup per hari</label>
+        <label class="label !text-base !font-semibold !text-stone-800" for="limit">Maksimal cup per hari</label>
         <input class="input disabled:opacity-50" type="number" inputmode="numeric" id="limit" name="limit" min="1" max="9999" value={limit ?? ""} disabled={limit === null} placeholder="mis. 50" />
       </div>
       <label class="flex items-center gap-2 text-sm font-medium">
