@@ -6,6 +6,7 @@ import { getDb } from "../db/client";
 import { countPendingOrders } from "../db/queries";
 import { todayWIB } from "../lib/format";
 import RupiahInput from "../components/RupiahInput.astro";
+import Sheet from "../components/Sheet.astro";
 
 interface Props {
   title: string;
@@ -21,10 +22,16 @@ const nav = [
   { href: "/dashboard", label: "Penjualan", icon: "M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v2 M12 3v2" },
   { href: "/dashboard/modal", label: "Modal", icon: "M3 7v11a2 2 0 0 0 2 2h14V9H5a2 2 0 0 1-2-2zm0 0a2 2 0 0 1 2-2h12v4 M16 14.5h2" },
   { href: "/dashboard/rekap", label: "Rekap", icon: "M5 20v-9 M12 20V4 M19 20v-6" },
-  { href: "/dashboard/menu", label: "Menu", icon: "M5 7h14 M5 12h14 M5 17h9" },
 ];
+// Menu "Lainnya" (paling kanan): membuka lembar berisi pengaturan.
+const moreIcon = "M5 12h.01 M12 12h.01 M19 12h.01";
+const more = [
+  { href: "/dashboard/menu", label: "Daftar Menu", icon: "M5 7h14 M5 12h14 M5 17h9" },
+  { href: "/dashboard/pengaturan", label: "Pengaturan", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z" },
+];
+const moreActive = more.some((m) => path.startsWith(m.href));
 // Angka kecil di menu Pesanan: jumlah pembeli hari ini yang pesanannya belum siap.
-const pending = !bare && Astro.locals.user ? await countPendingOrders(getDb(), todayWIB()) : 0;
+const pending = !bare && Astro.locals.user ? (Astro.locals.pending ?? (await countPendingOrders(getDb(), todayWIB()))) : 0;
 const badge = (href: string) => (href === "/dashboard/pesanan" && pending > 0 ? pending : 0);
 const isActive = (href: string) => (href === "/dashboard" ? path === href || path === `${href}/` : path.startsWith(href));
 ---
@@ -81,6 +88,17 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                     )}
                   </a>
                 ))}
+                <button
+                  type="button"
+                  data-sheet-open="more-sheet"
+                  class:list={[
+                    "rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition",
+                    moreActive ? "bg-stone-900 text-white" : "text-stone-500 hover:bg-black/5 hover:text-stone-900",
+                  ]}
+                  aria-haspopup="dialog"
+                >
+                  Lainnya
+                </button>
               </nav>
               <div class="ml-auto flex items-center gap-1">
                 <a href="/" class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900">
@@ -122,10 +140,41 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                 {n.label}
               </a>
             ))}
+            <button
+              type="button"
+              data-sheet-open="more-sheet"
+              aria-haspopup="dialog"
+              class:list={["flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition", moreActive ? "text-stone-900" : "text-stone-400"]}
+            >
+              <span class:list={["grid h-7 w-12 place-items-center rounded-full transition", moreActive && "bg-stone-900/8"]}>
+                <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width={moreActive ? 3 : 2.6} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d={moreIcon} />
+                </svg>
+              </span>
+              Lainnya
+            </button>
           </nav>
+
+          <Sheet id="more-sheet" title="Lainnya">
+            <ul class="divide-y divide-stone-100">
+              {more.map((m) => (
+                <li>
+                  <a href={m.href} data-replace class="flex items-center gap-3 py-3 transition hover:text-maroon-700" aria-current={path.startsWith(m.href) ? "page" : undefined}>
+                    <span class="grid size-10 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-700">
+                      <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d={m.icon} />
+                      </svg>
+                    </span>
+                    <span class="min-w-0 flex-1 font-semibold">{m.label}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </Sheet>
         </>
       )
     }
+    <div id="nav-progress" aria-hidden="true" class="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 origin-left scale-x-0 bg-maroon-700 opacity-0"></div>
     <main class:list={[!bare && "mx-auto max-w-7xl px-4 py-5 pb-28 sm:px-6 md:py-8 md:pb-10"]}>
       {
         flash && (
@@ -148,7 +197,8 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       // Alur riwayat (tombol Kembali):
       //  - Form POST dikirim lewat fetch lalu hasil redirect MENGGANTI entri saat ini,
       //    jadi simpan/hapus/ubah status/login/keluar tidak menambah entri riwayat.
-      //  - a[data-replace] (tab menu, filter, panah tanggal) berpindah tanpa entri baru.
+      //  - a[data-replace] (tab menu, filter, panah tanggal) berpindah tanpa entri baru;
+      //    bila tujuannya halaman yang sama, posisi gulir dipertahankan.
       //  - a[data-back] (tombol tutup/batal) kembali ke halaman asal bila ada, bukan menumpuk entri.
       // Dialog/lembar isian memang tidak pernah masuk riwayat.
       document.addEventListener("click", (e) => {
@@ -161,9 +211,63 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
           if (sameOrigin && history.length > 1) history.back();
           else location.replace(a.href);
         } else {
+          // Filter/panah tanggal di halaman yang sama: ingat posisi gulir agar tidak melompat ke atas.
+          try {
+            if (new URL(a.href).pathname === location.pathname && !new URL(a.href).hash)
+              sessionStorage.setItem("form-scroll", JSON.stringify({ path: location.pathname, y: window.scrollY }));
+          } catch {}
+          // Umpan balik instan: tab yang diketuk langsung tampak aktif + bilah progres,
+          // karena halaman baru butuh waktu dari server.
+          const nav = a.closest<HTMLElement>('nav[aria-label="Menu utama"]');
+          if (nav) {
+            nav.querySelectorAll("[aria-current]").forEach((el) => el.removeAttribute("aria-current"));
+            a.setAttribute("aria-current", "page");
+            if (nav.classList.contains("md:hidden")) {
+              nav.querySelectorAll("a").forEach((el) => el.classList.toggle("text-stone-900", el === a));
+              nav.querySelectorAll("a").forEach((el) => el.classList.toggle("text-stone-400", el !== a));
+            } else {
+              nav.querySelectorAll("a").forEach((el) => {
+                const on = el === a;
+                el.classList.toggle("bg-stone-900", on);
+                el.classList.toggle("text-white", on);
+                el.classList.toggle("text-stone-500", !on);
+              });
+            }
+          }
+          const bar = document.getElementById("nav-progress");
+          if (bar) {
+            bar.style.opacity = "1";
+            bar.style.transition = "transform 8s cubic-bezier(0.1, 0.6, 0.2, 1)";
+            requestAnimationFrame(() => (bar.style.transform = "scaleX(0.9)"));
+          }
+          document.querySelector("main")?.classList.add("opacity-60", "transition-opacity");
           location.replace(a.href);
         }
       });
+      // Kembali lewat bfcache/riwayat: hilangkan sisa status "sedang memuat".
+      addEventListener("pageshow", (e) => {
+        if (!e.persisted) return;
+        const bar = document.getElementById("nav-progress");
+        if (bar) { bar.style.opacity = "0"; bar.style.transform = "scaleX(0)"; }
+        document.querySelector("main")?.classList.remove("opacity-60");
+      });
+
+      // Pulihkan posisi gulir setelah simpan form di halaman yang sama (sekali pakai).
+      try {
+        const raw = sessionStorage.getItem("form-scroll");
+        if (raw) {
+          sessionStorage.removeItem("form-scroll");
+          const { path, y } = JSON.parse(raw);
+          if (path === location.pathname && !location.hash && y > 0) {
+            history.scrollRestoration = "manual";
+            const html = document.documentElement;
+            const prev = html.style.scrollBehavior;
+            html.style.scrollBehavior = "auto";
+            window.scrollTo(0, y);
+            html.style.scrollBehavior = prev;
+          }
+        }
+      } catch {}
 
       document.addEventListener("submit", async (e) => {
         const f = e.target as HTMLFormElement;
@@ -176,6 +280,10 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         try {
           const res = await fetch(f.action, { method: "POST", body, redirect: "follow", credentials: "same-origin" });
           if (res.redirected) {
+            // Kembali ke halaman yang sama (mis. Simpan pengaturan): ingat posisi gulir.
+            try {
+              if (new URL(res.url).pathname === location.pathname) sessionStorage.setItem("form-scroll", JSON.stringify({ path: location.pathname, y: window.scrollY }));
+            } catch {}
             location.replace(res.url);
             return;
           }

@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
-import { addons, capitalExpenses, menuItems, saleAddons, sales, type ExpenseCategory } from "./schema";
+import { addons, capitalExpenses, menuItems, saleAddons, sales, settings, type ExpenseCategory } from "./schema";
+import { DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
 
 export type SaleRow = typeof sales.$inferSelect & {
   addons: { id: number | null; name: string; price: number }[];
@@ -97,11 +98,15 @@ export function groupOrders(rows: SaleRow[]): OrderGroup[] {
 }
 
 /** Jumlah pesanan (pembeli) yang belum siap pada tanggal tertentu, untuk badge di navigasi. */
-export async function countPendingOrders(db: Db, date: string) {
-  const [row] = await db
+export function pendingOrdersQuery(db: Db, date: string) {
+  return db
     .select({ n: sql<number>`count(distinct lower(trim(${sales.buyerName})))` })
     .from(sales)
     .where(and(eq(sales.saleDate, date), isNull(sales.readyAt)));
+}
+
+export async function countPendingOrders(db: Db, date: string) {
+  const [row] = await pendingOrdersQuery(db, date);
   return row?.n ?? 0;
 }
 
@@ -213,3 +218,69 @@ export const getActiveMenu = (db: Db) =>
 
 export const getActiveAddons = (db: Db) =>
   db.select().from(addons).where(eq(addons.isActive, true)).orderBy(asc(addons.name));
+
+/** Jam pemesanan dari tabel settings. Bila tabel belum termigrasi / kosong, pakai bawaan (tanpa batas). */
+export async function getOrderHours(db: Db): Promise<OrderHours> {
+  try {
+    const rows = await db.select().from(settings);
+    const m = new Map(rows.map((r) => [r.key, r.value]));
+    const open = m.get("order_open");
+    const close = m.get("order_close");
+    return {
+      enabled: true, // jam pemesanan selalu dibatasi
+      open: isHHMM(open) ? open : DEFAULT_ORDER_HOURS.open,
+      close: isHHMM(close) ? close : DEFAULT_ORDER_HOURS.close,
+    };
+  } catch {
+    return DEFAULT_ORDER_HOURS;
+  }
+}
+
+export async function saveOrderHours(db: Db, h: OrderHours) {
+  // Aman bila migrasi 0004 belum jalan (mis. database preview yang hanya dimigrasi dari dev).
+  await db.run(sql`CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY NOT NULL, value text NOT NULL)`);
+  const entries = { order_hours_enabled: h.enabled ? "1" : "0", order_open: h.open, order_close: h.close };
+  for (const [key, value] of Object.entries(entries)) {
+    await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+  }
+}
+
+const ENSURE_SETTINGS = sql`CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY NOT NULL, value text NOT NULL)`;
+
+/** Batas jam pesan untuk hari ini (HH:MM, WIB). */
+export async function getTodayCutoff(db: Db): Promise<string> {
+  try {
+    const [row] = await db.select().from(settings).where(eq(settings.key, "order_today_cutoff"));
+    return row && isHHMM(row.value) ? row.value : DEFAULT_TODAY_CUTOFF;
+  } catch {
+    return DEFAULT_TODAY_CUTOFF;
+  }
+}
+
+export async function saveTodayCutoff(db: Db, cutoff: string) {
+  await db.run(ENSURE_SETTINGS);
+  await db.insert(settings).values({ key: "order_today_cutoff", value: cutoff }).onConflictDoUpdate({ target: settings.key, set: { value: cutoff } });
+}
+
+/** Maksimal cup per hari pemesanan (berlaku sama untuk hari ini dan besok); null = tanpa limit. */
+export async function getOrderLimit(db: Db): Promise<number | null> {
+  try {
+    const [row] = await db.select().from(settings).where(eq(settings.key, "order_limit"));
+    const n = row ? Number(row.value) : NaN;
+    return Number.isInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveOrderLimit(db: Db, limit: number | null) {
+  await db.run(ENSURE_SETTINGS);
+  const value = limit === null ? "" : String(limit);
+  await db.insert(settings).values({ key: "order_limit", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+}
+
+/** Total cup (jumlah qty) pada satu tanggal. */
+export async function countCups(db: Db, date: string): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`coalesce(sum(${sales.qty}), 0)` }).from(sales).where(eq(sales.saleDate, date));
+  return Number(row?.n ?? 0);
+}
