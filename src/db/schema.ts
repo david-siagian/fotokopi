@@ -33,6 +33,8 @@ export const menuItems = sqliteTable("menu_items", {
   options: text("options", { mode: "json" }).$type<MenuOptionGroup[]>().notNull().default([]),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** Catatan resep (penjelasan cara membuat, dll). */
+  recipeNotes: text("recipe_notes"),
 });
 
 export const addons = sqliteTable("addons", {
