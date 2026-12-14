@@ -8,7 +8,9 @@ import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { z } from "zod";
 
 const db = getDb();
-const UNITS = ["gram", "ml", "shot", "pcs", "sdm", "sdt"];
+const UNITS = ["gram", "ml", "shot", "pcs", "sdm", "sdt", "nomor", "klik"];
+/** Satuan pengaturan (bukan jumlah bahan): tidak ikut dikali jumlah porsi. */
+const FIXED_UNITS = ["nomor", "klik"];
 
 const RowInput = z.object({
   name: z.string().trim().min(1, "Nama bahan wajib diisi").max(60),
@@ -88,7 +90,7 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
                 <li class="flex items-center justify-between gap-3 px-4 py-2.5">
                   <span>{r.name}</span>
                   <span class="shrink-0 font-semibold tabular-nums">
-                    <span data-qty={r.qty}>{r.qty}</span> {r.unit}
+                    <span data-qty={FIXED_UNITS.includes(r.unit) ? undefined : r.qty}>{r.qty}</span> {r.unit}
                   </span>
                 </li>
               ))}
