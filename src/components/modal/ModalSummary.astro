@@ -1,0 +1,21 @@
+---
+// Dirender setelah rangka halaman terkirim (streaming): menunggu query ringkasan.
+import StatCard from "../StatCard.astro";
+import { EXPENSE_CATEGORIES, type ExpenseCategory } from "../../db/schema";
+import type { getExpenses } from "../../db/queries";
+import { rupiah } from "../../lib/format";
+import { CATEGORY_LABEL } from "../../lib/expense";
+
+interface Props {
+  rows: ReturnType<typeof getExpenses>;
+}
+const monthRows = await Astro.props.rows;
+const byCategory = Object.fromEntries(EXPENSE_CATEGORIES.map((c) => [c, 0])) as Record<ExpenseCategory, number>;
+for (const r of monthRows) byCategory[r.category] += r.amount;
+const grandTotal = monthRows.reduce((n, r) => n + r.amount, 0);
+---
+
+<div data-stream-data class="contents">
+  <StatCard label="Total modal" value={rupiah(grandTotal)} hint={`${monthRows.length} catatan`} />
+  {EXPENSE_CATEGORIES.map((c) => <StatCard label={CATEGORY_LABEL[c]} value={rupiah(byCategory[c])} />)}
+</div>
