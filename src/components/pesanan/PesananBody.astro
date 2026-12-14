@@ -5,6 +5,7 @@ import DeleteButton from "../DeleteButton.astro";
 import Sheet from "../Sheet.astro";
 import StatusConfirm from "../StatusConfirm.astro";
 import SaleSheet from "../penjualan/SaleSheet.astro";
+import DateField from "../DateField.astro";
 import { getDb } from "../../db/client";
 import { addonDistribution, getActiveAddons, getActiveMenu, getSalesByDate, groupOrders, itemDistribution, type OrderStatus } from "../../db/queries";
 import { number, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
@@ -52,6 +53,7 @@ const editData = {
       {
         ids: o.ids,
         buyerName: o.buyerName,
+        saleDate: o.rows[0].saleDate,
         notes: o.notes.join(" / "),
         rows: o.rows.map((r) => ({
           id: r.id,
@@ -241,6 +243,10 @@ const statusStyle: Record<OrderStatus, string> = {
       <div>
         <label class="label" for="edit_buyer">Nama pemesan</label>
         <input class="input" id="edit_buyer" name="buyer_name" required maxlength="80" autocomplete="off" autocapitalize="words" />
+      </div>
+      <div>
+        <label class="label" for="edit_sale_date">Tanggal pesanan</label>
+        <DateField id="edit_sale_date" name="sale_date" value={date} max={tomorrow} required />
       </div>
       <div id="edit-rows" class="space-y-3"></div>
       <div>

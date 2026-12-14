@@ -50,12 +50,15 @@ if (Astro.request.method === "POST") {
   } else if (ids.length && intent === "edit_order") {
     const buyerName = String(form.get("buyer_name") ?? "").trim();
     const notes = String(form.get("notes") ?? "").trim();
+    const rawDate = String(form.get("sale_date") ?? "");
     const fail = (message: string) => {
       setFlash(Astro.cookies, { type: "error", message });
       return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
     };
     if (!buyerName || buyerName.length > 80) return fail("Nama pemesan wajib diisi (maks. 80 huruf).");
     if (notes.length > 200) return fail("Keterangan maksimal 200 huruf.");
+    if (!isIsoDate(rawDate) || rawDate > tomorrow) return fail("Tanggal pesanan tidak valid.");
+    const newDate = rawDate;
 
     const existing = await db.select().from(sales).where(inArray(sales.id, ids));
     const keep = existing;
@@ -107,13 +110,14 @@ if (Astro.request.method === "POST") {
     }
 
     for (const p of plans) {
-      await db.update(sales).set({ buyerName, notes: notes || null, qty: p.qty, variant: p.variant, ...p.item }).where(eq(sales.id, p.id));
+      await db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item }).where(eq(sales.id, p.id));
       if (p.drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, p.drop));
       if (p.add.length) {
         await db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })));
       }
     }
     setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
+    if (newDate !== date) return Astro.redirect(pageUrl(newDate));
   }
   return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
 }
@@ -174,7 +178,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   type EditData = {
     addons: { id: number; name: string; price: number }[];
     menu: { id: number; name: string; price: number; options: Opt[] }[];
-    orders: Record<string, { ids: number[]; buyerName: string; notes: string; rows: EditRow[] }>;
+    orders: Record<string, { ids: number[]; buyerName: string; saleDate: string; notes: string; rows: EditRow[] }>;
   };
   const editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
   const editSheet = document.querySelector<HTMLDialogElement>("#edit-sheet")!;
@@ -229,6 +233,9 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     (editForm.elements.namedItem("ids") as HTMLInputElement).value = o.ids.join(",");
     (editForm.elements.namedItem("anchor") as HTMLInputElement).value = key;
     (editForm.elements.namedItem("buyer_name") as HTMLInputElement).value = o.buyerName;
+    const d = editForm.elements.namedItem("sale_date") as HTMLInputElement;
+    d.value = o.saleDate;
+    d.dispatchEvent(new Event("input", { bubbles: true }));
     (editForm.elements.namedItem("notes") as HTMLTextAreaElement).value = o.notes;
     editForm.querySelector("#edit-rows")!.innerHTML = o.rows.map(rowHtml).join("");
     document.querySelectorAll<HTMLDialogElement>("dialog.sheet[open]").forEach((d) => d.close());
