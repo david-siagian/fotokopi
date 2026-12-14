@@ -3,6 +3,7 @@
 import StatCard from "../StatCard.astro";
 import DeleteButton from "../DeleteButton.astro";
 import Sheet from "../Sheet.astro";
+import SaleSheet from "./SaleSheet.astro";
 import DateField from "../DateField.astro";
 import { getDb } from "../../db/client";
 import { addonDistribution, getActiveAddons, getActiveMenu, getExpenseTotalByDate, getSalesByDate, itemDistribution } from "../../db/queries";
@@ -293,97 +294,7 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
 
   <button type="button" class="fab md:hidden" data-sheet-open="sale-sheet" aria-label="Tambah penjualan">+</button>
 
-  <Sheet id="sale-sheet" title="Tambah Penjualan">
-    <form method="post" id="sale-form" class="space-y-4">
-      <input type="hidden" name="intent" value="create_sale" />
-      <div>
-        <label class="label" for="buyer_name">Nama pembeli</label>
-        <input class="input" id="buyer_name" name="buyer_name" required maxlength="80" autocomplete="off" autocapitalize="words" enterkeyhint="next" />
-      </div>
-      <div>
-        <label class="label" for="menu_item_id">Item</label>
-        <select class="input" id="menu_item_id" name="menu_item_id" required>
-          <option value="">Pilih menu…</option>
-          {
-            menu.map((m) => (
-              <option value={m.id} data-price={m.price}>
-                {m.name} — {rupiah(m.price)}
-              </option>
-            ))
-          }
-        </select>
-      </div>
-      {
-        menu.map((m) =>
-          m.options.length > 0 ? (
-            <fieldset class="grid grid-cols-2 gap-3" data-options-for={m.id} hidden>
-              {m.options.map((g, i) => (
-                <div>
-                  <label class="label" for={`opt_${m.id}_${i}`}>
-                    {g.name}
-                  </label>
-                  <select class="input" id={`opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`} required disabled>
-                    {g.choices.map((c) => (
-                      <option value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-            </fieldset>
-          ) : null,
-        )
-      }
-      {
-        addonList.length > 0 && (
-          <fieldset>
-            <legend class="label">Add on</legend>
-            <div class="grid gap-2">
-              {addonList.map((a) => (
-                <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3.5 ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900 has-focus-visible:ring-2 has-focus-visible:ring-maroon-500/50">
-                  <input type="checkbox" name="addon_ids" value={a.id} data-price={a.price} class="sr-only" />
-                  <span class="flex-1">{a.name}</span>
-                  <span class="opacity-60 tabular-nums">+{rupiah(a.price)}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )
-      }
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="label" for="qty">Jumlah</label>
-          <div class="flex gap-1.5">
-            <button type="button" class="btn-secondary w-11 shrink-0 px-0 text-xl" data-step="-1" aria-label="Kurangi">−</button>
-            <input class="input min-w-0 text-center" type="number" inputmode="numeric" id="qty" name="qty" min="1" max="100" value="1" required />
-            <button type="button" class="btn-secondary w-11 shrink-0 px-0 text-xl" data-step="1" aria-label="Tambah">+</button>
-          </div>
-        </div>
-        <div>
-          <label class="label" for="sale_date">Tanggal beli</label>
-          <DateField id="sale_date" name="sale_date" value={date} max={maxDate} required />
-        </div>
-      </div>
-      <div>
-        <label class="label" for="notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
-        <textarea class="input" id="notes" name="notes" rows="2" maxlength="200" placeholder="mis. less sugar, bayar QRIS"></textarea>
-      </div>
-      <fieldset>
-        <legend class="label">Status</legend>
-        <div class="flex flex-wrap gap-2">
-          <label class="chip"><input type="checkbox" name="paid" value="1" class="sr-only" checked /> Sudah bayar</label>
-          <label class="chip"><input type="checkbox" name="ready" value="1" class="sr-only" /> Sudah siap</label>
-        </div>
-        <p class="mt-1.5 text-xs text-stone-400">Yang belum ditandai muncul di menu Pesanan.</p>
-      </fieldset>
-      <div class="sticky bottom-0 -mx-4 flex items-center gap-3 border-t border-black/5 bg-white/90 px-4 backdrop-blur pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-        <div class="min-w-0 flex-1">
-          <p class="text-xs text-stone-500">Total</p>
-          <p class="text-xl font-semibold tabular-nums" id="sale-total">{rupiah(0)}</p>
-        </div>
-        <button class="btn-primary px-6">Simpan</button>
-      </div>
-    </form>
-  </Sheet>
+  <SaleSheet date={date} maxDate={maxDate} menu={menu} addonList={addonList} />
 
   <Sheet id="edit-sheet" title="Edit Penjualan">
     <form method="post" id="edit-form" class="space-y-4">
