@@ -860,6 +860,17 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     }
     cart = [];
     sessionStorage.removeItem(LAST_KEY);
+    // Efek suara "Pesanan berhasil ditambahkan": pakai berkas /sounds/pesanan-berhasil.mp3 bila ada,
+    // kalau tidak ada / diblokir browser, cadangannya suara sintetis bahasa Indonesia bawaan perangkat.
+    const speak = () => {
+      if (!("speechSynthesis" in window)) return;
+      const u = new SpeechSynthesisUtterance("Pesanan berhasil ditambahkan");
+      u.lang = "id-ID";
+      speechSynthesis.speak(u);
+    };
+    const sfx = new Audio("/sounds/pesanan-berhasil.mp3");
+    sfx.addEventListener("error", speak);
+    sfx.play().catch(() => {}); // diblokir autoplay: diam saja (berkas hilang ditangani event error)
     success.querySelectorAll("[data-success-close]").forEach((b) =>
       b.addEventListener("click", () => {
         success.style.opacity = "0";
