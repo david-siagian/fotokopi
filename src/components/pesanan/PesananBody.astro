@@ -4,6 +4,7 @@ import StatCard from "../StatCard.astro";
 import DeleteButton from "../DeleteButton.astro";
 import Sheet from "../Sheet.astro";
 import StatusConfirm from "../StatusConfirm.astro";
+import SaleSheet from "../penjualan/SaleSheet.astro";
 import { getDb } from "../../db/client";
 import { addonDistribution, getActiveAddons, getActiveMenu, getSalesByDate, groupOrders, itemDistribution, type OrderStatus } from "../../db/queries";
 import { number, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
@@ -252,5 +253,6 @@ const statusStyle: Record<OrderStatus, string> = {
     </form>
   </Sheet>
   <script is:inline id="edit-data" type="application/json" set:html={JSON.stringify(editData).replace(/</g, "\\u003c")} />
-  <a class="fab md:hidden" href={`/dashboard?date=${date}#tambah`} aria-label="Tambah pesanan">+</a>
+  <button type="button" class="fab md:hidden" data-sheet-open="sale-sheet" aria-label="Tambah pesanan">+</button>
+  <SaleSheet date={date} maxDate={tomorrow} menu={menu} addonList={addonList} title="Tambah Pesanan" />
 </div>

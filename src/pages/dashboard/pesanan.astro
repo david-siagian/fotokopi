@@ -7,6 +7,7 @@ import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../li
 import { FILTERS, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
+import { createSale } from "../../lib/sales";
 
 const db = getDb();
 const today = todayWIB();
@@ -22,6 +23,11 @@ const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const intent = String(form.get("intent") ?? "");
+  if (intent === "create_sale") {
+    const result = await createSale(db, form);
+    if (result.flash) setFlash(Astro.cookies, result.flash);
+    return Astro.redirect(pageUrl(result.redirectDate ?? date, "semua"));
+  }
   const ids = String(form.get("ids") ?? "")
     .split(",")
     .map(Number)
@@ -122,7 +128,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       <p class="text-sm font-medium text-maroon-700">{dayLabel}</p>
       <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Pesanan · {shortDate(date)}</h1>
     </div>
-    <a class="btn-primary hidden md:inline-flex" href={`/dashboard?date=${date}#tambah`}>+ Tambah Pesanan</a>
+    <button type="button" class="btn-primary hidden md:inline-flex" data-sheet-open="sale-sheet">+ Tambah Pesanan</button>
   </div>
 
   <div class="mb-4 flex flex-wrap items-center gap-2">

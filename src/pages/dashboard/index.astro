@@ -66,43 +66,6 @@ const isToday = date === today;
     if (dateInput.value) location.replace(`/dashboard?date=${encodeURIComponent(dateInput.value)}`);
   });
 
-  const form = document.querySelector<HTMLFormElement>("#sale-form");
-  if (form) {
-    const item = form.querySelector<HTMLSelectElement>("#menu_item_id")!;
-    const qty = form.querySelector<HTMLInputElement>("#qty")!;
-    const totalEl = form.querySelector<HTMLElement>("#sale-total")!;
-    const fmt = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-
-    const update = () => {
-      // Tampilkan hanya pilihan varian milik item terpilih; yang tersembunyi di-disable agar tidak terkirim.
-      form.querySelectorAll<HTMLFieldSetElement>("[data-options-for]").forEach((fs) => {
-        const active = fs.dataset.optionsFor === item.value;
-        fs.hidden = !active;
-        fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
-      });
-      const base = Number(item.selectedOptions[0]?.dataset.price ?? 0);
-      const extra = [...form.querySelectorAll<HTMLInputElement>("input[name=addon_ids]:checked")].reduce(
-        (n, c) => n + Number(c.dataset.price ?? 0),
-        0,
-      );
-      totalEl.textContent = fmt.format((base + extra) * Math.max(1, Number(qty.value) || 1));
-    };
-    form.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((b) =>
-      b.addEventListener("click", () => {
-        qty.value = String(Math.min(100, Math.max(1, (Number(qty.value) || 1) + Number(b.dataset.step))));
-        update();
-      }),
-    );
-    // Dibuka dari menu Pesanan lewat tautan #tambah.
-    if (location.hash === "#tambah") {
-      history.replaceState(null, "", location.pathname + location.search);
-      document.querySelector<HTMLElement>("[data-sheet-open=sale-sheet]")?.click();
-    }
-    form.addEventListener("input", update);
-    form.addEventListener("change", update);
-    update();
-  }
-
   // Lembar edit penjualan.
   const editDataEl = document.querySelector("#edit-data");
   const editForm = document.querySelector<HTMLFormElement>("#edit-form");
