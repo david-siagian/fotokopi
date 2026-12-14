@@ -33,6 +33,8 @@ export const menuItems = sqliteTable("menu_items", {
   options: text("options", { mode: "json" }).$type<MenuOptionGroup[]>().notNull().default([]),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** Catatan resep (penjelasan cara membuat, dll). */
+  recipeNotes: text("recipe_notes"),
 });
 
 export const addons = sqliteTable("addons", {
@@ -41,6 +43,22 @@ export const addons = sqliteTable("addons", {
   price: integer("price").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
 });
+
+/** Resep: satu baris = satu bahan beserta takarannya untuk 1 porsi menu. */
+export const recipeItems = sqliteTable(
+  "recipe_items",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    menuItemId: integer("menu_item_id")
+      .notNull()
+      .references(() => menuItems.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    qty: real("qty").notNull(),
+    unit: text("unit").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("recipe_items_menu_idx").on(t.menuItemId)],
+);
 
 /** Satu baris = satu item yang dibeli. Nama & harga disalin (snapshot) saat transaksi. */
 export const sales = sqliteTable(
