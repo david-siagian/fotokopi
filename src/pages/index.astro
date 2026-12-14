@@ -825,6 +825,15 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     btn.disabled = true;
     $("spinner").classList.remove("hidden");
     $("submit-label").textContent = "Mengirim…";
+    // Kirim lewat fetch lalu location.replace: halaman hasil menggantikan entri menu di riwayat
+    // (bukan menambah entri baru), jadi Kembali tidak memuat ulang halaman pesan yang sama.
+    // Cookie flash tetap tersimpan dari respons redirect (redirect: "manual" tidak mengikutinya).
+    e.preventDefault();
+    const body = new FormData(orderForm);
+    const target = body.get("order_day") === "today" ? "/?hari=ini" : "/";
+    fetch(orderForm.action, { method: "POST", body, redirect: "manual" })
+      .then(() => location.replace(target))
+      .catch(() => orderForm.submit());
   });
 
   // ---------- Hasil kirim ----------
