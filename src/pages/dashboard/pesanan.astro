@@ -329,6 +329,28 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     later();
   }
 
+  // SEMENTARA (diagnosis): tambahkan ?debug=1 di alamat untuk melihat posisi gulir setelah refresh.
+  if (new URLSearchParams(location.search).has("debug")) {
+    const box = document.createElement("pre");
+    box.style.cssText = "position:fixed;left:4px;bottom:72px;z-index:99;max-width:94vw;margin:0;padding:4px 6px;border-radius:6px;background:rgba(0,0,0,.82);color:#7CFC90;font:10px/1.35 monospace;pointer-events:none;white-space:pre-wrap";
+    document.body.append(box);
+    const t0 = performance.now();
+    const log: string[] = [];
+    const navType = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+    const rec = (e: string) => {
+      const vv = window.visualViewport;
+      log.push(`${Math.round(performance.now() - t0)}ms ${e} y=${scrollY.toFixed(1)} sh=${document.documentElement.scrollHeight} ih=${innerHeight} vv=${vv ? vv.offsetTop.toFixed(1) + "/" + vv.height.toFixed(0) : "-"}`);
+      box.textContent = `nav=${navType} restore=${history.scrollRestoration}\n` + log.slice(-12).join("\n");
+    };
+    rec("start");
+    addEventListener("scroll", () => rec("scroll"), { passive: true });
+    addEventListener("resize", () => rec("resize"));
+    addEventListener("load", () => rec("load"));
+    addEventListener("touchstart", () => rec("touch"), { passive: true });
+    window.visualViewport?.addEventListener("resize", () => rec("vv-resize"));
+    window.visualViewport?.addEventListener("scroll", () => rec("vv-scroll"));
+  }
+
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
   // kecuali tab tidak terlihat atau ada kalender/lembar yang sedang terbuka.
   let busy = false;
