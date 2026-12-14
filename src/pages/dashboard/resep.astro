@@ -1,0 +1,170 @@
+---
+import { asc, eq } from "drizzle-orm";
+import Layout from "../../layouts/Layout.astro";
+import Sheet from "../../components/Sheet.astro";
+import { getDb } from "../../db/client";
+import { menuItems, recipeItems } from "../../db/schema";
+import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+import { z } from "zod";
+
+const db = getDb();
+const UNITS = ["gram", "ml", "shot", "pcs", "sdm", "sdt"];
+
+const RowInput = z.object({
+  name: z.string().trim().min(1, "Nama bahan wajib diisi").max(60),
+  qty: z.coerce.number().positive("Takaran harus lebih dari 0").max(100_000),
+  unit: z.string().trim().min(1, "Satuan wajib diisi").max(20),
+});
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  if (form.get("intent") === "save_recipe") {
+    const menuId = Number(form.get("menu_id"));
+    const names = form.getAll("name").map(String);
+    const qtys = form.getAll("qty").map(String);
+    const units = form.getAll("unit").map(String);
+    const rows: z.infer<typeof RowInput>[] = [];
+    let error: string | null = null;
+    for (let i = 0; i < names.length; i++) {
+      // Baris yang sama sekali kosong dilewati.
+      if (!names[i].trim() && !qtys[i].trim()) continue;
+      const r = RowInput.safeParse({ name: names[i], qty: qtys[i], unit: units[i] });
+      if (!r.success) {
+        error = firstIssue(r.error);
+        break;
+      }
+      rows.push(r.data);
+    }
+    const [menu] = await db.select().from(menuItems).where(eq(menuItems.id, menuId));
+    if (!menu) error = "Menu tidak ditemukan.";
+    if (error) {
+      setFlash(Astro.cookies, { type: "error", message: error });
+    } else {
+      await db.delete(recipeItems).where(eq(recipeItems.menuItemId, menuId));
+      if (rows.length) await db.insert(recipeItems).values(rows.map((r, i) => ({ ...r, menuItemId: menuId, sortOrder: i })));
+      setFlash(Astro.cookies, { type: "success", message: `Resep "${menu.name}" tersimpan.` });
+    }
+  }
+  return Astro.redirect("/dashboard/resep");
+}
+
+const flash = takeFlash(Astro.cookies);
+const [menu, items] = await Promise.all([
+  db.select().from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
+  db.select().from(recipeItems).orderBy(asc(recipeItems.sortOrder), asc(recipeItems.id)),
+]);
+const byMenu = new Map<number, typeof items>();
+for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId) ?? []), it]);
+---
+
+<Layout title="Resep" flash={flash}>
+  <div class="mb-4">
+    <p class="text-sm font-medium text-maroon-700">Lainnya</p>
+    <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Resep</h1>
+  </div>
+  <p class="mb-4 max-w-2xl text-sm text-stone-500">
+    Takaran bahan per menu (untuk 1 porsi). Isi jumlah porsi di bawah untuk menakar otomatis. Ketuk <b>Ubah</b> untuk mengedit resep.
+  </p>
+
+  <div class="card mb-5 flex max-w-xs items-center gap-3 p-3">
+    <label class="label !mb-0 shrink-0" for="porsi">Jumlah porsi</label>
+    <input class="input" type="number" inputmode="numeric" id="porsi" min="1" max="999" value="1" />
+  </div>
+
+  <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    {menu.length === 0 && <p class="text-stone-500">Belum ada menu.</p>}
+    {
+      menu.map((m) => {
+        const list = byMenu.get(m.id) ?? [];
+        return (
+          <section class:list={["card overflow-hidden", !m.isActive && "opacity-60"]}>
+            <div class="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3">
+              <h2 class="font-semibold">{m.name}</h2>
+              <button type="button" class="btn-secondary" data-sheet-open={`recipe-sheet-${m.id}`}>Ubah</button>
+            </div>
+            <ul class="divide-y divide-stone-100">
+              {list.length === 0 && <li class="px-4 py-4 text-sm text-stone-500">Belum ada resep.</li>}
+              {list.map((r) => (
+                <li class="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <span>{r.name}</span>
+                  <span class="shrink-0 font-semibold tabular-nums">
+                    <span data-qty={r.qty}>{r.qty}</span> {r.unit}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })
+    }
+  </div>
+
+  {
+    menu.map((m) => (
+      <Sheet id={`recipe-sheet-${m.id}`} title={`Resep ${m.name}`}>
+        <form method="post" class="space-y-4" data-recipe-form>
+          <input type="hidden" name="intent" value="save_recipe" />
+          <input type="hidden" name="menu_id" value={m.id} />
+          <p class="text-sm text-stone-500">Takaran untuk 1 porsi.</p>
+          <div class="space-y-2" data-rows>
+            {(byMenu.get(m.id) ?? []).map((r) => (
+              <div class="grid grid-cols-[1fr_5rem_6rem_2.5rem] items-center gap-2" data-row>
+                <input class="input" name="name" value={r.name} placeholder="Bahan" maxlength="60" />
+                <input class="input" name="qty" type="number" step="any" inputmode="decimal" value={r.qty} placeholder="Qty" />
+                <select class="input" name="unit">
+                  {[...new Set([...UNITS, r.unit])].map((u) => <option value={u} selected={u === r.unit}>{u}</option>)}
+                </select>
+                <button type="button" class="btn-secondary px-0 text-red-700" data-remove aria-label="Hapus bahan">✕</button>
+              </div>
+            ))}
+          </div>
+          <button type="button" class="btn-secondary w-full" data-add>+ Tambah Bahan</button>
+          <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            <button class="btn-primary w-full">Simpan Resep</button>
+          </div>
+        </form>
+      </Sheet>
+    ))
+  }
+
+  <template id="recipe-row">
+    <div class="grid grid-cols-[1fr_5rem_6rem_2.5rem] items-center gap-2" data-row>
+      <input class="input" name="name" placeholder="Bahan" maxlength="60" />
+      <input class="input" name="qty" type="number" step="any" inputmode="decimal" placeholder="Qty" />
+      <select class="input" name="unit">
+        {UNITS.map((u) => <option value={u}>{u}</option>)}
+      </select>
+      <button type="button" class="btn-secondary px-0 text-red-700" data-remove aria-label="Hapus bahan">✕</button>
+    </div>
+  </template>
+</Layout>
+
+<script>
+  const porsi = document.getElementById("porsi") as HTMLInputElement | null;
+  const fmt = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
+  function scale() {
+    const n = Math.max(1, Number(porsi?.value) || 1);
+    document.querySelectorAll<HTMLElement>("[data-qty]").forEach((el) => {
+      el.textContent = fmt(Number(el.dataset.qty) * n);
+    });
+  }
+  porsi?.addEventListener("input", scale);
+
+  const tpl = document.getElementById("recipe-row") as HTMLTemplateElement | null;
+  document.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const add = t.closest("[data-add]");
+    if (add && tpl) {
+      add.closest("form")?.querySelector("[data-rows]")?.appendChild(tpl.content.cloneNode(true));
+      return;
+    }
+    t.closest("[data-remove]")?.closest("[data-row]")?.remove();
+  });
+  // Resep kosong: siapkan satu baris awal saat lembar dibuka.
+  document.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-sheet-open^='recipe-sheet-']");
+    if (!b || !tpl) return;
+    const rows = document.getElementById(b.dataset.sheetOpen!)?.querySelector("[data-rows]");
+    if (rows && !rows.children.length) rows.appendChild(tpl.content.cloneNode(true));
+  });
+</script>
