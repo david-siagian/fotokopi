@@ -907,36 +907,4 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   render();
   // Validasi gagal: buka lagi keranjang supaya pembeli bisa langsung memperbaiki.
   if (toast && cart.length) cartSheet.showModal();
-
-  // Chrome (Android) hanya mengizinkan tarik-untuk-refresh bila posisi gulir tepat 0. Setelah
-  // refresh, halaman ini sering berhenti beberapa piksel di bawah atas (mis. y=3), sehingga
-  // tarikan berikutnya tidak terbaca. Posisi 1-24px dari atas dirapatkan ke 0 begitu gulir
-  // berhenti dan jari tidak sedang menyentuh layar.
-  {
-    const SNAP_MAX = 24;
-    let touching = false;
-    let idle: ReturnType<typeof setTimeout> | undefined;
-    // instant: instan (saat jari mulai menyentuh); selain itu meluncur halus agar tidak terlihat memaksa.
-    const snap = (instant = false) => {
-      if (touching || scrollY <= 0 || scrollY > SNAP_MAX || document.querySelector("dialog[open], #success")) return;
-      scrollTo({ top: 0, behavior: instant ? "instant" : "smooth" });
-    };
-    const later = () => {
-      clearTimeout(idle);
-      idle = setTimeout(() => snap(), 150);
-    };
-    addEventListener("scroll", later, { passive: true });
-    addEventListener("touchstart", () => {
-      snap(true);
-      touching = true;
-    }, { passive: true });
-    // Refresh dari posisi hampir di atas: jangan biarkan browser memulihkan offset kecil itu.
-    addEventListener("pagehide", () => {
-      history.scrollRestoration = scrollY <= SNAP_MAX ? "manual" : "auto";
-    });
-    addEventListener("load", () => { history.scrollRestoration = "auto"; }, { once: true });
-    for (const t of ["touchend", "touchcancel"]) addEventListener(t, () => { touching = false; later(); }, { passive: true });
-    addEventListener("load", later, { once: true });
-    later();
-  }
 </script>
