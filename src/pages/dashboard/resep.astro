@@ -8,9 +8,9 @@ import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { z } from "zod";
 
 const db = getDb();
-const UNITS = ["gram", "ml", "shot", "pcs", "sdm", "sdt", "satuan", "klik", "detik", "menit"];
+const UNITS = ["gram", "ml", "shot", "pcs", "sdm", "sdt", "satuan", "detik", "menit"];
 /** Satuan pengaturan (bukan jumlah bahan): tidak ikut dikali jumlah porsi. */
-const FIXED_UNITS = ["satuan", "klik", "detik", "menit"];
+const FIXED_UNITS = ["satuan", "detik", "menit"];
 
 const RowInput = z.object({
   name: z.string().trim().min(1, "Nama bahan wajib diisi").max(60),
