@@ -49,11 +49,11 @@ export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string, now 
   if (day === "tomorrow") {
     return gate.open
       ? { open: true }
-      : { open: false, title: "Pemesanan sudah tutup", detail: `Akan dibuka kembali ${gate.reopenDay} pukul ${dotTime(gate.reopenAt)} WIB.` };
+      : { open: false, title: "Pemesanan sudah tutup", detail: `Buka lagi ${gate.reopenDay} jam ${dotTime(gate.reopenAt)} WIB ya.` };
   }
   // Pesan hari ini selalu buka sejak 00.00 sampai batas jam pesan hari ini (tidak mengikuti jam buka umum).
   if (nowMinutes(now) < toMin(todayCutoff)) return { open: true };
-  return { open: false, title: "Pemesanan hari ini sudah tutup", detail: `Batas pesan hari ini pukul ${dotTime(todayCutoff)} WIB.${gate.open ? " Kamu masih bisa memesan untuk besok." : ""}` };
+  return { open: false, title: "Pemesanan hari ini sudah tutup", detail: `Pesanan hari ini ditutup jam ${dotTime(todayCutoff)} WIB.${gate.open ? " Tapi tenang, kamu masih bisa pesan untuk besok kok." : ""}` };
 }
 
 export const dayClosedMessage = (s: Extract<DayState, { open: false }>) => `${s.title}. ${s.detail}`;
