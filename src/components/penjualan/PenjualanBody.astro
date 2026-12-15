@@ -20,7 +20,7 @@ const today = todayWIB();
 const maxDate = shiftDate(today, 1);
 const [rows, menu, addonList, capitalToday] = await Promise.all([
   getSalesByDate(db, date),
-  getActiveMenu(db),
+  getActiveMenu(db, "staff"),
   getActiveAddons(db),
   getExpenseTotalByDate(db, date),
 ]);

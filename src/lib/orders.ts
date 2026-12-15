@@ -29,7 +29,7 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
   if (!gate.open) return { type: "error", message: dayClosedMessage(gate) };
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
-  const [menu, addonList] = await Promise.all([getActiveMenu(db), getActiveAddons(db)]);
+  const [menu, addonList] = await Promise.all([getActiveMenu(db, "public"), getActiveAddons(db)]);
 
   type Line = { item: (typeof menu)[number]; qty: number; variant: string | null; addons: typeof addonList };
   const lines: Line[] = [];

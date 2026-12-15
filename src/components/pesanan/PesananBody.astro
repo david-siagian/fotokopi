@@ -25,7 +25,7 @@ const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}
 const [rows, cancelledRows, menu, addonList] = await Promise.all([
   getSalesByDate(db, date),
   getCancelledByDate(db, date),
-  getActiveMenu(db),
+  getActiveMenu(db, "staff"),
   getActiveAddons(db),
 ]);
 const orders = groupOrders(rows);

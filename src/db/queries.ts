@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
-import { addons, capitalExpenses, menuItems, saleAddons, sales, settings, type ExpenseCategory } from "./schema";
+import { addons, beans, capitalExpenses, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory, type MenuOptionGroup } from "./schema";
+import { BEANS_GROUP } from "../lib/menuOptions";
 import { DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
 
 export type SaleRow = typeof sales.$inferSelect & {
@@ -220,8 +221,37 @@ export async function getRecap(db: Db): Promise<RecapRow[]> {
   `);
 }
 
-export const getActiveMenu = (db: Db) =>
-  db.select().from(menuItems).where(eq(menuItems.isActive, true)).orderBy(asc(menuItems.sortOrder), asc(menuItems.id));
+/** "public": pembeli hanya melihat beans yang tersedia. "staff": semua beans yang tersambung, termasuk yang habis. */
+export type MenuAudience = "public" | "staff";
+
+/** Tempelkan grup Beans (dari daftar beans) sebagai grup pilihan terakhir tiap menu. */
+export async function withBeans<T extends { id: number; options: MenuOptionGroup[] }>(db: Db, items: T[], audience: MenuAudience): Promise<T[]> {
+  if (items.length === 0) return items;
+  const rows = await db
+    .select({ menuItemId: menuBeans.menuItemId, name: beans.name, surcharge: beans.surcharge, available: beans.isAvailable })
+    .from(menuBeans)
+    .innerJoin(beans, eq(beans.id, menuBeans.beanId))
+    .where(inArray(menuBeans.menuItemId, items.map((m) => m.id)))
+    .orderBy(asc(beans.sortOrder), asc(beans.name));
+  return items.map((m) => {
+    const linked = rows.filter((r) => r.menuItemId === m.id);
+    if (linked.length === 0) return m;
+    const group: MenuOptionGroup = {
+      name: BEANS_GROUP,
+      choices: linked.filter((r) => audience === "staff" || r.available).map((r) => r.name),
+      extra: Object.fromEntries(linked.filter((r) => r.surcharge > 0).map((r) => [r.name, r.surcharge])),
+      soldOut: linked.filter((r) => !r.available).map((r) => r.name),
+    };
+    return { ...m, options: [...m.options, group] };
+  });
+}
+
+export const getActiveMenu = async (db: Db, audience: MenuAudience) =>
+  withBeans(
+    db,
+    await db.select().from(menuItems).where(eq(menuItems.isActive, true)).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
+    audience,
+  );
 
 export const getActiveAddons = (db: Db) =>
   db.select().from(addons).where(eq(addons.isActive, true)).orderBy(asc(addons.name));
