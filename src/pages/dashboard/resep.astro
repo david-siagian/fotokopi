@@ -1,9 +1,10 @@
 ---
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import Sheet from "../../components/Sheet.astro";
 import { getDb } from "../../db/client";
-import { menuItems, recipeItems } from "../../db/schema";
+import { menuItems, recipeItems, trialItems, trialRecipes } from "../../db/schema";
+import DeleteButton from "../../components/DeleteButton.astro";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { z } from "zod";
 
@@ -49,14 +50,61 @@ if (Astro.request.method === "POST") {
       setFlash(Astro.cookies, { type: "success", message: `Resep "${menu.name}" tersimpan.` });
     }
   }
+  if (form.get("intent") === "save_trial") {
+    const id = Number(form.get("trial_id")) || 0;
+    const title = String(form.get("title") ?? "").trim();
+    const names = form.getAll("name").map(String);
+    const qtys = form.getAll("qty").map(String);
+    const units = form.getAll("unit").map(String);
+    const rows: z.infer<typeof RowInput>[] = [];
+    let error: string | null = null;
+    if (!title) error = "Nama menu coba-coba wajib diisi";
+    for (let i = 0; i < names.length && !error; i++) {
+      if (!names[i].trim() && !qtys[i].trim()) continue;
+      const r = RowInput.safeParse({ name: names[i], qty: qtys[i], unit: units[i] });
+      if (!r.success) {
+        error = firstIssue(r.error);
+        break;
+      }
+      rows.push(r.data);
+    }
+    if (error) {
+      setFlash(Astro.cookies, { type: "error", message: error });
+    } else {
+      const values = {
+        name: title.slice(0, 60),
+        notes: String(form.get("notes") ?? "").trim().slice(0, 1000) || null,
+        result: String(form.get("result") ?? "").trim().slice(0, 2000) || null,
+      };
+      let trialId = id;
+      if (id) {
+        await db.update(trialRecipes).set(values).where(eq(trialRecipes.id, id));
+        await db.delete(trialItems).where(eq(trialItems.trialId, id));
+      } else {
+        const [created] = await db.insert(trialRecipes).values(values).returning({ id: trialRecipes.id });
+        trialId = created.id;
+      }
+      if (rows.length) await db.insert(trialItems).values(rows.map((r, i) => ({ ...r, trialId, sortOrder: i })));
+      setFlash(Astro.cookies, { type: "success", message: `Coba-coba "${values.name}" tersimpan.` });
+    }
+  }
+  if (form.get("intent") === "delete_trial") {
+    const id = Number(form.get("id"));
+    await db.delete(trialRecipes).where(eq(trialRecipes.id, id));
+    setFlash(Astro.cookies, { type: "success", message: "Coba-coba dihapus." });
+  }
   return Astro.redirect("/dashboard/resep");
 }
 
 const flash = takeFlash(Astro.cookies);
-const [menu, items] = await Promise.all([
+const [menu, items, trials, trialRows] = await Promise.all([
   db.select().from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
   db.select().from(recipeItems).orderBy(asc(recipeItems.sortOrder), asc(recipeItems.id)),
+  db.select().from(trialRecipes).orderBy(desc(trialRecipes.id)),
+  db.select().from(trialItems).orderBy(asc(trialItems.sortOrder), asc(trialItems.id)),
 ]);
+const byTrial = new Map<number, typeof trialRows>();
+for (const it of trialRows) byTrial.set(it.trialId, [...(byTrial.get(it.trialId) ?? []), it]);
 const byMenu = new Map<number, typeof items>();
 for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId) ?? []), it]);
 ---
@@ -108,6 +156,98 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
       })
     }
   </div>
+
+  <div class="mt-10 mb-4 flex items-end justify-between gap-3">
+    <div>
+      <p class="text-sm font-medium text-maroon-700">Eksperimen</p>
+      <h2 class="text-xl font-bold tracking-tight sm:text-2xl">Coba-Coba</h2>
+    </div>
+    <button type="button" class="btn-primary" data-sheet-open="trial-sheet-new">+ Coba Baru</button>
+  </div>
+  <p class="mb-4 max-w-2xl text-sm text-stone-500">
+    Untuk mencoba menu baru yang belum ingin dirilis ke halaman pesan. Isinya sama seperti resep menu utama, ditambah kolom <b>Hasil</b> percobaan.
+  </p>
+
+  <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    {trials.length === 0 && <p class="text-stone-500">Belum ada coba-coba.</p>}
+    {
+      trials.map((t) => {
+        const list = byTrial.get(t.id) ?? [];
+        return (
+          <section class="card overflow-hidden">
+            <div class="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3">
+              <h3 class="font-semibold">{t.name}</h3>
+              <div class="flex items-center gap-1.5">
+                <button type="button" class="btn-secondary" data-sheet-open={`trial-sheet-${t.id}`}>Ubah</button>
+                <DeleteButton intent="delete_trial" id={t.id} title="Hapus coba-coba?" detail={t.name} icon />
+              </div>
+            </div>
+            <ul class="divide-y divide-stone-100">
+              {list.length === 0 && <li class="px-4 py-4 text-sm text-stone-500">Belum ada bahan.</li>}
+              {list.map((r) => (
+                <li class="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <span>{r.name}</span>
+                  <span class="shrink-0 font-semibold tabular-nums">
+                    <span data-qty={FIXED_UNITS.includes(r.unit) ? undefined : r.qty}>{r.qty}</span> {r.unit}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {t.notes && (
+              <div class="border-t border-stone-100 bg-stone-50 px-4 py-3">
+                <p class="text-xs font-medium text-stone-500">Catatan</p>
+                <p class="mt-0.5 whitespace-pre-line text-sm">{t.notes}</p>
+              </div>
+            )}
+            <div class="border-t border-stone-100 bg-amber-50 px-4 py-3">
+              <p class="text-xs font-medium text-stone-500">Hasil</p>
+              {t.result ? <p class="mt-0.5 whitespace-pre-line text-sm">{t.result}</p> : <p class="mt-0.5 text-sm text-stone-400">Belum ada hasil.</p>}
+            </div>
+          </section>
+        );
+      })
+    }
+  </div>
+
+  {
+    [{ id: 0, name: "", notes: null, result: null } as { id: number; name: string; notes: string | null; result: string | null }, ...trials].map((t) => (
+      <Sheet id={`trial-sheet-${t.id || "new"}`} title={t.id ? `Coba-Coba ${t.name}` : "Coba-Coba Baru"}>
+        <form method="post" class="space-y-4" data-recipe-form>
+          <input type="hidden" name="intent" value="save_trial" />
+          <input type="hidden" name="trial_id" value={t.id} />
+          <div>
+            <label class="label" for={`t-name-${t.id}`}>Nama menu</label>
+            <input class="input" id={`t-name-${t.id}`} name="title" value={t.name} maxlength="60" placeholder="Mis. Es Kopi Pandan" required />
+          </div>
+          <p class="text-sm text-stone-500">Takaran untuk 1 porsi.</p>
+          <div class="space-y-2" data-rows>
+            {(byTrial.get(t.id) ?? []).map((r) => (
+              <div class="grid grid-cols-[1fr_5rem_6rem_2.5rem] items-center gap-2" data-row>
+                <input class="input" name="name" value={r.name} placeholder="Bahan" maxlength="60" />
+                <input class="input" name="qty" type="number" step="any" inputmode="decimal" value={r.qty} placeholder="Qty" />
+                <select class="input" name="unit">
+                  {[...new Set([...UNITS, r.unit])].map((u) => <option value={u} selected={u === r.unit}>{u}</option>)}
+                </select>
+                <button type="button" class="btn-secondary px-0 text-red-700" data-remove aria-label="Hapus bahan">✕</button>
+              </div>
+            ))}
+          </div>
+          <button type="button" class="btn-secondary w-full" data-add>+ Tambah Bahan</button>
+          <div>
+            <label class="label" for={`t-notes-${t.id}`}>Catatan <span class="font-normal text-stone-400">(opsional)</span></label>
+            <textarea class="input" id={`t-notes-${t.id}`} name="notes" rows="3" maxlength="1000" placeholder="Cara membuat, urutan, hal yang perlu diperhatikan">{t.notes ?? ""}</textarea>
+          </div>
+          <div>
+            <label class="label" for={`t-result-${t.id}`}>Hasil <span class="font-normal text-stone-400">(opsional)</span></label>
+            <textarea class="input" id={`t-result-${t.id}`} name="result" rows="4" maxlength="2000" placeholder="Rasa, kekurangan, perbaikan, layak dirilis atau tidak">{t.result ?? ""}</textarea>
+          </div>
+          <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            <button class="btn-primary w-full">Simpan Coba-Coba</button>
+          </div>
+        </form>
+      </Sheet>
+    ))
+  }
 
   {
     menu.map((m) => (
@@ -176,7 +316,7 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
   });
   // Resep kosong: siapkan satu baris awal saat lembar dibuka.
   document.addEventListener("click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-sheet-open^='recipe-sheet-']");
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-sheet-open^='recipe-sheet-'], [data-sheet-open^='trial-sheet-']");
     if (!b || !tpl) return;
     const rows = document.getElementById(b.dataset.sheetOpen!)?.querySelector("[data-rows]");
     if (rows && !rows.children.length) rows.appendChild(tpl.content.cloneNode(true));

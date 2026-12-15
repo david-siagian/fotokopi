@@ -60,6 +60,33 @@ export const recipeItems = sqliteTable(
   (t) => [index("recipe_items_menu_idx").on(t.menuItemId)],
 );
 
+/** Coba-Coba: menu percobaan yang belum dirilis ke halaman pesan. */
+export const trialRecipes = sqliteTable("trial_recipes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  /** Catatan resep (cara membuat, dll). */
+  notes: text("notes"),
+  /** Hasil percobaan (rasa, evaluasi, perbaikan). */
+  result: text("result"),
+  createdAt: createdAt(),
+});
+
+/** Bahan sebuah menu coba-coba, takaran untuk 1 porsi. */
+export const trialItems = sqliteTable(
+  "trial_items",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    trialId: integer("trial_id")
+      .notNull()
+      .references(() => trialRecipes.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    qty: real("qty").notNull(),
+    unit: text("unit").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("trial_items_trial_idx").on(t.trialId)],
+);
+
 /** Satu baris = satu item yang dibeli. Nama & harga disalin (snapshot) saat transaksi. */
 export const sales = sqliteTable(
   "sales",
