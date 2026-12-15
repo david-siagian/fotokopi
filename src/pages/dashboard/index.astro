@@ -113,8 +113,17 @@ const isToday = date === today;
       setSelect(itemSel, String(r.menuItemId ?? ""));
       sync();
       const parts = (r.variant ?? "").split(" · ");
-      editForm.querySelectorAll<HTMLSelectElement>(`[data-options-for="${itemSel.value}"] select`).forEach((s, i) => {
-        if (parts[i] && [...s.options].some((o) => o.value === parts[i])) setSelect(s, parts[i]);
+      const groups = editForm.querySelectorAll<HTMLSelectElement>(`[data-options-for="${itemSel.value}"] select`);
+      editForm.querySelectorAll("option[data-legacy-choice]").forEach((o) => o.remove());
+      groups.forEach((s, i) => {
+        if (!parts[i] || parts.length !== groups.length) return;
+        // Pilihan lama yang sudah dihapus dari menu tetap ditawarkan supaya edit tidak menggantinya diam-diam.
+        if (![...s.options].some((o) => o.value === parts[i])) {
+          const o = new Option(`${parts[i]} (lama)`, parts[i]);
+          o.dataset.legacyChoice = "";
+          s.prepend(o);
+        }
+        setSelect(s, parts[i]);
       });
       const d = el("sale_date");
       d.value = r.saleDate;

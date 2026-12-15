@@ -198,7 +198,8 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 </Layout>
 
 <script>
-  type Opt = { name: string; choices: string[] };
+  import { defaultChoice, optionLabel, variantParts } from "../../lib/menuOptions";
+  import type { MenuOptionGroup as Opt } from "../../db/schema";
   type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
   type EditData = {
     addons: { id: number; name: string; price: number }[];
@@ -212,15 +213,16 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 
   function variantsHtml(rowId: number, options: Opt[], variant: string | null) {
-    const parts = (variant ?? "").split(" · ");
-    const useParts = parts.length === options.length;
+    const parts = variantParts(variant, options.length);
     if (!options.length) return "";
     return `<div class="grid grid-cols-2 gap-3">${options
       .map((g, i) => {
-        const cur = useParts ? parts[i] : "";
-        return `<div><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
+        const cur = parts[i] ?? defaultChoice(g);
+        // Pilihan lama yang sudah dihapus dari menu tetap ditawarkan supaya edit tidak menggantinya diam-diam.
+        const legacy = cur && !g.choices.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)} (lama)</option>` : "";
+        return `<div${g.extra ? ' class="col-span-2"' : ""}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
           <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}" required>
-            ${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(c)}</option>`).join("")}
+            ${legacy}${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(optionLabel(g, c))}</option>`).join("")}
           </select></div>`;
       })
       .join("")}</div>`;

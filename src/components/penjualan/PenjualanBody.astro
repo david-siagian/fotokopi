@@ -5,6 +5,7 @@ import CancelButton from "../CancelButton.astro";
 import StatusConfirm from "../StatusConfirm.astro";
 import Sheet from "../Sheet.astro";
 import SaleSheet from "./SaleSheet.astro";
+import OptionSelect from "./OptionSelect.astro";
 import DateField from "../DateField.astro";
 import { getDb } from "../../db/client";
 import { addonDistribution, getActiveAddons, getActiveMenu, getExpenseTotalByDate, getSalesByDate, itemDistribution } from "../../db/queries";
@@ -322,15 +323,11 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
           m.options.length > 0 ? (
             <fieldset class="grid grid-cols-2 gap-3" data-options-for={m.id} hidden>
               {m.options.map((g, i) => (
-                <div>
+                <div class:list={[g.extra && "col-span-2"]}>
                   <label class="label" for={`e_opt_${m.id}_${i}`}>
                     {g.name}
                   </label>
-                  <select class="input" id={`e_opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`} required disabled>
-                    {g.choices.map((c) => (
-                      <option value={c}>{c}</option>
-                    ))}
-                  </select>
+                  <OptionSelect id={`e_opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`} group={g} />
                 </div>
               ))}
             </fieldset>

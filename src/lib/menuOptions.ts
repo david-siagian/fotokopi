@@ -1,4 +1,5 @@
 import type { MenuOptionGroup } from "../db/schema";
+import { rupiah } from "./format";
 
 /** Nama grup pilihan yang diisi dari daftar beans. */
 export const BEANS_GROUP = "Beans";
@@ -50,3 +51,7 @@ export function repriceEdit(row: PricedRow, item: { id: number; price: number; o
   if (!item.options.some((g, i) => g.extra && chosen[i] !== old[i])) return null;
   return { itemPrice: row.itemPrice - row.optionExtra + extra, optionExtra: extra };
 }
+
+/** Teks opsi dropdown dashboard. " — " memisahkan harga yang ditaruh SelectEnhance di kanan. */
+export const optionLabel = (g: MenuOptionGroup, c: string) =>
+  `${c}${g.soldOut?.includes(c) ? " (habis)" : ""}${g.extra?.[c] ? ` — +${rupiah(g.extra[c])}` : ""}`;
