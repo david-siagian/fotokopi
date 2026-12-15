@@ -1,5 +1,5 @@
 ---
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuItems, saleAddons, sales } from "../../db/schema";
@@ -45,9 +45,19 @@ if (Astro.request.method === "POST") {
   } else if (ids.length && intent === "pay_all") {
     await db.update(sales).set({ paidAt: now }).where(inArray(sales.id, ids));
     setFlash(Astro.cookies, { type: "success", message: "Semua pesanan ditandai lunas." });
+  } else if (ids.length && (intent === "cancel_order" || intent === "restore_order")) {
+    const cancel = intent === "cancel_order";
+    const [row] = await db
+      .update(sales)
+      .set({ cancelledAt: cancel ? now : null })
+      .where(and(inArray(sales.id, ids), cancel ? isNull(sales.cancelledAt) : isNotNull(sales.cancelledAt)))
+      .returning({ buyerName: sales.buyerName });
+    if (row) setFlash(Astro.cookies, { type: "success", message: `Pesanan ${row.buyerName} ${cancel ? "dibatalkan" : "dipulihkan"}.` });
+    return Astro.redirect(pageUrl(date));
   } else if (ids.length && intent === "delete_order") {
-    await db.delete(sales).where(inArray(sales.id, ids));
-    setFlash(Astro.cookies, { type: "success", message: "Pesanan dihapus." });
+    // Hapus permanen hanya untuk pesanan yang sudah dibatalkan.
+    await db.delete(sales).where(and(inArray(sales.id, ids), isNotNull(sales.cancelledAt)));
+    setFlash(Astro.cookies, { type: "success", message: "Pesanan dihapus permanen." });
     return Astro.redirect(pageUrl(date));
   } else if (ids.length && intent === "edit_order") {
     const buyerName = String(form.get("buyer_name") ?? "").trim();
