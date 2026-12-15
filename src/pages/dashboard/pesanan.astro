@@ -256,8 +256,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null) : "";
   });
 
-  // Checklist siap per menu: centang langsung berubah, lalu dikirim berurutan di belakang layar.
-  // Setelah antrean kosong, angka dan kartu disegarkan dari server tanpa memuat ulang halaman.
+  // Checklist siap per menu: dikirim berurutan di belakang layar, lalu angka disegarkan dari server.
   let inflight = 0;
   let refreshSeq = 0;
   let queue = Promise.resolve();
@@ -274,8 +273,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     setTimeout(() => msg.remove(), 5000);
   }
 
-  // Form Lunas/Siap/Hapus punya listener konfirmasi di elemennya sendiri, jadi form tidak diganti:
-  // hanya atribut data-* dan isinya yang disalin dari versi server.
+  // Form Lunas/Siap/Hapus menyimpan listener konfirmasi, jadi hanya data-* dan isinya yang disalin.
   function syncCard(cur: HTMLElement, next: HTMLElement) {
     cur.className = next.className;
     const curForms = cur.querySelectorAll("form");
@@ -307,8 +305,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     const seq = ++refreshSeq;
     const doc = await fetchPage(location.href);
     if (!doc) return;
-    // Kartu yang sudah keluar dari filter (mis. jadi siap di filter Proses) tetap terlihat sampai reload,
-    // jadi status terbarunya diambil dari halaman tanpa filter.
+    // Kartu yang keluar dari filter tetap tampil sampai reload; statusnya diambil dari halaman tanpa filter.
     const cards = [...document.querySelectorAll<HTMLElement>('li[id^="o-"]')];
     let allDoc: Document | null = null;
     if (cards.some((c) => !doc.getElementById(c.id))) {
@@ -338,10 +335,11 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     const box = e.target as HTMLInputElement;
     if (!box.matches("[data-ready-id]")) return;
     const card = box.closest('li[id^="o-"]');
-    const body = new URLSearchParams({ intent: "set_ready", ids: box.dataset.readyId!, value: box.checked ? "1" : "0" });
+    const wanted = box.checked;
+    const body = new URLSearchParams({ intent: "set_ready", ids: box.dataset.readyId!, value: wanted ? "1" : "0" });
     inflight++;
     refreshSeq++;
-    // Antrean menjaga urutan: centang lalu batal pada menu yang sama tiba di server dengan urutan yang sama.
+    // Antrean menjaga urutan centang-batal pada menu yang sama sampai di server.
     queue = queue.then(async () => {
       try {
         const res = await fetch(location.pathname + location.search, {
@@ -354,7 +352,8 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
         // Bukan 204 (mis. sesi habis dan dialihkan ke login): muat ulang agar terlihat.
         if (res.status !== 204) return location.reload();
       } catch {
-        box.checked = !box.checked;
+        // Kembalikan hanya bila belum ada ketukan lebih baru pada menu ini.
+        if (box.checked === wanted) box.checked = !wanted;
         showCheckError(card);
       } finally {
         inflight--;
