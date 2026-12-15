@@ -27,9 +27,11 @@ export function optionError(item: { name: string; options: MenuOptionGroup[] }, 
   const i = item.options.findIndex((g, gi) => !g.choices.includes(chosen[gi]) && !(keep && keep[gi] && keep[gi] === chosen[gi]));
   if (i < 0) return null;
   const g = item.options[i];
-  if (g.soldOut?.includes(chosen[i])) return `${chosen[i]} sedang habis. Pilih ${g.name.toLowerCase()} lain untuk ${item.name}.`;
+  const c = chosen[i];
   if (g.choices.length === 0) return `${item.name} sedang habis.`;
-  return `Pilih ${g.name.toLowerCase()} untuk ${item.name}.`;
+  if (!c) return `Pilih ${g.name.toLowerCase()} untuk ${item.name}.`;
+  const why = g.soldOut?.includes(c) ? "sedang habis" : "sudah tidak tersedia";
+  return `${c} ${why}. Pilih ${g.name.toLowerCase()} lain untuk ${item.name}.`;
 }
 
 /** Bagian varian lama per grup pilihan, atau [] bila jumlah grupnya sudah tidak sama. */

@@ -80,9 +80,11 @@ if (Astro.request.method === "POST") {
       const menuId = intent === "create_menu" ? (await db.insert(menuItems).values(values).returning({ id: menuItems.id }))[0].id : id;
       if (intent === "save_menu") await db.update(menuItems).set(values).where(eq(menuItems.id, id));
       // Beans yang dijual di menu ini: centang di form menggantikan daftar lama.
-      const beanIds = [...new Set(form.getAll("bean_ids").map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-      await db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId));
-      if (beanIds.length) await db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId }))).onConflictDoNothing();
+      const wanted = new Set(form.getAll("bean_ids").map(Number));
+      const beanIds = (await db.select({ id: beans.id }).from(beans)).map((b) => b.id).filter((n) => wanted.has(n));
+      const clear = db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId));
+      if (beanIds.length) await db.batch([clear, db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))]);
+      else await clear;
       setFlash(Astro.cookies, { type: "success", message: `Menu "${values.name}" tersimpan.` });
     }
   } else if (intent === "save_bean" || intent === "create_bean") {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { addons, beans, capitalExpenses, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory, type MenuOptionGroup } from "./schema";
 import { BEANS_GROUP } from "../lib/menuOptions";
@@ -231,7 +231,6 @@ export async function withBeans<T extends { id: number; options: MenuOptionGroup
     .select({ menuItemId: menuBeans.menuItemId, name: beans.name, surcharge: beans.surcharge, available: beans.isAvailable })
     .from(menuBeans)
     .innerJoin(beans, eq(beans.id, menuBeans.beanId))
-    .where(inArray(menuBeans.menuItemId, items.map((m) => m.id)))
     .orderBy(asc(beans.sortOrder), asc(beans.name));
   return items.map((m) => {
     const linked = rows.filter((r) => r.menuItemId === m.id);

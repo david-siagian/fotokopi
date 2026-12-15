@@ -116,6 +116,8 @@ const isToday = date === today;
       const groups = editForm.querySelectorAll<HTMLSelectElement>(`[data-options-for="${itemSel.value}"] select`);
       editForm.querySelectorAll("option[data-legacy-choice]").forEach((o) => o.remove());
       groups.forEach((s, i) => {
+        // Mulai dari pilihan bawaan, supaya pilihan baris yang dibuka sebelumnya tidak terbawa.
+        setSelect(s, [...s.options].find((o) => o.defaultSelected)?.value ?? s.options[0]?.value ?? "");
         if (!parts[i] || parts.length !== groups.length) return;
         // Pilihan lama yang sudah dihapus dari menu tetap ditawarkan supaya edit tidak menggantinya diam-diam.
         if (![...s.options].some((o) => o.value === parts[i])) {
