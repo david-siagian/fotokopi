@@ -40,6 +40,8 @@ if (Astro.request.method === "POST") {
   if (ids.length && (intent === "set_paid" || intent === "set_ready")) {
     const col = intent === "set_paid" ? { paidAt: on ? now : null } : { readyAt: on ? now : null };
     await db.update(sales).set(col).where(inArray(sales.id, ids));
+    // Checklist per menu memanggil lewat fetch: cukup 204, halaman tidak dimuat ulang.
+    if (Astro.request.headers.get("x-requested-with") === "fetch") return new Response(null, { status: 204 });
   } else if (ids.length && intent === "pay_all") {
     await db.update(sales).set({ paidAt: now }).where(inArray(sales.id, ids));
     setFlash(Astro.cookies, { type: "success", message: "Semua pesanan ditandai lunas." });
@@ -254,12 +256,118 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null) : "";
   });
 
+  // Checklist siap per menu: dikirim berurutan di belakang layar, lalu angka disegarkan dari server.
+  let inflight = 0;
+  let refreshSeq = 0;
+  let queue = Promise.resolve();
+
+  function showCheckError(card: Element | null) {
+    if (!card) return;
+    card.querySelector("[data-check-error]")?.remove();
+    const msg = document.createElement("p");
+    msg.dataset.checkError = "";
+    msg.setAttribute("role", "alert");
+    msg.className = "mt-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700";
+    msg.textContent = "Koneksi bermasalah. Coba lagi.";
+    card.querySelector("[data-checklist]")?.after(msg);
+    setTimeout(() => msg.remove(), 5000);
+  }
+
+  // Form Lunas/Siap/Hapus menyimpan listener konfirmasi, jadi hanya data-* dan isinya yang disalin.
+  function syncCard(cur: HTMLElement, next: HTMLElement) {
+    cur.className = next.className;
+    const curForms = cur.querySelectorAll("form");
+    const nextForms = next.querySelectorAll("form");
+    if (curForms.length === nextForms.length) {
+      nextForms.forEach((nf, i) => {
+        const cf = curForms[i];
+        for (const a of [...cf.attributes]) if (a.name.startsWith("data-")) cf.removeAttribute(a.name);
+        for (const a of nf.attributes) if (a.name.startsWith("data-")) cf.setAttribute(a.name, a.value);
+        cf.innerHTML = nf.innerHTML;
+      });
+    }
+    const list = cur.querySelector("[data-checklist]");
+    const nextList = next.querySelector("[data-checklist]");
+    if (list && nextList) list.replaceWith(document.importNode(nextList, true));
+  }
+
+  async function fetchPage(url: string): Promise<Document | null> {
+    try {
+      const res = await fetch(url, { credentials: "same-origin" });
+      if (!res.ok || res.redirected) return null;
+      return new DOMParser().parseFromString(await res.text(), "text/html");
+    } catch {
+      return null;
+    }
+  }
+
+  async function refreshLive() {
+    const seq = ++refreshSeq;
+    const doc = await fetchPage(location.href);
+    if (!doc) return;
+    // Kartu yang keluar dari filter tetap tampil sampai reload; statusnya diambil dari halaman tanpa filter.
+    const cards = [...document.querySelectorAll<HTMLElement>('li[id^="o-"]')];
+    let allDoc: Document | null = null;
+    if (cards.some((c) => !doc.getElementById(c.id))) {
+      const url = new URL(location.href);
+      url.searchParams.delete("f");
+      allDoc = await fetchPage(url.href);
+    }
+    // Ada centang baru selama mengambil data: hasil ini sudah basi.
+    if (seq !== refreshSeq || inflight > 0) return;
+    const focusedId = (document.activeElement as HTMLElement | null)?.dataset.readyId;
+    document.querySelectorAll<HTMLElement>("[data-live]").forEach((el) => {
+      const next = doc.querySelector<HTMLElement>(`[data-live="${el.dataset.live}"]`);
+      if (!next) return;
+      const open = el.querySelector("details")?.open;
+      const nextDetails = next.querySelector("details");
+      if (open !== undefined && nextDetails) nextDetails.open = open;
+      el.replaceWith(document.importNode(next, true));
+    });
+    cards.forEach((card) => {
+      const next = doc.getElementById(card.id) ?? allDoc?.getElementById(card.id);
+      if (next) syncCard(card, next);
+    });
+    if (focusedId) document.querySelector<HTMLElement>(`[data-ready-id="${focusedId}"]`)?.focus();
+  }
+
+  document.addEventListener("change", (e) => {
+    const box = e.target as HTMLInputElement;
+    if (!box.matches("[data-ready-id]")) return;
+    const card = box.closest('li[id^="o-"]');
+    const wanted = box.checked;
+    const body = new URLSearchParams({ intent: "set_ready", ids: box.dataset.readyId!, value: wanted ? "1" : "0" });
+    inflight++;
+    refreshSeq++;
+    // Antrean menjaga urutan centang-batal pada menu yang sama sampai di server.
+    queue = queue.then(async () => {
+      try {
+        const res = await fetch(location.pathname + location.search, {
+          method: "POST",
+          body,
+          headers: { "X-Requested-With": "fetch" },
+          credentials: "same-origin",
+          redirect: "manual",
+        });
+        // Bukan 204 (mis. sesi habis dan dialihkan ke login): muat ulang agar terlihat.
+        if (res.status !== 204) return location.reload();
+      } catch {
+        // Kembalikan hanya bila belum ada ketukan lebih baru pada menu ini.
+        if (box.checked === wanted) box.checked = !wanted;
+        showCheckError(card);
+      } finally {
+        inflight--;
+      }
+      if (inflight === 0) refreshLive();
+    });
+  });
+
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
-  // kecuali tab tidak terlihat atau ada kalender/lembar yang sedang terbuka.
+  // kecuali tab tidak terlihat, ada centang yang belum terkirim, atau ada kalender/lembar yang terbuka.
   let busy = false;
   document.addEventListener("submit", () => (busy = true));
   setInterval(() => {
-    if (busy || document.visibilityState !== "visible") return;
+    if (busy || inflight > 0 || document.visibilityState !== "visible") return;
     if (document.querySelector("dialog[open], [data-datefield] [aria-expanded=true]")) return;
     location.reload();
   }, 30_000);

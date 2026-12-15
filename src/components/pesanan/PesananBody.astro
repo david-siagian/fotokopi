@@ -32,9 +32,10 @@ const unpaid = orders.filter((o) => !o.paid);
 const unpaidTotal = unpaid.reduce((n, o) => n + o.total, 0);
 const unpaidIds = unpaid.flatMap((o) => o.ids);
 
-// Yang masih harus dibuat: item dari pesanan yang belum siap.
-const todo = itemDistribution(notReady.flatMap((o) => o.rows));
-const todoAddons = addonDistribution(notReady.flatMap((o) => o.rows));
+// Yang masih harus dibuat: menu yang belum dicentang siap.
+const todoRows = rows.filter((r) => !r.readyAt);
+const todo = itemDistribution(todoRows);
+const todoAddons = addonDistribution(todoRows);
 const todoCups = todo.reduce((n, d) => n + d.qty, 0);
 
 const counts: Record<Filter, number> = {
@@ -77,13 +78,14 @@ const statusStyle: Record<OrderStatus, string> = {
 ---
 
 <div data-stream-data>
-  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+  <section data-live="stats" class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
     <StatCard label="Pesanan" value={number(orders.length)} hint={`${number(rows.reduce((n, r) => n + r.qty, 0))} cup`} />
     <StatCard label="Belum siap" value={number(notReady.length)} hint={`${number(todoCups)} cup perlu dibuat`} tone={notReady.length ? "negative" : "default"} />
     <StatCard label="Belum lunas" value={rupiah(unpaidTotal)} hint={`${number(unpaid.length)} pembeli`} tone={unpaidTotal ? "negative" : "default"} />
     <StatCard label="Total pesanan" value={rupiah(orders.reduce((n, o) => n + o.total, 0))} />
   </section>
 
+  <div data-live="todo">
   {
     todo.length > 0 && (
       <details class="card mb-5 overflow-hidden" open={date !== today ? true : undefined}>
@@ -111,8 +113,9 @@ const statusStyle: Record<OrderStatus, string> = {
       </details>
     )
   }
+  </div>
 
-  <div class="mb-3 flex items-center gap-2 overflow-x-auto pb-1">
+  <div data-live="filters" class="mb-3 flex items-center gap-2 overflow-x-auto pb-1">
     {
       FILTERS.map((f) => (
         <a
@@ -172,15 +175,43 @@ const statusStyle: Record<OrderStatus, string> = {
               </div>
               <p class="shrink-0 font-semibold tabular-nums">{rupiah(o.total)}</p>
             </div>
-            <ul class="mt-2 space-y-1.5 text-sm">
-              {o.rows.map((r) => (
-                <li>
-                  <span class="font-medium tabular-nums">{r.qty}×</span> {r.itemName}
-                  {r.variant && <span class="text-stone-500"> ({r.variant})</span>}
-                  {r.addons.length > 0 && <span class="text-stone-500"> + {r.addons.map((a) => a.name).join(", ")}</span>}
-                </li>
-              ))}
-            </ul>
+            {o.rows.length > 1 ? (
+              <ul data-checklist class="mt-2 text-sm" aria-label={`Menu siap untuk ${o.buyerName}`}>
+                {o.rows.map((r) => (
+                  <li>
+                    <label
+                      data-item-check
+                      class="group -mx-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 transition select-none hover:bg-stone-50 has-focus-visible:ring-2 has-focus-visible:ring-maroon-200"
+                    >
+                      <input type="checkbox" class="sr-only" data-ready-id={r.id} checked={r.readyAt !== null} />
+                      <span
+                        class="grid size-5 shrink-0 place-items-center rounded-md bg-white ring-1 ring-black/25 transition group-has-checked:bg-emerald-600 group-has-checked:ring-emerald-600"
+                        aria-hidden="true"
+                      >
+                        <svg viewBox="0 0 24 24" class="size-3.5 text-white opacity-0 transition group-has-checked:opacity-100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M5 12.5l4.5 4.5L19 7.5" />
+                        </svg>
+                      </span>
+                      <span class="min-w-0 py-1.5 transition group-has-checked:text-stone-400 group-has-checked:line-through">
+                        <span class="font-medium tabular-nums">{r.qty}×</span> {r.itemName}
+                        {r.variant && <span class="text-stone-500 group-has-checked:text-stone-400"> ({r.variant})</span>}
+                        {r.addons.length > 0 && <span class="text-stone-500 group-has-checked:text-stone-400"> + {r.addons.map((a) => a.name).join(", ")}</span>}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul class="mt-2 space-y-1.5 text-sm">
+                {o.rows.map((r) => (
+                  <li>
+                    <span class="font-medium tabular-nums">{r.qty}×</span> {r.itemName}
+                    {r.variant && <span class="text-stone-500"> ({r.variant})</span>}
+                    {r.addons.length > 0 && <span class="text-stone-500"> + {r.addons.map((a) => a.name).join(", ")}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
             {o.notes.map((n) => (
               <p class="mt-1.5 text-sm text-stone-500 italic">“{n}”</p>
             ))}
