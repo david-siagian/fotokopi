@@ -64,6 +64,8 @@ export const recipeItems = sqliteTable(
 export const trialRecipes = sqliteTable("trial_recipes", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
+  /** Deskripsi singkat menu baru. */
+  description: text("description"),
   /** Catatan resep (cara membuat, dll). */
   notes: text("notes"),
   /** Hasil percobaan (rasa, evaluasi, perbaikan). */
