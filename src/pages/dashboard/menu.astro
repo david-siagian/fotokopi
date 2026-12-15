@@ -5,7 +5,7 @@ import Layout from "../../layouts/Layout.astro";
 import Sheet from "../../components/Sheet.astro";
 import { rupiah } from "../../lib/format";
 import { getDb } from "../../db/client";
-import { addons, menuItems, type MenuOptionGroup } from "../../db/schema";
+import { addons, menuItems, trialRecipes, type MenuOptionGroup } from "../../db/schema";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 
 const db = getDb();
@@ -89,6 +89,9 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies);
+// Dari tombol Rilis di Resep > Coba-Coba: isi form Tambah Menu dengan data coba-coba.
+const rilisId = Number(Astro.url.searchParams.get("rilis")) || 0;
+const [rilis] = rilisId ? await db.select().from(trialRecipes).where(eq(trialRecipes.id, rilisId)) : [];
 const [menu, addonList] = await Promise.all([
   db.select().from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
   db.select().from(addons).orderBy(asc(addons.name)),
@@ -159,11 +162,12 @@ const [menu, addonList] = await Promise.all([
   </Sheet>
 
   <Sheet id="menu-new-sheet" title="Tambah Menu">
+    <div data-autoopen={rilis ? "" : undefined} hidden></div>
     <form method="post" class="space-y-4">
       <input type="hidden" name="intent" value="create_menu" />
       <div>
         <label class="label" for="new-name">Nama</label>
-        <input class="input" id="new-name" name="name" required maxlength="80" />
+        <input class="input" id="new-name" name="name" required maxlength="80" value={rilis?.name.slice(0, 80) ?? ""} />
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div>
@@ -177,7 +181,7 @@ const [menu, addonList] = await Promise.all([
       </div>
       <div>
         <label class="label" for="new-desc">Deskripsi</label>
-        <input class="input" id="new-desc" name="description" maxlength="200" />
+        <input class="input" id="new-desc" name="description" maxlength="200" value={rilis?.description?.slice(0, 200) ?? ""} />
       </div>
       <div>
         <label class="label" for="new-opt">Pilihan varian <span class="font-normal text-stone-400">(opsional, satu grup per baris)</span></label>
@@ -272,3 +276,12 @@ const [menu, addonList] = await Promise.all([
     ))
   }
 </Layout>
+
+<script>
+  // Datang dari tombol Rilis: buka lembar Tambah Menu otomatis, lalu bersihkan URL.
+  const auto = document.querySelector("[data-autoopen]")?.closest("dialog") as HTMLDialogElement | null;
+  if (auto) {
+    auto.showModal();
+    history.replaceState(null, "", "/dashboard/menu");
+  }
+</script>
