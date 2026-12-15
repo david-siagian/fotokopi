@@ -40,6 +40,8 @@ if (Astro.request.method === "POST") {
   if (ids.length && (intent === "set_paid" || intent === "set_ready")) {
     const col = intent === "set_paid" ? { paidAt: on ? now : null } : { readyAt: on ? now : null };
     await db.update(sales).set(col).where(inArray(sales.id, ids));
+    // Checklist per menu memanggil lewat fetch: cukup 204, halaman tidak dimuat ulang.
+    if (Astro.request.headers.get("x-requested-with") === "fetch") return new Response(null, { status: 204 });
   } else if (ids.length && intent === "pay_all") {
     await db.update(sales).set({ paidAt: now }).where(inArray(sales.id, ids));
     setFlash(Astro.cookies, { type: "success", message: "Semua pesanan ditandai lunas." });

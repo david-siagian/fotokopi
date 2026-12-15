@@ -32,9 +32,10 @@ const unpaid = orders.filter((o) => !o.paid);
 const unpaidTotal = unpaid.reduce((n, o) => n + o.total, 0);
 const unpaidIds = unpaid.flatMap((o) => o.ids);
 
-// Yang masih harus dibuat: item dari pesanan yang belum siap.
-const todo = itemDistribution(notReady.flatMap((o) => o.rows));
-const todoAddons = addonDistribution(notReady.flatMap((o) => o.rows));
+// Yang masih harus dibuat: menu yang belum dicentang siap.
+const todoRows = rows.filter((r) => !r.readyAt);
+const todo = itemDistribution(todoRows);
+const todoAddons = addonDistribution(todoRows);
 const todoCups = todo.reduce((n, d) => n + d.qty, 0);
 
 const counts: Record<Filter, number> = {
