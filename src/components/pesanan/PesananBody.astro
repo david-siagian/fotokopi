@@ -29,8 +29,13 @@ const [rows, cancelledRows, menu, addonList] = await Promise.all([
   getActiveAddons(db),
 ]);
 const orders = groupOrders(rows);
-// Dikelompokkan terpisah agar pesanan batal tidak tergabung dengan pesanan baru pembeli yang sama.
-const cancelledOrders = groupOrders(cancelledRows);
+// Dikelompokkan terpisah dari pesanan aktif, dan per waktu batal: dua pembatalan pembeli yang sama tetap dua kartu.
+const byCancel = new Map<number, typeof cancelledRows>();
+for (const r of cancelledRows) {
+  const t = r.cancelledAt?.getTime() ?? 0;
+  byCancel.set(t, [...(byCancel.get(t) ?? []), r]);
+}
+const cancelledOrders = [...byCancel.values()].flatMap((rs) => groupOrders(rs));
 const cancelledAt = (o: (typeof cancelledOrders)[number]) =>
   new Date(Math.max(...o.rows.map((r) => r.cancelledAt?.getTime() ?? 0)));
 const shown =

@@ -85,7 +85,7 @@ export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
 export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   const id = Number(form.get("id"));
   const parsed = parseSaleForm(form);
-  const current = Number.isInteger(id) && id > 0 ? await db.query.sales.findFirst({ where: eq(sales.id, id) }) : undefined;
+  const current = Number.isInteger(id) && id > 0 ? await db.query.sales.findFirst({ where: and(eq(sales.id, id), isNull(sales.cancelledAt)) }) : undefined;
   if (!parsed.success) return fail(firstIssue(parsed.error));
   if (!current) return fail("Penjualan tidak ditemukan.");
 
