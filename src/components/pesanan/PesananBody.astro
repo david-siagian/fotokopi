@@ -176,7 +176,7 @@ const statusStyle: Record<OrderStatus, string> = {
               <p class="shrink-0 font-semibold tabular-nums">{rupiah(o.total)}</p>
             </div>
             {o.rows.length > 1 ? (
-              <ul class="mt-2 text-sm" aria-label={`Menu siap untuk ${o.buyerName}`}>
+              <ul data-checklist class="mt-2 text-sm" aria-label={`Menu siap untuk ${o.buyerName}`}>
                 {o.rows.map((r) => (
                   <li>
                     <label
