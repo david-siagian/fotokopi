@@ -7,8 +7,16 @@ export const BEANS_GROUP = "Beans";
 export const optionExtra = (options: MenuOptionGroup[], chosen: string[]) =>
   options.reduce((n, g, i) => n + (g.extra?.[chosen[i]] ?? 0), 0);
 
-/** Pilihan bawaan: yang tanpa tambahan harga lebih dulu, supaya beans premium tidak terpilih tanpa sengaja. */
-export const defaultChoice = (g: MenuOptionGroup) => g.choices.find((c) => !g.extra?.[c]) ?? g.choices[0] ?? "";
+/** Pilihan bawaan: yang tambahan harganya paling kecil, supaya beans premium tidak terpilih tanpa sengaja. */
+export const defaultChoice = (g: MenuOptionGroup) =>
+  g.choices.reduce((best, c) => ((g.extra?.[c] ?? 0) < (g.extra?.[best] ?? 0) ? c : best), g.choices[0] ?? "");
+
+/** Harga terendah yang bisa dipesan: harga menu ditambah pilihan bawaan tiap grup. */
+export const startingPrice = (item: { price: number; options: MenuOptionGroup[] }) =>
+  item.price + optionExtra(item.options, item.options.map(defaultChoice));
+
+/** Menu tidak bisa dipesan bila ada grup pilihan yang semua isinya habis. */
+export const isSoldOut = (item: { options: MenuOptionGroup[] }) => item.options.some((g) => g.choices.length === 0);
 
 /**
  * Pesan galat untuk pilihan yang tidak valid, atau null bila semuanya valid.

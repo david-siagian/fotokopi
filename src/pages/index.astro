@@ -7,6 +7,7 @@ import { handleOrderForm } from "../lib/orders";
 import { dayState, type OrderDay } from "../lib/orderHours";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
 import { setFlash, takeFlash } from "../lib/flash";
+import { isSoldOut, startingPrice } from "../lib/menuOptions";
 
 // Halaman publik pemesanan (tanpa login). Admin masuk lewat tombol di header.
 const db = getDb();
@@ -194,17 +195,18 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
               <li class="rise" style={`--d:${100 + i * 50}ms`}>
                 <div
                   data-menu={m.id}
+                  data-soldout={isSoldOut(m) ? "" : undefined}
                   class="relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] group-data-[closed=true]/main:opacity-70 group-data-[closed=false]/main:cursor-pointer group-data-[closed=false]/main:transition group-data-[closed=false]/main:hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] group-data-[closed=false]/main:active:scale-[0.985]"
                 >
                   {photoOf(m.name) ? (
-                    <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class="size-20 shrink-0 rounded-2xl bg-cream-100 object-cover" />
+                    <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class:list={["size-20 shrink-0 rounded-2xl bg-cream-100 object-cover", isSoldOut(m) && "opacity-50 grayscale"]} />
                   ) : (
                     <div class="grid size-20 shrink-0 place-items-center rounded-2xl bg-cream-100 text-xl font-semibold tracking-tight text-maroon-700">
                       {initials(m.name)}
                     </div>
                   )}
-                  <div class="min-w-0 flex-1">
-                    <button type="button" data-open class="text-left font-semibold leading-snug after:absolute after:inset-0 after:rounded-3xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-maroon-200">
+                  <div class:list={["min-w-0 flex-1", isSoldOut(m) && "opacity-60"]}>
+                    <button type="button" data-open aria-disabled={isSoldOut(m) ? "true" : undefined} class="text-left font-semibold leading-snug after:absolute after:inset-0 after:rounded-3xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-maroon-200">
                       {m.name.includes(" ") ? m.name.slice(0, m.name.lastIndexOf(" ") + 1) : ""}
                       <span class="whitespace-nowrap">
                         {m.name.slice(m.name.lastIndexOf(" ") + 1)}
@@ -214,9 +216,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                       </span>
                     </button>
                     {m.description && <p class="mt-0.5 line-clamp-1 text-sm text-stone-500">{m.description}</p>}
-                    <p class="mt-1 text-sm font-semibold text-maroon-700 tabular-nums">{rupiah(m.price)}</p>
+                    <p class="mt-1 text-sm font-semibold text-maroon-700 tabular-nums">{rupiah(startingPrice(m))}</p>
                   </div>
-                  <div class="relative z-10 shrink-0 group-data-[closed=true]/main:hidden">
+                  {isSoldOut(m) && (
+                    <span class="shrink-0 rounded-full bg-stone-100 px-3 py-1.5 text-sm font-medium text-stone-700 group-data-[closed=true]/main:hidden">Habis</span>
+                  )}
+                  <div class:list={["relative z-10 shrink-0 group-data-[closed=true]/main:hidden", isSoldOut(m) && "hidden"]}>
                     <button
                       type="button"
                       data-quick
@@ -376,6 +381,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       <div id="payload" hidden></div>
 
       <div class="sticky bottom-0 mt-5 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
+        <p id="cart-blocked" class="mb-3 text-center text-sm font-medium text-red-700" role="status" hidden>Ganti pilihan yang habis dulu, baru pesanan bisa dikirim.</p>
         <button id="submit" class="btn-primary h-14 w-full rounded-full text-base md:text-base">
           <svg id="spinner" viewBox="0 0 24 24" class="hidden size-5 animate-spin" fill="none" aria-hidden="true">
             <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity="0.25" stroke-width="3"></circle>
@@ -489,7 +495,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 </script>
 
 <script>
-  type Opt = { name: string; choices: string[] };
+  import { defaultChoice, optionExtra } from "../lib/menuOptions";
+
+  type Opt = { name: string; choices: string[]; extra?: Record<string, number>; soldOut?: string[] };
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[] };
   type Addon = { id: number; name: string; price: number };
   type Line = { id: number; qty: number; opts: string[]; addons: number[] };
@@ -511,7 +519,21 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const itemById = (id: number) => cat.menu.find((m) => m.id === id);
   const addonById = (id: number) => cat.addons.find((a) => a.id === id);
-  const unit = (l: Line) => (itemById(l.id)?.price ?? 0) + l.addons.reduce((s, a) => s + (addonById(a)?.price ?? 0), 0);
+  const unit = (l: Line) => {
+    const m = itemById(l.id);
+    return (m ? m.price + optionExtra(m.options, l.opts) : 0) + l.addons.reduce((s, a) => s + (addonById(a)?.price ?? 0), 0);
+  };
+  // Pilihan di keranjang yang sudah tidak bisa dipesan (mis. beans habis): pesan untuk pembeli, atau null.
+  const problem = (l: Line) => {
+    const m = itemById(l.id)!;
+    const i = m.options.findIndex((g, gi) => !g.choices.includes(l.opts[gi]));
+    if (i < 0) return null;
+    const g = m.options[i];
+    const c = l.opts[i];
+    if (!c) return `Pilih ${g.name.toLowerCase()} dulu. Ketuk untuk memilih.`;
+    if (!g.choices.length) return `${m.name} sedang habis. Hapus dari pesanan.`;
+    return `${c} ${g.soldOut?.includes(c) ? "sedang habis" : "sudah tidak tersedia"}. Ketuk untuk ganti.`;
+  };
   const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
   const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
 
@@ -522,11 +544,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   if (cartDay && cartDay !== DAY) sessionStorage.removeItem(CART_KEY);
   try {
     const raw = JSON.parse(sessionStorage.getItem(CART_KEY) ?? "[]") as Line[];
-    // Buang item yang sudah tidak tersedia / pilihan yang sudah berubah.
-    cart = raw.filter((l) => {
-      const m = itemById(l.id);
-      return m && m.options.every((g, i) => g.choices.includes(l.opts[i])) && l.addons.every((a) => addonById(a));
-    });
+    // Buang menu dan add on yang sudah tidak dijual. Pilihan yang habis tetap disimpan dan ditandai supaya pembeli tahu.
+    cart = raw.filter((l) => itemById(l.id) && l.addons.every((a) => addonById(a)));
   } catch {}
   const save = () => {
     sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
@@ -597,10 +616,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       .map((l, i) => {
         const m = itemById(l.id)!;
         const d = detail(l);
+        const warn = problem(l);
         return `<li class="flex items-center gap-3 py-4" data-i="${i}">
           <button type="button" data-edit class="min-w-0 flex-1 text-left" aria-label="Ubah ${esc(m.name)}">
             <span class="block font-semibold leading-snug">${esc(m.name)}</span>
             ${d ? `<span class="mt-0.5 block text-sm text-stone-500">${esc(d)}</span>` : ""}
+            ${warn ? `<span class="mt-1.5 flex items-start gap-1.5 rounded-xl bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-700"><span aria-hidden="true">!</span>${esc(warn)}</span>` : ""}
             <span class="mt-1 block text-sm font-semibold text-maroon-700 tabular-nums">${rp.format(unit(l) * l.qty)}</span>
           </button>
           <div class="flex shrink-0 items-center rounded-full bg-stone-100 p-1">
@@ -613,6 +634,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </li>`;
       })
       .join("");
+    const blocked = cart.some((l) => problem(l));
+    $<HTMLButtonElement>("submit").disabled = blocked;
+    $("cart-blocked").hidden = !blocked;
     if (!cart.length && cartSheet.open) closeSheet(cartSheet);
   }
 
@@ -707,7 +731,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   function openItem(id: number, index: number | null = null) {
     const m = itemById(id);
-    if (!m) return;
+    // Menu yang semua pilihannya habis tidak bisa diubah, cukup dihapus dari keranjang.
+    if (!m || m.options.some((g) => !g.choices.length)) return;
     const line = index === null ? null : cart[index];
     editing = { id, index, qty: line?.qty ?? 1 };
     const ph = $<HTMLImageElement>("is-photo");
@@ -723,8 +748,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
           <legend class="mb-2.5 text-sm font-semibold">${esc(g.name)}</legend>
           <div class="flex flex-wrap gap-2">${g.choices
             .map(
-              (c, ci) =>
-                `<label class="chip"><input type="radio" class="sr-only" name="o${gi}" value="${esc(c)}" ${(line ? line.opts[gi] === c : ci === 0) ? "checked" : ""}>${esc(c)}</label>`,
+              (c) =>
+                `<label class="chip"><input type="radio" class="sr-only" name="o${gi}" value="${esc(c)}" required ${c === (line && g.choices.includes(line.opts[gi]) ? line.opts[gi] : defaultChoice(g)) ? "checked" : ""}>${esc(c)}${g.extra?.[c] ? `<span class="opacity-60">+${short(g.extra[c])}</span>` : ""}</label>`,
             )
             .join("")}</div>
         </fieldset>`,
@@ -774,6 +799,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     const t = e.target as HTMLElement;
     const card = t.closest<HTMLElement>("[data-menu]");
     if (!card || mainEl.dataset.closed === "true") return;
+    if (card.hasAttribute("data-soldout") && !t.closest("[data-dec]")) return;
     const id = Number(card.dataset.menu);
     if (t.closest("[data-dec]")) {
       const i = cart.findLastIndex((l) => l.id === id);
@@ -807,7 +833,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const orderForm = $<HTMLFormElement>("order-form");
   orderForm.addEventListener("submit", (e) => {
-    if (!cart.length) {
+    if (!cart.length || cart.some((l) => problem(l))) {
       e.preventDefault();
       return;
     }
