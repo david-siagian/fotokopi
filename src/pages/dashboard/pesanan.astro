@@ -8,6 +8,8 @@ import { FILTERS, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
+import { withBeans } from "../../db/queries";
+import { optionError, repriceEdit, variantParts } from "../../lib/menuOptions";
 
 const db = getDb();
 const today = todayWIB();
@@ -82,7 +84,7 @@ if (Astro.request.method === "POST") {
     if (keep.length === 0) return fail("Pesanan tidak ditemukan.");
 
     const [menuRows, activeAddons, currentAddons] = await Promise.all([
-      db.select().from(menuItems),
+      db.select().from(menuItems).then((rows) => withBeans(db, rows, "staff")),
       db.select().from(addons).where(eq(addons.isActive, true)),
       db.select().from(saleAddons).where(inArray(saleAddons.saleId, keep.map((r) => r.id))),
     ]);
@@ -90,27 +92,32 @@ if (Astro.request.method === "POST") {
     const activeIds = new Set(activeAddons.map((a) => a.id));
 
     // Validasi semua baris dulu agar perubahan tidak tersimpan setengah.
-    const plans: { id: number; qty: number; variant: string | null; item: { menuItemId: number; itemName: string; itemPrice: number } | null; drop: number[]; add: typeof activeAddons }[] = [];
+    type Price = { itemPrice: number; optionExtra: number };
+    const plans: { id: number; qty: number; variant: string | null; item: { menuItemId: number; itemName: string } | null; price: Price | null; drop: number[]; add: typeof activeAddons }[] = [];
     for (const r of keep) {
       const qty = Number(form.get(`qty_${r.id}`));
       if (!Number.isInteger(qty) || qty < 1 || qty > 100) return fail(`Jumlah ${r.itemName} harus 1–100.`);
       let variant = r.variant;
       // Ganti menu: harus item aktif; harga mengikuti menu baru. Item lama (walau nonaktif) boleh tetap.
       const pickedId = Number(form.get(`item_${r.id}`) || 0) || null;
-      let swap: { menuItemId: number; itemName: string; itemPrice: number } | null = null;
+      let swap: { menuItemId: number; itemName: string } | null = null;
+      let price: Price | null = null;
       let item = r.menuItemId !== null ? menuById.get(r.menuItemId) : undefined;
       if (pickedId !== r.menuItemId) {
         const next = pickedId !== null ? menuById.get(pickedId) : undefined;
         if (!next || !next.isActive) return fail("Menu yang dipilih tidak ditemukan atau tidak aktif.");
-        swap = { menuItemId: next.id, itemName: next.name, itemPrice: next.price };
+        swap = { menuItemId: next.id, itemName: next.name };
+        price = { itemPrice: next.price, optionExtra: 0 };
         item = next;
         variant = null;
       }
       if (item && item.options.length && (swap || form.has(`opt_${r.id}_0`))) {
         const chosen = item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? ""));
-        const bad = item.options.findIndex((g, i) => !g.choices.includes(chosen[i]));
-        if (bad >= 0) return fail(`Pilih ${item.options[bad].name.toLowerCase()} untuk ${item.name}.`);
+        // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
+        const bad = optionError(item, chosen, swap ? undefined : variantParts(r.variant, item.options.length));
+        if (bad) return fail(bad);
         variant = chosen.join(" · ");
+        price = repriceEdit(r, item, chosen);
       }
       const wanted = new Set(form.getAll(`addon_${r.id}`).map(Number));
       const have = currentAddons.filter((a) => a.saleId === r.id);
@@ -120,6 +127,7 @@ if (Astro.request.method === "POST") {
         qty,
         variant,
         item: swap,
+        price,
         // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
         drop: have.filter((a) => a.addonId !== null && activeIds.has(a.addonId) && !wanted.has(a.addonId)).map((a) => a.id),
         add: activeAddons.filter((a) => wanted.has(a.id) && !haveIds.has(a.id)),
@@ -127,7 +135,7 @@ if (Astro.request.method === "POST") {
     }
 
     for (const p of plans) {
-      await db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item }).where(eq(sales.id, p.id));
+      await db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id));
       if (p.drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, p.drop));
       if (p.add.length) {
         await db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })));

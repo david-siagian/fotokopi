@@ -22,3 +22,23 @@ export function optionError(item: { name: string; options: MenuOptionGroup[] }, 
   if (g.choices.length === 0) return `${item.name} sedang habis.`;
   return `Pilih ${g.name.toLowerCase()} untuk ${item.name}.`;
 }
+
+/** Bagian varian lama per grup pilihan, atau [] bila jumlah grupnya sudah tidak sama. */
+export function variantParts(variant: string | null, groups: number): string[] {
+  const parts = (variant ?? "").split(" · ");
+  return variant && parts.length === groups ? parts : [];
+}
+
+type PricedRow = { menuItemId: number | null; variant: string | null; itemPrice: number; optionExtra: number };
+
+/**
+ * Harga baru saat baris pesanan diedit, atau null bila harga tetap.
+ * Tambahan harga lama dipertahankan selama pilihan bertarif (beans) tidak diganti.
+ */
+export function repriceEdit(row: PricedRow, item: { id: number; price: number; options: MenuOptionGroup[] }, chosen: string[]) {
+  const extra = optionExtra(item.options, chosen);
+  if (item.id !== row.menuItemId) return { itemPrice: item.price + extra, optionExtra: extra };
+  const old = variantParts(row.variant, item.options.length);
+  if (!item.options.some((g, i) => g.extra && chosen[i] !== old[i])) return null;
+  return { itemPrice: row.itemPrice - row.optionExtra + extra, optionExtra: extra };
+}
