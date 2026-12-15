@@ -133,7 +133,9 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
           <section class:list={["card overflow-hidden", !m.isActive && "opacity-60"]}>
             <div class="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3">
               <h2 class="font-semibold">{m.name}</h2>
-              <button type="button" class="btn-secondary" data-sheet-open={`recipe-sheet-${m.id}`}>Ubah</button>
+              <button type="button" class="btn-secondary w-11 px-0" data-sheet-open={`recipe-sheet-${m.id}`} aria-label="Ubah" title="Ubah">
+                <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+              </button>
             </div>
             <ul class="divide-y divide-stone-100">
               {list.length === 0 && <li class="px-4 py-4 text-sm text-stone-500">Belum ada resep.</li>}
@@ -179,7 +181,10 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
             <div class="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3">
               <h3 class="font-semibold">{t.name}</h3>
               <div class="flex items-center gap-1.5">
-                <button type="button" class="btn-secondary" data-sheet-open={`trial-sheet-${t.id}`}>Ubah</button>
+                <a href={`/dashboard/menu?rilis=${t.id}`} class="btn-primary" title="Rilis ke menu">Rilis</a>
+                <button type="button" class="btn-secondary w-11 px-0" data-sheet-open={`trial-sheet-${t.id}`} aria-label="Ubah" title="Ubah">
+                  <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+                </button>
                 <DeleteButton intent="delete_trial" id={t.id} title="Hapus coba-coba?" detail={t.name} icon />
               </div>
             </div>
