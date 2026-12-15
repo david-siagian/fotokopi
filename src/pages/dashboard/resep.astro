@@ -73,6 +73,7 @@ if (Astro.request.method === "POST") {
     } else {
       const values = {
         name: title.slice(0, 60),
+        description: String(form.get("description") ?? "").trim().slice(0, 500) || null,
         notes: String(form.get("notes") ?? "").trim().slice(0, 1000) || null,
         result: String(form.get("result") ?? "").trim().slice(0, 2000) || null,
       };
@@ -182,6 +183,7 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
                 <DeleteButton intent="delete_trial" id={t.id} title="Hapus coba-coba?" detail={t.name} icon />
               </div>
             </div>
+            {t.description && <p class="whitespace-pre-line border-b border-stone-100 px-4 py-3 text-sm text-stone-600">{t.description}</p>}
             <ul class="divide-y divide-stone-100">
               {list.length === 0 && <li class="px-4 py-4 text-sm text-stone-500">Belum ada bahan.</li>}
               {list.map((r) => (
@@ -210,7 +212,7 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
   </div>
 
   {
-    [{ id: 0, name: "", notes: null, result: null } as { id: number; name: string; notes: string | null; result: string | null }, ...trials].map((t) => (
+    [{ id: 0, name: "", description: null, notes: null, result: null } as { id: number; name: string; description: string | null; notes: string | null; result: string | null }, ...trials].map((t) => (
       <Sheet id={`trial-sheet-${t.id || "new"}`} title={t.id ? `Coba-Coba ${t.name}` : "Coba-Coba Baru"}>
         <form method="post" class="space-y-4" data-recipe-form>
           <input type="hidden" name="intent" value="save_trial" />
@@ -218,6 +220,10 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
           <div>
             <label class="label" for={`t-name-${t.id}`}>Nama menu</label>
             <input class="input" id={`t-name-${t.id}`} name="title" value={t.name} maxlength="60" placeholder="Mis. Es Kopi Pandan" required />
+          </div>
+          <div>
+            <label class="label" for={`t-desc-${t.id}`}>Deskripsi <span class="font-normal text-stone-400">(opsional)</span></label>
+            <textarea class="input" id={`t-desc-${t.id}`} name="description" rows="2" maxlength="500" placeholder="Jelaskan menu barunya, mis. rasa, konsep, target pembeli">{t.description ?? ""}</textarea>
           </div>
           <p class="text-sm text-stone-500">Takaran untuk 1 porsi.</p>
           <div class="space-y-2" data-rows>
