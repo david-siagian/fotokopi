@@ -1,11 +1,15 @@
 ---
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import Sheet from "../../components/Sheet.astro";
+import DeleteButton from "../../components/DeleteButton.astro";
+import BeanPicker from "../../components/menu/BeanPicker.astro";
+import BeanFields from "../../components/menu/BeanFields.astro";
 import { rupiah } from "../../lib/format";
 import { getDb } from "../../db/client";
-import { addons, menuItems, trialRecipes, type MenuOptionGroup } from "../../db/schema";
+import { addons, beans, menuBeans, menuItems, trialRecipes, type MenuOptionGroup } from "../../db/schema";
+import { BEANS_GROUP } from "../../lib/menuOptions";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 
 const db = getDb();
@@ -17,6 +21,7 @@ function parseOptions(text: string): MenuOptionGroup[] | string {
     const idx = line.indexOf(":");
     if (idx < 1) return `Format pilihan salah: "${line}". Gunakan "Nama: pilihan1, pilihan2".`;
     const name = line.slice(0, idx).trim();
+    if (name.toLowerCase() === BEANS_GROUP.toLowerCase()) return "Hapus baris Beans dari pilihan varian. Beans sekarang dicentang di bawahnya.";
     const choices = line.slice(idx + 1).split(",").map((c) => c.trim()).filter(Boolean);
     if (!choices.length) return `Pilihan untuk "${name}" kosong.`;
     groups.push({ name, choices: [...new Set(choices)] });
@@ -32,6 +37,11 @@ const MenuInput = z.object({
   sortOrder: z.coerce.number().int().min(0).max(999),
   options: z.string().max(1000),
   isActive: z.boolean(),
+});
+const BeanInput = z.object({
+  name: z.string().trim().min(1, "Nama beans wajib diisi").max(60),
+  surcharge: z.coerce.number().int("Tambahan harga harus bilangan bulat").min(0, "Tambahan harga tidak boleh negatif").max(1_000_000),
+  sortOrder: z.coerce.number().int().min(0).max(999),
 });
 const AddonInput = z.object({
   name: z.string().trim().min(1, "Nama add on wajib diisi").max(60),
@@ -67,10 +77,37 @@ if (Astro.request.method === "POST") {
         options,
         isActive: parsed.data.isActive,
       };
-      if (intent === "create_menu") await db.insert(menuItems).values(values);
-      else await db.update(menuItems).set(values).where(eq(menuItems.id, id));
+      const menuId = intent === "create_menu" ? (await db.insert(menuItems).values(values).returning({ id: menuItems.id }))[0].id : id;
+      if (intent === "save_menu") await db.update(menuItems).set(values).where(eq(menuItems.id, id));
+      // Beans yang dijual di menu ini: centang di form menggantikan daftar lama.
+      const beanIds = [...new Set(form.getAll("bean_ids").map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+      await db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId));
+      if (beanIds.length) await db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId }))).onConflictDoNothing();
       setFlash(Astro.cookies, { type: "success", message: `Menu "${values.name}" tersimpan.` });
     }
+  } else if (intent === "save_bean" || intent === "create_bean") {
+    const parsed = BeanInput.safeParse({ name: form.get("name"), surcharge: form.get("surcharge") || 0, sortOrder: form.get("sort_order") || 0 });
+    const taken = parsed.success
+      ? await db.select({ id: beans.id }).from(beans).where(and(eq(beans.name, parsed.data.name), ne(beans.id, intent === "save_bean" ? id : 0)))
+      : [];
+    if (!parsed.success) {
+      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+    } else if (taken.length) {
+      setFlash(Astro.cookies, { type: "error", message: `Beans "${parsed.data.name}" sudah ada.` });
+    } else {
+      if (intent === "create_bean") await db.insert(beans).values(parsed.data);
+      else await db.update(beans).set(parsed.data).where(eq(beans.id, id));
+      setFlash(Astro.cookies, { type: "success", message: `Beans "${parsed.data.name}" tersimpan.` });
+    }
+  } else if (intent === "toggle_bean") {
+    // Tersedia/Habis: langsung berlaku tanpa konfirmasi, cukup ketuk lagi untuk membalikkan.
+    const [bean] = await db.select().from(beans).where(eq(beans.id, id));
+    if (bean) await db.update(beans).set({ isAvailable: !bean.isAvailable }).where(eq(beans.id, id));
+    return Astro.redirect(`/dashboard/menu#bean-${id}`);
+  } else if (intent === "delete_bean") {
+    await db.delete(menuBeans).where(eq(menuBeans.beanId, id));
+    const [gone] = await db.delete(beans).where(eq(beans.id, id)).returning({ name: beans.name });
+    if (gone) setFlash(Astro.cookies, { type: "success", message: `Beans "${gone.name}" dihapus. Pesanan lama tetap mencatat namanya.` });
   } else if (intent === "save_addon" || intent === "create_addon") {
     const parsed = AddonInput.safeParse({
       name: form.get("name"),
@@ -92,10 +129,15 @@ const flash = takeFlash(Astro.cookies);
 // Dari tombol Rilis di Resep > Coba-Coba: isi form Tambah Menu dengan data coba-coba.
 const rilisId = Number(Astro.url.searchParams.get("rilis")) || 0;
 const [rilis] = rilisId ? await db.select().from(trialRecipes).where(eq(trialRecipes.id, rilisId)) : [];
-const [menu, addonList] = await Promise.all([
+const [menu, addonList, beanList, links] = await Promise.all([
   db.select().from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
   db.select().from(addons).orderBy(asc(addons.name)),
+  db.select().from(beans).orderBy(asc(beans.sortOrder), asc(beans.name)),
+  db.select().from(menuBeans),
 ]);
+const beansOf = (menuId: number) => new Set(links.filter((l) => l.menuItemId === menuId).map((l) => l.beanId));
+const menusOf = (beanId: number) => menu.filter((m) => links.some((l) => l.beanId === beanId && l.menuItemId === m.id));
+const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
 ---
 
 <Layout title="Menu & Add On" flash={flash}>
@@ -105,6 +147,7 @@ const [menu, addonList] = await Promise.all([
       <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Menu & Add On</h1>
     </div>
     <div class="hidden gap-2 md:flex">
+      <button type="button" class="btn-secondary" data-sheet-open="bean-new-sheet">+ Beans</button>
       <button type="button" class="btn-secondary" data-sheet-open="addon-new-sheet">+ Add On</button>
       <button type="button" class="btn-primary" data-sheet-open="menu-new-sheet">+ Menu</button>
     </div>
@@ -125,10 +168,48 @@ const [menu, addonList] = await Promise.all([
               <span class="min-w-0">
                 <span class="block font-semibold">{m.name}{!m.isActive && <span class="ml-2 rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600">Nonaktif</span>}</span>
                 {m.description && <span class="block text-sm text-stone-500">{m.description}</span>}
-                {m.options.length > 0 && <span class="mt-0.5 block text-xs text-stone-400">{m.options.map((o) => o.name).join(" · ")}</span>}
+                {(m.options.length > 0 || beansOf(m.id).size > 0) && (
+                  <span class="mt-0.5 block text-xs text-stone-500">{[...m.options.map((o) => o.name), ...(beansOf(m.id).size ? [BEANS_GROUP] : [])].join(" · ")}</span>
+                )}
               </span>
               <span class="shrink-0 font-semibold tabular-nums">{rupiah(m.price)}</span>
             </button>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section class="mb-6">
+    <h2 class="text-lg font-semibold">Beans</h2>
+    <p class="mb-2 text-sm text-stone-500">Ketuk status untuk menandai habis. Beans yang habis tidak tampil di halaman pesan.</p>
+    <ul class="card divide-y divide-stone-100 overflow-hidden">
+      {beanList.length === 0 && <li class="px-4 py-8 text-center text-stone-500">Belum ada beans. Tambahkan, lalu centang di menu yang memakainya.</li>}
+      {
+        beanList.map((b) => (
+          <li id={`bean-${b.id}`} class="flex scroll-mt-24 items-center gap-2 pr-3">
+            <button type="button" data-sheet-open={`bean-sheet-${b.id}`} class="flex min-w-0 flex-1 flex-col items-start px-4 py-3 text-left hover:bg-stone-50">
+              <span class:list={["font-semibold", !b.isAvailable && "text-stone-500 line-through decoration-stone-300"]}>{b.name}</span>
+              <span class="text-sm text-stone-500">
+                <span class:list={["tabular-nums", b.surcharge > 0 && "font-medium text-maroon-700"]}>{surchargeLabel(b.surcharge)}</span>
+                {" · "}
+                {menusOf(b.id).length ? menusOf(b.id).map((m) => m.name).join(", ") : "belum dipakai di menu"}
+              </span>
+            </button>
+            <form method="post" class="shrink-0">
+              <input type="hidden" name="intent" value="toggle_bean" />
+              <input type="hidden" name="id" value={b.id} />
+              <button
+                class:list={[
+                  "inline-flex min-h-11 min-w-24 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none active:scale-95",
+                  b.isAvailable ? "bg-stone-100 text-stone-700 hover:bg-stone-200" : "bg-red-50 text-red-700 ring-1 ring-red-200 hover:bg-red-100",
+                ]}
+                aria-label={b.isAvailable ? `${b.name} tersedia. Tandai habis` : `${b.name} habis. Tandai tersedia`}
+              >
+                <span class:list={["size-2 rounded-full", b.isAvailable ? "bg-emerald-600" : "bg-red-600"]} aria-hidden="true"></span>
+                {b.isAvailable ? "Tersedia" : "Habis"}
+              </button>
+            </form>
           </li>
         ))
       }
@@ -157,6 +238,7 @@ const [menu, addonList] = await Promise.all([
   <Sheet id="add-choice-sheet" title="Tambah">
     <div class="grid gap-3">
       <button type="button" class="btn-primary w-full" data-sheet-open="menu-new-sheet">Menu Baru</button>
+      <button type="button" class="btn-secondary w-full" data-sheet-open="bean-new-sheet">Beans Baru</button>
       <button type="button" class="btn-secondary w-full" data-sheet-open="addon-new-sheet">Add On Baru</button>
     </div>
   </Sheet>
@@ -185,8 +267,9 @@ const [menu, addonList] = await Promise.all([
       </div>
       <div>
         <label class="label" for="new-opt">Pilihan varian <span class="font-normal text-stone-400">(opsional, satu grup per baris)</span></label>
-        <textarea class="input font-mono text-xs" id="new-opt" name="options" rows="3" placeholder="Penyajian: Hot, Iced&#10;Beans: Sissyphus Blend, Machoffee"></textarea>
+        <textarea class="input font-mono text-xs" id="new-opt" name="options" rows="2" placeholder="Penyajian: Hot, Iced"></textarea>
       </div>
+      <BeanPicker beans={beanList} picked={new Set()} />
       <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
         <button class="btn-primary w-full">Tambah Menu</button>
       </div>
@@ -238,8 +321,9 @@ const [menu, addonList] = await Promise.all([
             <label class="label" for={`m-opt-${m.id}`}>
               Pilihan varian <span class="font-normal text-stone-400">(satu grup per baris)</span>
             </label>
-            <textarea class="input font-mono text-xs" id={`m-opt-${m.id}`} name="options" rows="3" placeholder="Penyajian: Hot, Iced">{optionsToText(m.options)}</textarea>
+            <textarea class="input font-mono text-xs" id={`m-opt-${m.id}`} name="options" rows="2" placeholder="Penyajian: Hot, Iced">{optionsToText(m.options)}</textarea>
           </div>
+          <BeanPicker beans={beanList} picked={beansOf(m.id)} />
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" name="is_active" checked={m.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif dijual
           </label>
@@ -247,6 +331,35 @@ const [menu, addonList] = await Promise.all([
             <button class="btn-primary w-full">Simpan</button>
           </div>
         </form>
+      </Sheet>
+    ))
+  }
+
+  <Sheet id="bean-new-sheet" title="Tambah Beans">
+    <form method="post" class="space-y-4">
+      <input type="hidden" name="intent" value="create_bean" />
+      <BeanFields id="new-bean" sortOrder={beanList.length + 1} />
+      <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+        <button class="btn-primary w-full">Tambah Beans</button>
+      </div>
+    </form>
+  </Sheet>
+
+  {
+    beanList.map((b) => (
+      <Sheet id={`bean-sheet-${b.id}`} title="Ubah Beans">
+        <form method="post" class="space-y-4">
+          <input type="hidden" name="intent" value="save_bean" />
+          <input type="hidden" name="id" value={b.id} />
+          <BeanFields id={`bean-${b.id}-f`} name={b.name} surcharge={b.surcharge} sortOrder={b.sortOrder} />
+          <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            <button class="btn-primary w-full">Simpan</button>
+          </div>
+        </form>
+        <div class="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-stone-50 px-4 py-2">
+          <p class="text-sm text-stone-600">Hapus dari daftar dan dari semua menu.</p>
+          <DeleteButton intent="delete_bean" id={b.id} title="Hapus beans?" detail={b.name} icon />
+        </div>
       </Sheet>
     ))
   }

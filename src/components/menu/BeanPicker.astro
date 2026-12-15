@@ -1,0 +1,30 @@
+---
+// Centang beans yang dijual di sebuah menu (lembar Tambah Menu dan Ubah Menu).
+import { rupiah } from "../../lib/format";
+
+interface Props {
+  beans: { id: number; name: string; surcharge: number; isAvailable: boolean }[];
+  picked: Set<number>;
+}
+const { beans, picked } = Astro.props;
+---
+
+<fieldset>
+  <legend class="label">Beans <span class="font-normal text-stone-400">(opsional)</span></legend>
+  {
+    beans.length === 0 ? (
+      <p class="text-sm text-stone-500">Belum ada beans. Tambahkan di bagian Beans, lalu centang di sini.</p>
+    ) : (
+      <div class="flex flex-wrap gap-2">
+        {beans.map((b) => (
+          <label class="chip">
+            <input type="checkbox" class="sr-only" name="bean_ids" value={b.id} checked={picked.has(b.id)} />
+            {b.name}
+            {b.surcharge > 0 && <span class="opacity-70 tabular-nums">+{rupiah(b.surcharge)}</span>}
+            {!b.isAvailable && <span class="opacity-70">· habis</span>}
+          </label>
+        ))}
+      </div>
+    )
+  }
+</fieldset>
