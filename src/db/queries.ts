@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { addons, capitalExpenses, menuItems, saleAddons, sales, settings, type ExpenseCategory } from "./schema";
 import { DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
@@ -10,14 +10,21 @@ export type SaleRow = typeof sales.$inferSelect & {
   total: number;
 };
 
-export async function getSalesByDate(db: Db, date: string): Promise<SaleRow[]> {
+/** Pesanan aktif (belum dibatalkan) pada satu tanggal. */
+export const getSalesByDate = (db: Db, date: string) => salesByDate(db, date, false);
+
+/** Pesanan yang dibatalkan pada satu tanggal, untuk filter Batal. */
+export const getCancelledByDate = (db: Db, date: string) => salesByDate(db, date, true);
+
+async function salesByDate(db: Db, date: string, cancelled: boolean): Promise<SaleRow[]> {
+  const where = and(eq(sales.saleDate, date), cancelled ? isNotNull(sales.cancelledAt) : isNull(sales.cancelledAt));
   const [rows, addonRows] = await Promise.all([
-    db.select().from(sales).where(eq(sales.saleDate, date)).orderBy(asc(sales.createdAt), asc(sales.id)),
+    db.select().from(sales).where(where).orderBy(asc(sales.createdAt), asc(sales.id)),
     db
       .select({ saleId: saleAddons.saleId, id: saleAddons.addonId, name: saleAddons.addonName, price: saleAddons.addonPrice })
       .from(saleAddons)
       .innerJoin(sales, eq(sales.id, saleAddons.saleId))
-      .where(eq(sales.saleDate, date)),
+      .where(where),
   ]);
 
   const bySale = new Map<number, { id: number | null; name: string; price: number }[]>();
@@ -102,7 +109,7 @@ export function pendingOrdersQuery(db: Db, date: string) {
   return db
     .select({ n: sql<number>`count(distinct lower(trim(${sales.buyerName})))` })
     .from(sales)
-    .where(and(eq(sales.saleDate, date), isNull(sales.readyAt)));
+    .where(and(eq(sales.saleDate, date), isNull(sales.readyAt), isNull(sales.cancelledAt)));
 }
 
 export async function countPendingOrders(db: Db, date: string) {
@@ -187,12 +194,12 @@ export async function getRecap(db: Db): Promise<RecapRow[]> {
     with s as (
       select sale_date as d, count(*) as trx, sum(qty) as cups, sum(item_price * qty) as item_rev,
         sum(case when paid_at is null then item_price * qty else 0 end) as item_unpaid
-      from sales group by sale_date
+      from sales where cancelled_at is null group by sale_date
     ),
     a as (
       select s.sale_date as d, sum(sa.addon_price * s.qty) as addon_rev,
         sum(case when s.paid_at is null then sa.addon_price * s.qty else 0 end) as addon_unpaid
-      from sale_addons sa join sales s on s.id = sa.sale_id group by s.sale_date
+      from sale_addons sa join sales s on s.id = sa.sale_id where s.cancelled_at is null group by s.sale_date
     ),
     e as (
       select expense_date as d, sum(amount) as capital from capital_expenses group by expense_date
@@ -292,6 +299,6 @@ export async function saveOrderLimit(db: Db, limit: number | null) {
 
 /** Total cup (jumlah qty) pada satu tanggal. */
 export async function countCups(db: Db, date: string): Promise<number> {
-  const [row] = await db.select({ n: sql<number>`coalesce(sum(${sales.qty}), 0)` }).from(sales).where(eq(sales.saleDate, date));
+  const [row] = await db.select({ n: sql<number>`coalesce(sum(${sales.qty}), 0)` }).from(sales).where(and(eq(sales.saleDate, date), isNull(sales.cancelledAt)));
   return Number(row?.n ?? 0);
 }

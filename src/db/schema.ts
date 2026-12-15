@@ -109,6 +109,8 @@ export const sales = sqliteTable(
     paidAt: integer("paid_at", { mode: "timestamp" }),
     /** Waktu pesanan siap; null = belum siap. */
     readyAt: integer("ready_at", { mode: "timestamp" }),
+    /** Waktu pesanan dibatalkan; null = aktif. Pesanan batal tidak dihitung di mana pun. */
+    cancelledAt: integer("cancelled_at", { mode: "timestamp" }),
     createdAt: createdAt(),
   },
   (t) => [index("sales_sale_date_idx").on(t.saleDate)],

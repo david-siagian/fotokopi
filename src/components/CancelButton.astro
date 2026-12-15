@@ -1,0 +1,31 @@
+---
+// Tombol batal pesanan dengan konfirmasi StatusConfirm (nada "cancel"). Pesanan batal bisa dipulihkan.
+interface Props {
+  intent: string;
+  /** Satu baris (`id`) atau satu pesanan berisi beberapa baris (`ids`). */
+  id?: number;
+  ids?: number[];
+  detail: string;
+  anchor?: string;
+}
+const { intent, id, ids, detail, anchor } = Astro.props;
+---
+
+<form
+  method="post"
+  data-status-tone="cancel"
+  data-status-title="Batalkan pesanan?"
+  data-status-detail={detail}
+  data-status-ok="Ya, batalkan"
+  data-status-no="Tidak"
+>
+  <input type="hidden" name="intent" value={intent} />
+  {ids ? <input type="hidden" name="ids" value={ids.join(",")} /> : <input type="hidden" name="id" value={id} />}
+  {anchor && <input type="hidden" name="anchor" value={anchor} />}
+  <button class="btn-secondary w-11 px-0 text-red-700 hover:bg-red-50" aria-label="Batalkan pesanan" title="Batalkan">
+    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M5.6 5.6l12.8 12.8" />
+    </svg>
+  </button>
+</form>

@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { addons, menuItems, saleAddons, sales } from "../db/schema";
@@ -85,7 +85,7 @@ export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
 export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   const id = Number(form.get("id"));
   const parsed = parseSaleForm(form);
-  const current = Number.isInteger(id) && id > 0 ? await db.query.sales.findFirst({ where: eq(sales.id, id) }) : undefined;
+  const current = Number.isInteger(id) && id > 0 ? await db.query.sales.findFirst({ where: and(eq(sales.id, id), isNull(sales.cancelledAt)) }) : undefined;
   if (!parsed.success) return fail(firstIssue(parsed.error));
   if (!current) return fail("Penjualan tidak ditemukan.");
 
@@ -136,9 +136,14 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   return { flash: { type: "success", message: `Penjualan ${input.buyerName} diperbarui.` }, redirectDate };
 }
 
-export async function deleteSale(db: Db, form: FormData): Promise<SaleResult> {
+export async function cancelSale(db: Db, form: FormData): Promise<SaleResult> {
   const id = Number(form.get("id"));
   if (!Number.isInteger(id) || id <= 0) return { flash: null };
-  await db.delete(sales).where(eq(sales.id, id));
-  return { flash: { type: "success", message: "Penjualan dihapus." } };
+  const [row] = await db
+    .update(sales)
+    .set({ cancelledAt: new Date() })
+    .where(and(eq(sales.id, id), isNull(sales.cancelledAt)))
+    .returning({ buyerName: sales.buyerName, itemName: sales.itemName });
+  if (!row) return { flash: null };
+  return { flash: { type: "success", message: `${row.itemName} milik ${row.buyerName} dibatalkan. Pulihkan lewat Pesanan → Batal.` } };
 }
