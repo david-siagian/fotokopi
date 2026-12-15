@@ -301,6 +301,16 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     if (list && nextList) list.replaceWith(document.importNode(nextList, true));
   }
 
+  // Di HP baris filter bisa lebih lebar dari layar: geser agar filter aktif (mis. Batal) terlihat.
+  function revealActiveFilter() {
+    const row = document.querySelector<HTMLElement>('[data-live="filters"]');
+    const chip = row?.querySelector<HTMLElement>("[aria-current]");
+    if (!row || !chip) return;
+    const overflow = chip.getBoundingClientRect().right - row.getBoundingClientRect().right;
+    if (overflow > 0) row.scrollLeft += overflow + 16;
+  }
+  revealActiveFilter();
+
   async function fetchPage(url: string): Promise<Document | null> {
     try {
       const res = await fetch(url, { credentials: "same-origin" });
@@ -338,6 +348,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       const next = doc.getElementById(card.id) ?? allDoc?.getElementById(card.id);
       if (next) syncCard(card, next);
     });
+    revealActiveFilter();
     if (focusedId) document.querySelector<HTMLElement>(`[data-ready-id="${focusedId}"]`)?.focus();
   }
 
