@@ -1,8 +1,15 @@
 import { sql } from "drizzle-orm";
-import { integer, real, sqliteTable, text, index } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, real, sqliteTable, text, index } from "drizzle-orm/sqlite-core";
 
-/** Grup pilihan untuk sebuah menu, mis. { name: "Beans", choices: ["Sissyphus Blend", "Machoffee"] } */
-export type MenuOptionGroup = { name: string; choices: string[] };
+/** Grup pilihan untuk sebuah menu, mis. { name: "Penyajian", choices: ["Hot", "Iced"] }. */
+export type MenuOptionGroup = {
+  name: string;
+  choices: string[];
+  /** Tambahan harga per pilihan (hanya grup Beans dari daftar beans). */
+  extra?: Record<string, number>;
+  /** Pilihan yang tersambung ke menu tapi sedang habis. */
+  soldOut?: string[];
+};
 
 const createdAt = () =>
   integer("created_at", { mode: "timestamp" })
@@ -43,6 +50,29 @@ export const addons = sqliteTable("addons", {
   price: integer("price").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
 });
+
+export const beans = sqliteTable("beans", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull().unique(),
+  /** Tambahan harga di atas harga menu; 0 = beans standar. */
+  surcharge: integer("surcharge").notNull().default(0),
+  isAvailable: integer("is_available", { mode: "boolean" }).notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+/** Beans yang dijual di sebuah menu. */
+export const menuBeans = sqliteTable(
+  "menu_beans",
+  {
+    menuItemId: integer("menu_item_id")
+      .notNull()
+      .references(() => menuItems.id, { onDelete: "cascade" }),
+    beanId: integer("bean_id")
+      .notNull()
+      .references(() => beans.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.menuItemId, t.beanId] })],
+);
 
 /** Resep: satu baris = satu bahan beserta takarannya untuk 1 porsi menu. */
 export const recipeItems = sqliteTable(
@@ -109,6 +139,8 @@ export const sales = sqliteTable(
     paidAt: integer("paid_at", { mode: "timestamp" }),
     /** Waktu pesanan siap; null = belum siap. */
     readyAt: integer("ready_at", { mode: "timestamp" }),
+    /** Tambahan harga varian (mis. beans premium) yang sudah termasuk di itemPrice. */
+    optionExtra: integer("option_extra").notNull().default(0),
     /** Waktu pesanan dibatalkan; null = aktif. Pesanan batal tidak dihitung di mana pun. */
     cancelledAt: integer("cancelled_at", { mode: "timestamp" }),
     createdAt: createdAt(),

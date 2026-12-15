@@ -3,11 +3,13 @@
 import Sheet from "../Sheet.astro";
 import DateField from "../DateField.astro";
 import { rupiah } from "../../lib/format";
+import OptionSelect from "./OptionSelect.astro";
+import type { MenuOptionGroup } from "../../db/schema";
 
 interface Props {
   date: string;
   maxDate: string;
-  menu: { id: number; name: string; price: number; options: { name: string; choices: string[] }[] }[];
+  menu: { id: number; name: string; price: number; options: MenuOptionGroup[] }[];
   addonList: { id: number; name: string; price: number }[];
   title?: string;
 }
@@ -39,15 +41,11 @@ const { date, maxDate, menu, addonList, title = "Tambah Penjualan" } = Astro.pro
           m.options.length > 0 ? (
             <fieldset class="grid grid-cols-2 gap-3" data-options-for={m.id} hidden>
               {m.options.map((g, i) => (
-                <div>
+                <div class:list={[g.extra && "col-span-2"]}>
                   <label class="label" for={`opt_${m.id}_${i}`}>
                     {g.name}
                   </label>
-                  <select class="input" id={`opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`} required disabled>
-                    {g.choices.map((c) => (
-                      <option value={c}>{c}</option>
-                    ))}
-                  </select>
+                  <OptionSelect id={`opt_${m.id}_${i}`} name={`opt_${m.id}_${i}`} group={g} />
                 </div>
               ))}
             </fieldset>
@@ -121,7 +119,11 @@ const { date, maxDate, menu, addonList, title = "Tambah Penjualan" } = Astro.pro
         fs.hidden = !active;
         fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
       });
-      const base = Number(item.selectedOptions[0]?.dataset.price ?? 0);
+      const options = [...form.querySelectorAll<HTMLSelectElement>("[data-options-for] select:enabled")].reduce(
+        (n, s) => n + Number(s.selectedOptions[0]?.dataset.extra ?? 0),
+        0,
+      );
+      const base = Number(item.selectedOptions[0]?.dataset.price ?? 0) + options;
       const extra = [...form.querySelectorAll<HTMLInputElement>("input[name=addon_ids]:checked")].reduce(
         (n, c) => n + Number(c.dataset.price ?? 0),
         0,

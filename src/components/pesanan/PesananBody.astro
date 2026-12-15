@@ -25,7 +25,7 @@ const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}
 const [rows, cancelledRows, menu, addonList] = await Promise.all([
   getSalesByDate(db, date),
   getCancelledByDate(db, date),
-  getActiveMenu(db),
+  getActiveMenu(db, "staff"),
   getActiveAddons(db),
 ]);
 const orders = groupOrders(rows);
@@ -218,8 +218,8 @@ const statusStyle: Record<OrderStatus, string> = {
                       </span>
                       <span class="min-w-0 py-1.5 transition group-has-checked:text-stone-400 group-has-checked:line-through">
                         <span class="font-medium tabular-nums">{r.qty}×</span> {r.itemName}
-                        {r.variant && <span class="text-stone-500 group-has-checked:text-stone-400"> ({r.variant})</span>}
-                        {r.addons.length > 0 && <span class="text-stone-500 group-has-checked:text-stone-400"> + {r.addons.map((a) => a.name).join(", ")}</span>}
+                        {r.variant && <span class="text-stone-700 group-has-checked:text-stone-400"> ({r.variant})</span>}
+                        {r.addons.length > 0 && <span class="text-stone-700 group-has-checked:text-stone-400"> + {r.addons.map((a) => a.name).join(", ")}</span>}
                       </span>
                     </label>
                   </li>
@@ -230,8 +230,8 @@ const statusStyle: Record<OrderStatus, string> = {
                 {o.rows.map((r) => (
                   <li>
                     <span class="font-medium tabular-nums">{r.qty}×</span> {r.itemName}
-                    {r.variant && <span class="text-stone-500"> ({r.variant})</span>}
-                    {r.addons.length > 0 && <span class="text-stone-500"> + {r.addons.map((a) => a.name).join(", ")}</span>}
+                    {r.variant && <span class="text-stone-700"> ({r.variant})</span>}
+                    {r.addons.length > 0 && <span class="text-stone-700"> + {r.addons.map((a) => a.name).join(", ")}</span>}
                   </li>
                 ))}
               </ul>
