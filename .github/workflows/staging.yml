@@ -51,6 +51,9 @@ jobs:
           sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.jsonc
           grep -q "$ID" wrangler.jsonc
 
+      - name: Cek foreign key produksi (sementara)
+        run: npx wrangler d1 execute fotokopi-db --config wrangler.jsonc --remote --json --command "PRAGMA foreign_key_check" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s.slice(s.indexOf("[")))[0].results;const c={};for(const x of r){const k=x.table+" -> "+x.parent;c[k]=(c[k]||0)+1}console.log("Baris yatim:",JSON.stringify(c))})'
+
       - name: Salin database produksi
         run: |
           # Struktur dan isi diekspor terpisah: satu file ekspor gagal diimpor ke database kosong
