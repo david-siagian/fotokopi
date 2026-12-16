@@ -4,7 +4,7 @@ import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuItems, saleAddons, sales } from "../../db/schema";
 import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
-import { FILTERS, type Filter } from "../../lib/pesananFilters";
+import { FILTERS, matchesBuyerName, normalizeBuyerName, ORDER_SEARCH_MAX_LENGTH, pesananUrl, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
@@ -20,8 +20,9 @@ const date = isIsoDate(qDate) ? qDate : today;
 
 const qFilter = Astro.url.searchParams.get("f");
 const filter: Filter = FILTERS.some((f) => f.value === qFilter) ? (qFilter as Filter) : "semua";
+const search = normalizeBuyerName(Astro.url.searchParams.get("q") ?? "").slice(0, ORDER_SEARCH_MAX_LENGTH);
 
-const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}${f !== "semua" ? `&f=${f}` : ""}`;
+const pageUrl = (d: string, f: Filter = filter) => pesananUrl(d, f, search);
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -29,7 +30,7 @@ if (Astro.request.method === "POST") {
   if (intent === "create_sale") {
     const result = await createSale(db, form);
     if (result.flash) setFlash(Astro.cookies, result.flash);
-    return Astro.redirect(pageUrl(result.redirectDate ?? date, "semua"));
+    return Astro.redirect(pesananUrl(result.redirectDate ?? date));
   }
   const ids = String(form.get("ids") ?? "")
     .split(",")
@@ -145,6 +146,8 @@ if (Astro.request.method === "POST") {
     ]);
     await db.batch([first!, ...rest]);
     setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
+    // Nama baru tidak cocok dengan kata kunci: buka tanpa pencarian supaya kartunya tetap terlihat.
+    if (!matchesBuyerName(buyerName, search)) return Astro.redirect(`${pesananUrl(newDate, filter)}${anchor ? `#${anchor}` : ""}`);
     if (newDate !== date) return Astro.redirect(pageUrl(newDate));
   }
   return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
@@ -187,6 +190,28 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     </div>
   </div>
 
+  <form method="get" action="/dashboard/pesanan#daftar-pesanan" role="search" aria-label="Cari nama pemesan" class="mb-4">
+    <input type="hidden" name="date" value={date} />
+    {filter !== "semua" && <input type="hidden" name="f" value={filter} />}
+    <label class="label" for="order-search">Nama pemesan</label>
+    <div class="flex flex-wrap items-center gap-2">
+      <input
+        class="input min-h-11 min-w-0 max-w-md flex-1 basis-36"
+        type="text"
+        inputmode="search"
+        enterkeyhint="search"
+        id="order-search"
+        name="q"
+        value={search}
+        maxlength={ORDER_SEARCH_MAX_LENGTH}
+        autocomplete="off"
+        placeholder="Cari nama pemesan"
+      />
+      <button class="btn-primary min-h-11" type="submit">Cari</button>
+      {search && <a href={pesananUrl(date, filter)} class="btn-secondary min-h-11" aria-label="Hapus pencarian">Hapus</a>}
+    </div>
+  </form>
+
   <div class="stream">
     <div class="skel" aria-hidden="true">
       <div class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
@@ -196,7 +221,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
         {Array.from({ length: 3 }).map(() => <div class="card h-24 animate-pulse" />)}
       </div>
     </div>
-    <PesananBody date={date} filter={filter} />
+    <PesananBody date={date} filter={filter} search={search} />
   </div>
 </Layout>
 
@@ -432,10 +457,26 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
   // kecuali tab tidak terlihat, ada centang yang belum terkirim, atau ada kalender/lembar yang terbuka.
   let busy = false;
+  const searchInput = document.querySelector<HTMLInputElement>("#order-search");
+  // Ketikan di kolom cari yang belum dikirim dibawa melewati muat ulang, hanya ke alamat yang sama.
+  const SEARCH_DRAFT = "order-search-draft";
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(SEARCH_DRAFT) ?? "null") as { url: string; value: string } | null;
+    sessionStorage.removeItem(SEARCH_DRAFT);
+    if (searchInput && draft?.url === location.href) searchInput.value = draft.value;
+  } catch {}
+  // Kolom cari yang fokus menahan muat ulang paling lama 2 menit sejak ketikan terakhir.
+  let lastSearchInput = 0;
+  searchInput?.addEventListener("input", () => (lastSearchInput = Date.now()));
+  searchInput?.addEventListener("focus", () => (lastSearchInput = Date.now()));
   document.addEventListener("submit", () => (busy = true));
   setInterval(() => {
     if (busy || inflight > 0 || document.visibilityState !== "visible") return;
+    if (searchInput && document.activeElement === searchInput && Date.now() - lastSearchInput < 120_000) return;
     if (document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]')) return;
+    if (searchInput && searchInput.value !== searchInput.defaultValue) {
+      sessionStorage.setItem(SEARCH_DRAFT, JSON.stringify({ url: location.href, value: searchInput.value }));
+    }
     location.reload();
   }, 30_000);
 </script>

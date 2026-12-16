@@ -287,7 +287,11 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
             try {
               if (new URL(res.url).pathname === location.pathname) sessionStorage.setItem("form-scroll", JSON.stringify({ path: location.pathname, y: window.scrollY }));
             } catch {}
-            location.replace(res.url);
+            // fetch membuang #fragment; bila tanggal atau pencarian berubah, lompat ke kartu dari field anchor.
+            const next = new URL(res.url);
+            const anchor = body.get("anchor");
+            if (anchor && !next.hash && next.search !== location.search) next.hash = anchor;
+            location.replace(next.href);
             return;
           }
           // Tanpa redirect (mis. login salah): tampilkan hasilnya di halaman ini.
