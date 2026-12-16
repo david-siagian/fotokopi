@@ -1,0 +1,25 @@
+---
+// Dropdown satu grup pilihan menu (mis. Penyajian, Beans) untuk form dashboard.
+// Beans bertarif tampil "Gayo Wine — +Rp 5.000" (SelectEnhance menaruh harga di kanan); yang habis diberi tanda.
+import type { MenuOptionGroup } from "../../db/schema";
+import { defaultChoice, optionLabel } from "../../lib/menuOptions";
+
+
+interface Props {
+  id: string;
+  name: string;
+  group: MenuOptionGroup;
+}
+const { id, name, group } = Astro.props;
+const picked = defaultChoice(group);
+---
+
+<select class="input" id={id} name={name} required disabled>
+  {
+    group.choices.map((c) => (
+      <option value={c} data-extra={group.extra?.[c] ?? 0} selected={c === picked}>
+        {optionLabel(group, c)}
+      </option>
+    ))
+  }
+</select>

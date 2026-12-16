@@ -7,6 +7,8 @@ import { handleOrderForm } from "../lib/orders";
 import { dayState, type OrderDay } from "../lib/orderHours";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
 import { setFlash, takeFlash } from "../lib/flash";
+import { isSoldOut, startingPrice } from "../lib/menuOptions";
+import { qrisSvg } from "../lib/qris";
 
 // Halaman publik pemesanan (tanpa login). Admin masuk lewat tombol di header.
 const db = getDb();
@@ -16,12 +18,18 @@ if (Astro.request.method === "POST") {
   const result = await handleOrderForm(db, form);
   if (result) setFlash(Astro.cookies, result);
   // Kembali ke tab hari yang sama dengan pesanan tadi.
-  return Astro.redirect(form.get("order_day") === "today" ? "/?hari=ini" : "/");
+  return Astro.redirect(form.get("order_day") === "today" ? "/?hari=ini" : "/?hari=besok");
 }
 
 const flash = takeFlash(Astro.cookies);
-// Pembeli bisa memesan untuk besok (bawaan) atau hari ini (?hari=ini). Kuota dihitung per tanggal.
-const day: OrderDay = Astro.url.searchParams.get("hari") === "ini" ? "today" : "tomorrow";
+const payAmount = flash?.type === "success" && Number.isInteger(flash.amount) && flash.amount! > 0 ? flash.amount! : null;
+let payQr: string | null = null;
+try {
+  if (payAmount) payQr = qrisSvg(payAmount, `QRIS Kedai Fotokopi, ${rupiah(payAmount)}`);
+} catch (e) {
+  // Gagal membuat QR bernominal: layar sukses kembali ke tombol QRIS statis, pesanan tetap tersimpan.
+  console.error("qris", e);
+}
 const todayDate = todayWIB();
 const tomorrow = shiftDate(todayDate, 1);
 // Semua query saling bebas, jadi dijalankan bersamaan (satu putaran ke D1, bukan tiga berurutan).
@@ -32,7 +40,7 @@ const [hours, todayCutoff, orderLimit, countToday, countTomorrow, menu, addonLis
   getOrderLimit(db),
   countCups(db, todayDate),
   countCups(db, tomorrow),
-  getActiveMenu(db),
+  getActiveMenu(db, "public"),
   getActiveAddons(db),
   getSalesByDate(db, todayDate),
   getSalesByDate(db, tomorrow),
@@ -43,10 +51,14 @@ const isFull = (cups: number) => orderLimit !== null && cups >= orderLimit;
 const fullByDay = { today: isFull(cupsToday), tomorrow: isFull(cupsTomorrow) };
 // Data kedua hari dikirim sekaligus; tab Hari ini / Besok hanya menukar tampilan di browser (tanpa ke server).
 const closedByDay = { today: !dayStates.today.open || fullByDay.today, tomorrow: !dayStates.tomorrow.open || fullByDay.tomorrow };
+// Pembeli bisa memesan untuk hari ini (?hari=ini) atau besok (?hari=besok). Tanpa pilihan,
+// halaman membuka hari ini selama masih buka dan cup belum penuh; selain itu besok.
+const pickedDay = Astro.url.searchParams.get("hari");
+const day: OrderDay = pickedDay === "ini" ? "today" : pickedDay === "besok" ? "tomorrow" : closedByDay.today ? "tomorrow" : "today";
 const dayWords: Record<OrderDay, string> = { today: "hari ini", tomorrow: "besok" };
 const tabs: { key: OrderDay; label: string; date: string; href: string }[] = [
   { key: "today", label: "Hari ini", date: todayDate, href: "/?hari=ini" },
-  { key: "tomorrow", label: "Besok", date: tomorrow, href: "/" },
+  { key: "tomorrow", label: "Besok", date: tomorrow, href: "/?hari=besok" },
 ];
 const tabNote = (k: OrderDay) => (!dayStates[k].open ? "Tutup" : fullByDay[k] ? "Penuh" : null);
 // Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
@@ -194,17 +206,18 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
               <li class="rise" style={`--d:${100 + i * 50}ms`}>
                 <div
                   data-menu={m.id}
+                  data-soldout={isSoldOut(m) ? "" : undefined}
                   class="relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] group-data-[closed=true]/main:opacity-70 group-data-[closed=false]/main:cursor-pointer group-data-[closed=false]/main:transition group-data-[closed=false]/main:hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] group-data-[closed=false]/main:active:scale-[0.985]"
                 >
                   {photoOf(m.name) ? (
-                    <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class="size-20 shrink-0 rounded-2xl bg-cream-100 object-cover" />
+                    <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class:list={["size-20 shrink-0 rounded-2xl bg-cream-100 object-cover", isSoldOut(m) && "opacity-50 grayscale"]} />
                   ) : (
                     <div class="grid size-20 shrink-0 place-items-center rounded-2xl bg-cream-100 text-xl font-semibold tracking-tight text-maroon-700">
                       {initials(m.name)}
                     </div>
                   )}
-                  <div class="min-w-0 flex-1">
-                    <button type="button" data-open class="text-left font-semibold leading-snug after:absolute after:inset-0 after:rounded-3xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-maroon-200">
+                  <div class:list={["min-w-0 flex-1", isSoldOut(m) && "opacity-60"]}>
+                    <button type="button" data-open aria-disabled={isSoldOut(m) ? "true" : undefined} class="text-left font-semibold leading-snug after:absolute after:inset-0 after:rounded-3xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-maroon-200">
                       {m.name.includes(" ") ? m.name.slice(0, m.name.lastIndexOf(" ") + 1) : ""}
                       <span class="whitespace-nowrap">
                         {m.name.slice(m.name.lastIndexOf(" ") + 1)}
@@ -214,9 +227,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                       </span>
                     </button>
                     {m.description && <p class="mt-0.5 line-clamp-1 text-sm text-stone-500">{m.description}</p>}
-                    <p class="mt-1 text-sm font-semibold text-maroon-700 tabular-nums">{rupiah(m.price)}</p>
+                    <p class="mt-1 text-sm font-semibold text-maroon-700 tabular-nums">{rupiah(startingPrice(m))}</p>
                   </div>
-                  <div class="relative z-10 shrink-0 group-data-[closed=true]/main:hidden">
+                  {isSoldOut(m) && (
+                    <span class="shrink-0 rounded-full bg-stone-100 px-3 py-1.5 text-sm font-medium text-stone-700 group-data-[closed=true]/main:hidden">Habis</span>
+                  )}
+                  <div class:list={["relative z-10 shrink-0 group-data-[closed=true]/main:hidden", isSoldOut(m) && "hidden"]}>
                     <button
                       type="button"
                       data-quick
@@ -376,6 +392,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       <div id="payload" hidden></div>
 
       <div class="sticky bottom-0 mt-5 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
+        <p id="cart-blocked" class="mb-3 text-center text-sm font-medium text-red-700" role="status" hidden>Ganti pilihan yang habis dulu, baru pesanan bisa dikirim.</p>
         <button id="submit" class="btn-primary h-14 w-full rounded-full text-base md:text-base">
           <svg id="spinner" viewBox="0 0 24 24" class="hidden size-5 animate-spin" fill="none" aria-hidden="true">
             <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity="0.25" stroke-width="3"></circle>
@@ -406,11 +423,25 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </svg>
         <h1 class="rise mt-6 text-2xl font-semibold tracking-tight" style="--d:200ms">Pesanan terkirim</h1>
         <p class="rise mt-2 max-w-xs text-stone-500" style="--d:260ms">{flash.message}</p>
-        <ul id="success-lines" class="rise mt-8 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
-        <p id="success-total" class="rise mt-6 text-lg font-semibold tabular-nums empty:hidden" style="--d:340ms"></p>
+        {payQr && (
+          <section class="rise mt-8 w-full max-w-sm rounded-3xl bg-white px-5 pt-5 pb-4" style="--d:300ms" aria-labelledby="pay-title">
+            <p id="pay-title" class="text-sm font-medium text-stone-600">Scan untuk bayar</p>
+            <p class="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{rupiah(payAmount!)}</p>
+            <div id="pay-qr" class="mx-auto mt-3 w-full max-w-64" set:html={payQr} />
+            <p class="mt-2 text-sm text-stone-600">Nominal sudah terisi saat di-scan, tinggal konfirmasi di aplikasimu.</p>
+            <button type="button" id="qris-open" class="mt-1 min-h-11 cursor-pointer rounded-lg px-2 text-sm font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-800 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none">QR tidak terbaca? Pakai QRIS biasa</button>
+          </section>
+        )}
+        <ul id="success-lines" class="rise mt-6 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
+        {!payQr && <p id="success-total" class="rise mt-6 text-lg font-semibold tabular-nums empty:hidden" style="--d:340ms"></p>}
         <div class="rise mt-6 flex w-full max-w-sm flex-col gap-3" style="--d:380ms">
-          <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>
+          {payQr ? (
+            <button type="button" id="pay-save" data-amount={payAmount} class="btn-primary h-12 w-full rounded-full text-base md:text-base">Simpan QR</button>
+          ) : (
+            <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>
+          )}
           <button type="button" data-success-close class="btn-secondary h-12 w-full rounded-full text-base md:text-base">Selesai</button>
+          {payQr && <p id="pay-hint" class="text-sm text-stone-600" hidden>Kalau gambarnya tidak muncul di galeri atau unduhan, screenshot layar ini saja.</p>}
         </div>
 
         </div>
@@ -489,7 +520,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 </script>
 
 <script>
-  type Opt = { name: string; choices: string[] };
+  import { defaultChoice, optionExtra } from "../lib/menuOptions";
+
+  type Opt = { name: string; choices: string[]; extra?: Record<string, number>; soldOut?: string[] };
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
   type Addon = { id: number; name: string; price: number };
   type Line = { id: number; qty: number; opts: string[]; addons: number[] };
@@ -513,7 +546,21 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   const addonById = (id: number) => cat.addons.find((a) => a.id === id);
   // Add on yang berlaku untuk sebuah menu.
   const addonsOf = (m: Item) => cat.addons.filter((a) => m.addonIds.includes(a.id));
-  const unit = (l: Line) => (itemById(l.id)?.price ?? 0) + l.addons.reduce((s, a) => s + (addonById(a)?.price ?? 0), 0);
+  const unit = (l: Line) => {
+    const m = itemById(l.id);
+    return (m ? m.price + optionExtra(m.options, l.opts) : 0) + l.addons.reduce((s, a) => s + (addonById(a)?.price ?? 0), 0);
+  };
+  // Pilihan di keranjang yang sudah tidak bisa dipesan (mis. beans habis): pesan untuk pembeli, atau null.
+  const problem = (l: Line) => {
+    const m = itemById(l.id)!;
+    const i = m.options.findIndex((g, gi) => !g.choices.includes(l.opts[gi]));
+    if (i < 0) return null;
+    const g = m.options[i];
+    const c = l.opts[i];
+    if (!c) return `Pilih ${g.name.toLowerCase()} dulu. Ketuk untuk memilih.`;
+    if (!g.choices.length) return `${m.name} sedang habis. Hapus dari pesanan.`;
+    return `${c} ${g.soldOut?.includes(c) ? "sedang habis" : "sudah tidak tersedia"}. Ketuk untuk ganti.`;
+  };
   const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
   const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
 
@@ -524,11 +571,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   if (cartDay && cartDay !== DAY) sessionStorage.removeItem(CART_KEY);
   try {
     const raw = JSON.parse(sessionStorage.getItem(CART_KEY) ?? "[]") as Line[];
-    // Buang item yang sudah tidak tersedia / pilihan yang sudah berubah.
-    cart = raw.filter((l) => {
-      const m = itemById(l.id);
-      return m && m.options.every((g, i) => g.choices.includes(l.opts[i])) && l.addons.every((a) => addonById(a) && m.addonIds.includes(a));
-    });
+    // Buang menu dan add on yang sudah tidak dijual. Pilihan yang habis tetap disimpan dan ditandai supaya pembeli tahu.
+    cart = raw.filter((l) => itemById(l.id) && l.addons.every((a) => addonById(a) && itemById(l.id)!.addonIds.includes(a)));
   } catch {}
   const save = () => {
     sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
@@ -599,10 +643,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       .map((l, i) => {
         const m = itemById(l.id)!;
         const d = detail(l);
+        const warn = problem(l);
         return `<li class="flex items-center gap-3 py-4" data-i="${i}">
           <button type="button" data-edit class="min-w-0 flex-1 text-left" aria-label="Ubah ${esc(m.name)}">
             <span class="block font-semibold leading-snug">${esc(m.name)}</span>
             ${d ? `<span class="mt-0.5 block text-sm text-stone-500">${esc(d)}</span>` : ""}
+            ${warn ? `<span class="mt-1.5 flex items-start gap-1.5 rounded-xl bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-700"><span aria-hidden="true">!</span>${esc(warn)}</span>` : ""}
             <span class="mt-1 block text-sm font-semibold text-maroon-700 tabular-nums">${rp.format(unit(l) * l.qty)}</span>
           </button>
           <div class="flex shrink-0 items-center rounded-full bg-stone-100 p-1">
@@ -615,6 +661,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </li>`;
       })
       .join("");
+    const blocked = cart.some((l) => problem(l));
+    $<HTMLButtonElement>("submit").disabled = blocked;
+    $("cart-blocked").hidden = !blocked;
     if (!cart.length && cartSheet.open) closeSheet(cartSheet);
   }
 
@@ -667,7 +716,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       a.classList.add(...(on ? TAB_ON : TAB_OFF));
     });
     $<HTMLInputElement>("order-day").value = d;
-    history.replaceState(null, "", location.pathname + (d === "today" ? "?hari=ini" : ""));
+    history.replaceState(null, "", location.pathname + (d === "today" ? "?hari=ini" : "?hari=besok"));
     render();
   }
   let switchTo = "";
@@ -709,7 +758,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   function openItem(id: number, index: number | null = null) {
     const m = itemById(id);
-    if (!m) return;
+    // Menu yang semua pilihannya habis tidak bisa diubah, cukup dihapus dari keranjang.
+    if (!m || m.options.some((g) => !g.choices.length)) return;
     const line = index === null ? null : cart[index];
     editing = { id, index, qty: line?.qty ?? 1 };
     const ph = $<HTMLImageElement>("is-photo");
@@ -725,8 +775,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
           <legend class="mb-2.5 text-sm font-semibold">${esc(g.name)}</legend>
           <div class="flex flex-wrap gap-2">${g.choices
             .map(
-              (c, ci) =>
-                `<label class="chip"><input type="radio" class="sr-only" name="o${gi}" value="${esc(c)}" ${(line ? line.opts[gi] === c : ci === 0) ? "checked" : ""}>${esc(c)}</label>`,
+              (c) =>
+                `<label class="chip"><input type="radio" class="sr-only" name="o${gi}" value="${esc(c)}" required ${c === (line && g.choices.includes(line.opts[gi]) ? line.opts[gi] : defaultChoice(g)) ? "checked" : ""}>${esc(c)}${g.extra?.[c] ? `<span class="opacity-60">+${short(g.extra[c])}</span>` : ""}</label>`,
             )
             .join("")}</div>
         </fieldset>`,
@@ -777,6 +827,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     const t = e.target as HTMLElement;
     const card = t.closest<HTMLElement>("[data-menu]");
     if (!card || mainEl.dataset.closed === "true") return;
+    if (card.hasAttribute("data-soldout") && !t.closest("[data-dec]")) return;
     const id = Number(card.dataset.menu);
     if (t.closest("[data-dec]")) {
       const i = cart.findLastIndex((l) => l.id === id);
@@ -810,7 +861,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const orderForm = $<HTMLFormElement>("order-form");
   orderForm.addEventListener("submit", (e) => {
-    if (!cart.length) {
+    if (!cart.length || cart.some((l) => problem(l))) {
       e.preventDefault();
       return;
     }
@@ -833,7 +884,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     // Cookie flash tetap tersimpan dari respons redirect (redirect: "manual" tidak mengikutinya).
     e.preventDefault();
     const body = new FormData(orderForm);
-    const target = body.get("order_day") === "today" ? "/?hari=ini" : "/";
+    const target = body.get("order_day") === "today" ? "/?hari=ini" : "/?hari=besok";
     fetch(orderForm.action, { method: "POST", body, redirect: "manual" })
       .then(() => location.replace(target))
       .catch(() => orderForm.submit());
@@ -866,8 +917,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       )
       .join("");
     const paid = last.filter((l) => itemById(l.id)).reduce((s, l) => s + unit(l) * l.qty, 0);
+    // Katalog publik bisa tidak lagi memuat tambahan harga yang ditagih (mis. beans yang dipesan baru saja ditandai habis); kalau beda, sembunyikan harga baris.
+    const charged = Number(document.getElementById("pay-save")?.dataset.amount);
+    if (charged && charged !== paid) $("success-lines").querySelectorAll("li > span:last-child").forEach((el) => el.remove());
     if (paid > 0) {
-      $("success-total").textContent = `Total: ${rp.format(paid)}`;
+      const totalEl = document.getElementById("success-total");
+      if (totalEl) totalEl.textContent = `Total: ${rp.format(paid)}`;
       $("qris-total").textContent = `Total: ${rp.format(paid)}`;
     }
     cart = [];
@@ -888,6 +943,53 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       setTimeout(() => success.remove(), 300);
     };
     success.querySelectorAll("[data-success-close]").forEach((b) => b.addEventListener("click", closeSuccess));
+    // Simpan QR sebagai PNG (dengan nominal di bawahnya) supaya bisa dibayar lewat galeri dari HP yang sama.
+    // PNG dibuat saat layar tampil, jadi saat diketuk share/unduh langsung jalan selagi gestur ketuk masih berlaku.
+    const saveBtn = document.getElementById("pay-save") as HTMLButtonElement | null;
+    const svg = document.querySelector<SVGSVGElement>("#pay-qr svg");
+    if (saveBtn && svg) {
+      const amount = Number(saveBtn.dataset.amount);
+      const name = `QRIS-Kedai-Fotokopi-${amount}.png`;
+      let png: File | null = null;
+      try {
+        const modules = svg.viewBox.baseVal.width;
+        const size = 1080;
+        const c = document.createElement("canvas");
+        c.width = size;
+        c.height = size + 140;
+        const g = c.getContext("2d")!;
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+        g.fillStyle = "#000";
+        g.scale(size / modules, size / modules);
+        g.fill(new Path2D(svg.querySelector("path")!.getAttribute("d")!));
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.fillStyle = "#1c1917";
+        g.textAlign = "center";
+        g.font = "600 56px system-ui, sans-serif";
+        g.fillText(`Kedai Fotokopi · ${rp.format(amount)}`, size / 2, size + 70);
+        c.toBlob((b) => b && (png = new File([b], name, { type: "image/png" })), "image/png");
+      } catch {}
+      const hint = document.getElementById("pay-hint");
+      saveBtn.addEventListener("click", () => {
+        if (!png) {
+          if (hint) hint.hidden = false;
+          return;
+        }
+        // HP: lembar share bawaan punya pilihan "Simpan gambar" ke galeri.
+        if (navigator.canShare?.({ files: [png] })) {
+          navigator.share({ files: [png] }).catch((e) => e?.name !== "AbortError" && hint && (hint.hidden = false));
+          return;
+        }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(png);
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        // Browser dalam aplikasi (WhatsApp, Instagram) bisa diam-diam mengabaikan unduhan, jadi beri jalan lain.
+        if (hint) hint.hidden = false;
+      });
+    }
     // Layar sukses diberi entri riwayat sendiri: tombol Kembali cukup menutupnya (tampil menu pesan),
     // bukan memuat ulang halaman sebelumnya yang tampak sama.
     history.pushState({ success: true }, "");

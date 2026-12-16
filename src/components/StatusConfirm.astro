@@ -2,7 +2,7 @@
 // Dialog konfirmasi status pesanan (Lunas / Siap), bukan window.confirm bawaan browser.
 // Pasang sekali per halaman. Form yang ingin memakainya cukup memberi atribut:
 //   data-status-title, data-status-detail (opsional), data-status-ok (teks tombol),
-//   data-status-tone="paid" | "ready" | "undo"
+//   data-status-tone="paid" | "ready" | "undo" | "cancel", data-status-no (teks tombol tolak, bawaan "Batal")
 ---
 
 <script>
@@ -11,11 +11,14 @@
     ready:
       '<svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8z M16 9h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v2 M12 3v2"/></svg>',
     undo: '<svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+    cancel:
+      '<svg viewBox="0 0 24 24" class="size-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
   } as const;
   const TONES = {
     paid: { icon: "bg-emerald-50 text-emerald-600", ok: "bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-200" },
     ready: { icon: "bg-emerald-50 text-emerald-600", ok: "bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-200" },
     undo: { icon: "bg-amber-50 text-amber-600", ok: "bg-stone-900 text-white hover:bg-stone-800 focus-visible:ring-stone-300" },
+    cancel: { icon: "bg-red-50 text-red-600", ok: "bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-200" },
   } as const;
   type Tone = keyof typeof TONES;
 
@@ -93,6 +96,7 @@
     ok.className = `btn w-full ${TONES[tone].ok}`;
     ok.disabled = false;
     ok.textContent = f.dataset.statusOk ?? "Ya";
+    d.querySelector("[data-status-cancel]")!.textContent = f.dataset.statusNo ?? "Batal";
     d.showModal();
     d.querySelector<HTMLButtonElement>("[data-status-ok]")!.focus();
   }

@@ -6,6 +6,7 @@ import { countCups, getActiveAddons, getActiveMenu, getOrderHours, getOrderLimit
 import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
 import { shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
+import { optionError, optionExtra } from "./menuOptions";
 
 const OrderInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pemesan wajib diisi").max(80),
@@ -29,9 +30,9 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
   if (!gate.open) return { type: "error", message: dayClosedMessage(gate) };
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
-  const [menu, addonList] = await Promise.all([getActiveMenu(db), getActiveAddons(db)]);
+  const [menu, addonList] = await Promise.all([getActiveMenu(db, "public"), getActiveAddons(db)]);
 
-  type Line = { item: (typeof menu)[number]; qty: number; variant: string | null; addons: typeof addonList };
+  type Line = { item: (typeof menu)[number]; qty: number; variant: string | null; extra: number; addons: typeof addonList };
   const lines: Line[] = [];
   let error: string | null = parsed.success ? null : firstIssue(parsed.error);
 
@@ -49,11 +50,8 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
       break;
     }
     const chosen = item.options.map((_, i) => String(form.get(`opt_${n}_${i}`) ?? ""));
-    const bad = item.options.findIndex((g, i) => !g.choices.includes(chosen[i]));
-    if (bad >= 0) {
-      error = `Pilih ${item.options[bad].name.toLowerCase()} untuk ${item.name}.`;
-      break;
-    }
+    error = optionError(item, chosen);
+    if (error) break;
     const ids = new Set(form.getAll(`addon_${n}`).map(String));
     const chosenAddons = addonList.filter((a) => ids.has(String(a.id)));
     const badAddon = chosenAddons.find((a) => !item.addonIds.includes(a.id));
@@ -65,6 +63,7 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
       item,
       qty,
       variant: chosen.length ? chosen.join(" · ") : null,
+      extra: optionExtra(item.options, chosen),
       addons: chosenAddons,
     });
   }
@@ -95,7 +94,8 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
           menuItemId: l.item.id,
           itemName: l.item.name,
           variant: l.variant,
-          itemPrice: l.item.price,
+          itemPrice: l.item.price + l.extra,
+          optionExtra: l.extra,
           qty: l.qty,
           notes: parsed.data.notes ?? null,
           saleDate,
@@ -114,5 +114,6 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
     if (created.length) await db.delete(sales).where(inArray(sales.id, created));
     throw e;
   }
-  return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.` };
+  const amount = lines.reduce((s, l) => s + (l.item.price + l.extra + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
+  return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.`, amount };
 }

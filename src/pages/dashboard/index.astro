@@ -5,7 +5,7 @@ import { getDb } from "../../db/client";
 import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
 import { setFlash, takeFlash } from "../../lib/flash";
 import PenjualanBody from "../../components/penjualan/PenjualanBody.astro";
-import { createSale, deleteSale, editSale } from "../../lib/sales";
+import { cancelSale, createSale, editSale } from "../../lib/sales";
 
 const db = getDb();
 const today = todayWIB();
@@ -17,7 +17,7 @@ const date = isIsoDate(qDate) ? qDate : today;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const intent = form.get("intent");
-  const handler = intent === "create_sale" ? createSale : intent === "edit_sale" ? editSale : intent === "delete_sale" ? deleteSale : null;
+  const handler = intent === "create_sale" ? createSale : intent === "edit_sale" ? editSale : intent === "cancel_sale" ? cancelSale : null;
   const result = handler ? await handler(db, form) : { flash: null };
   if (result.flash) setFlash(Astro.cookies, result.flash);
   return Astro.redirect(`/dashboard?date=${result.redirectDate ?? date}`);
@@ -125,8 +125,19 @@ const isToday = date === today;
       setSelect(itemSel, String(r.menuItemId ?? ""));
       sync();
       const parts = (r.variant ?? "").split(" · ");
-      editForm.querySelectorAll<HTMLSelectElement>(`[data-options-for="${itemSel.value}"] select`).forEach((s, i) => {
-        if (parts[i] && [...s.options].some((o) => o.value === parts[i])) setSelect(s, parts[i]);
+      const groups = editForm.querySelectorAll<HTMLSelectElement>(`[data-options-for="${itemSel.value}"] select`);
+      editForm.querySelectorAll("option[data-legacy-choice]").forEach((o) => o.remove());
+      groups.forEach((s, i) => {
+        // Mulai dari pilihan bawaan, supaya pilihan baris yang dibuka sebelumnya tidak terbawa.
+        setSelect(s, [...s.options].find((o) => o.defaultSelected)?.value ?? s.options[0]?.value ?? "");
+        if (!parts[i] || parts.length !== groups.length) return;
+        // Pilihan lama yang sudah dihapus dari menu tetap ditawarkan supaya edit tidak menggantinya diam-diam.
+        if (![...s.options].some((o) => o.value === parts[i])) {
+          const o = new Option(`${parts[i]} (lama)`, parts[i]);
+          o.dataset.legacyChoice = "";
+          s.prepend(o);
+        }
+        setSelect(s, parts[i]);
       });
       const d = el("sale_date");
       d.value = r.saleDate;
