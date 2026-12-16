@@ -1,0 +1,27 @@
+---
+// Centang menu tempat sebuah add on berlaku (lembar Tambah Add On dan Ubah Add On).
+interface Props {
+  menu: { id: number; name: string; isActive: boolean }[];
+  picked: Set<number>;
+}
+const { menu, picked } = Astro.props;
+---
+
+<fieldset>
+  <legend class="label">Berlaku di menu <span class="font-normal text-stone-400">(centang yang memakai add on ini)</span></legend>
+  {
+    menu.length === 0 ? (
+      <p class="text-sm text-stone-500">Belum ada menu.</p>
+    ) : (
+      <div class="flex flex-wrap gap-2">
+        {menu.map((m) => (
+          <label class="chip">
+            <input type="checkbox" class="sr-only" name="menu_ids" value={m.id} checked={picked.has(m.id)} />
+            {m.name}
+            {!m.isActive && <span class="opacity-70">· nonaktif</span>}
+          </label>
+        ))}
+      </div>
+    )
+  }
+</fieldset>

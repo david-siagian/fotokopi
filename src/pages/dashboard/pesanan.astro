@@ -8,7 +8,7 @@ import { FILTERS, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
-import { withBeans } from "../../db/queries";
+import { getMenuAddonMap, withBeans } from "../../db/queries";
 import { optionError, repriceEdit, variantParts } from "../../lib/menuOptions";
 
 const db = getDb();
@@ -83,10 +83,11 @@ if (Astro.request.method === "POST") {
     const keep = existing;
     if (keep.length === 0) return fail("Pesanan tidak ditemukan.");
 
-    const [menuRows, activeAddons, currentAddons] = await Promise.all([
+    const [menuRows, activeAddons, currentAddons, addonMap] = await Promise.all([
       db.select().from(menuItems).then((rows) => withBeans(db, rows, "staff")),
       db.select().from(addons).where(eq(addons.isActive, true)),
       db.select().from(saleAddons).where(inArray(saleAddons.saleId, keep.map((r) => r.id))),
+      getMenuAddonMap(db),
     ]);
     const menuById = new Map(menuRows.map((m) => [m.id, m]));
     const activeIds = new Set(activeAddons.map((a) => a.id));
@@ -119,6 +120,7 @@ if (Astro.request.method === "POST") {
         variant = chosen.join(" · ");
         price = repriceEdit(r, item, chosen);
       }
+      const allowed = (item ? addonMap.get(item.id) : undefined) ?? new Set<number>();
       const wanted = new Set(form.getAll(`addon_${r.id}`).map(Number));
       const have = currentAddons.filter((a) => a.saleId === r.id);
       const haveIds = new Set(have.map((a) => a.addonId));
@@ -129,8 +131,11 @@ if (Astro.request.method === "POST") {
         item: swap,
         price,
         // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
-        drop: have.filter((a) => a.addonId !== null && activeIds.has(a.addonId) && !wanted.has(a.addonId)).map((a) => a.id),
-        add: activeAddons.filter((a) => wanted.has(a.id) && !haveIds.has(a.id)),
+        // Ganti menu: add on yang tidak berlaku di menu baru ikut dibuang.
+        drop: have
+          .filter((a) => a.addonId !== null && ((swap && !allowed.has(a.addonId)) || (activeIds.has(a.addonId) && allowed.has(a.addonId) && !wanted.has(a.addonId))))
+          .map((a) => a.id),
+        add: activeAddons.filter((a) => allowed.has(a.id) && wanted.has(a.id) && !haveIds.has(a.id)),
       });
     }
 
@@ -203,7 +208,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
   type EditData = {
     addons: { id: number; name: string; price: number }[];
-    menu: { id: number; name: string; price: number; options: Opt[] }[];
+    menu: { id: number; name: string; price: number; options: Opt[]; addonIds: number[] }[];
     orders: Record<string, { ids: number[]; buyerName: string; saleDate: string; notes: string; rows: EditRow[] }>;
   };
   const editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
@@ -228,17 +233,24 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       .join("")}</div>`;
   }
 
+  // Add on yang berlaku untuk menu terpilih saja.
+  function addonsHtml(rowId: number, menuId: number | null, checked: number[]) {
+    const allowed = editData.menu.find((m) => m.id === menuId)?.addonIds ?? [];
+    const list = editData.addons
+      .filter((a) => allowed.includes(a.id))
+      .map(
+        (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
+          <input type="checkbox" class="sr-only" name="addon_${rowId}" value="${a.id}"${checked.includes(a.id) ? " checked" : ""} />
+          <span class="flex-1">${esc(a.name)}</span><span class="opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
+      )
+      .join("");
+    return list ? `<p class="label">Add on</p><div class="grid gap-2">${list}</div>` : "";
+  }
+
   function rowHtml(r: EditRow) {
     const active = editData.menu.some((m) => m.id === r.menuItemId);
     // Item lama yang sudah nonaktif/terhapus tetap muncul agar bisa dibiarkan.
     const choices = active ? editData.menu : [{ id: r.menuItemId, name: `${r.name} (nonaktif)` }, ...editData.menu];
-    const addons = editData.addons
-      .map(
-        (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
-          <input type="checkbox" class="sr-only" name="addon_${r.id}" value="${a.id}"${r.addonIds.includes(a.id) ? " checked" : ""} />
-          <span class="flex-1">${esc(a.name)}</span><span class="opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
-      )
-      .join("");
     return `<fieldset class="space-y-3 rounded-2xl bg-stone-50 p-3" data-row="${r.id}">
       <div><label class="label" for="item_${r.id}">Menu</label>
         <select class="input" id="item_${r.id}" name="item_${r.id}" data-item>
@@ -247,7 +259,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, r.variant)}</div>
       <div><label class="label" for="qty_${r.id}">Jumlah</label>
         <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
-      ${addons ? `<div><p class="label">Add on</p><div class="grid gap-2">${addons}</div></div>` : ""}
+      <div data-addons>${addonsHtml(r.id, r.menuItemId, r.addonIds)}</div>
     </fieldset>`;
   }
 
@@ -279,6 +291,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     const m = editData.menu.find((x) => String(x.id) === sel.value);
     const same = sel.value === String(orig.menuItemId ?? "");
     row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null) : "";
+    row.querySelector("[data-addons]")!.innerHTML = m ? addonsHtml(rowId, m.id, same ? orig.addonIds : []) : "";
   });
 
   // Checklist siap per menu: dikirim berurutan di belakang layar, lalu angka disegarkan dari server.

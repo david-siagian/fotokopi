@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
-import { addons, beans, capitalExpenses, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory, type MenuOptionGroup } from "./schema";
+import { addons, beans, capitalExpenses, menuAddons, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory, type MenuOptionGroup } from "./schema";
 import { BEANS_GROUP } from "../lib/menuOptions";
 import { DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
 
@@ -245,11 +245,30 @@ export async function withBeans<T extends { id: number; options: MenuOptionGroup
   });
 }
 
+/** Peta menu → id add on yang berlaku di menu itu. */
+export async function getMenuAddonMap(db: Db): Promise<Map<number, Set<number>>> {
+  const map = new Map<number, Set<number>>();
+  for (const r of await db.select().from(menuAddons)) {
+    if (!map.has(r.menuItemId)) map.set(r.menuItemId, new Set());
+    map.get(r.menuItemId)!.add(r.addonId);
+  }
+  return map;
+}
+
+/** Tempelkan `addonIds` (add on yang berlaku) ke tiap menu. */
+export async function withAddonIds<T extends { id: number }>(db: Db, items: T[]): Promise<(T & { addonIds: number[] })[]> {
+  const map = await getMenuAddonMap(db);
+  return items.map((m) => ({ ...m, addonIds: [...(map.get(m.id) ?? [])] }));
+}
+
 export const getActiveMenu = async (db: Db, audience: MenuAudience) =>
-  withBeans(
+  withAddonIds(
     db,
-    await db.select().from(menuItems).where(eq(menuItems.isActive, true)).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
-    audience,
+    await withBeans(
+      db,
+      await db.select().from(menuItems).where(eq(menuItems.isActive, true)).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
+      audience,
+    ),
   );
 
 export const getActiveAddons = (db: Db) =>

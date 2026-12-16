@@ -66,7 +66,7 @@ const counts: Record<Filter, number> = {
 // Data untuk lembar edit (diisi lewat JS agar tidak ada satu dialog per pesanan).
 const editData = {
   addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
-  menu: menu.map((m) => ({ id: m.id, name: m.name, price: m.price, options: m.options })),
+  menu: menu.map((m) => ({ id: m.id, name: m.name, price: m.price, options: m.options, addonIds: m.addonIds })),
   orders: Object.fromEntries(
     orders.map((o) => [
       `o-${o.ids[0]}`,
