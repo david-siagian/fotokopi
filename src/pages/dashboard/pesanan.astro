@@ -248,9 +248,11 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     const legacy = row.addons
       .filter((a) => !availableIds.has(a.id) && (sameMenu || a.id === null || allowed.includes(a.id)))
       .map(
-        (a) => `<label class="grid min-h-11 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-black/10 has-focus-visible:ring-2 has-focus-visible:ring-maroon-700">
-          <input type="checkbox" class="size-4 accent-maroon-700" name="remove_addon_${row.id}" value="${a.saleAddonId}" />
-          <span class="wrap-anywhere">Lepas ${esc(a.name)}</span><span class="whitespace-nowrap tabular-nums text-stone-600">+${rp.format(a.price)}</span></label>`,
+        (a) => `<label class="group flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-maroon-50 has-[:checked]:ring-maroon-700 has-focus-visible:ring-2 has-focus-visible:ring-maroon-700">
+          <input type="checkbox" class="sr-only" name="remove_addon_${row.id}" value="${a.saleAddonId}" />
+          <span class="min-w-0 flex-1 wrap-anywhere group-has-[:checked]:text-stone-500 group-has-[:checked]:line-through">${esc(a.name)}</span>
+          <span class="whitespace-nowrap tabular-nums text-stone-600 group-has-[:checked]:line-through">+${rp.format(a.price)}</span>
+          <span class="rounded-full px-2.5 py-1 text-xs font-semibold text-maroon-700 ring-1 ring-maroon-700/30 group-has-[:checked]:bg-maroon-700 group-has-[:checked]:text-white"><span class="group-has-[:checked]:hidden">Lepas</span><span class="hidden group-has-[:checked]:inline">Dilepas</span></span></label>`,
       )
       .join("");
     return `${list ? `<fieldset><legend class="label">Add on</legend><div class="grid gap-2">${list}</div></fieldset>` : ""}
