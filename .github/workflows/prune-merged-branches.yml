@@ -1,0 +1,84 @@
+name: Prune Merged Branches
+
+# Menghapus otomatis branch kerja yang:
+#  1. sudah dimerge ke dev-david atau dev-viko (ujung branch = parent kedua sebuah merge commit
+#     di riwayat dev-<user>), dan
+#  2. tidak punya commit tertinggal (kalau ada commit baru setelah merge, ujung branch berubah
+#     sehingga tidak lagi dianggap sudah dimerge), dan
+#  3. tidak aktif 7 hari: hitungan dari yang lebih baru antara commit terakhir branch dan waktu merge-nya.
+# Branch dev, dev-david, dev-viko, dan main tidak pernah dihapus.
+# Dijalankan tiap hari (jadwal hanya berjalan dari branch default) dan bisa manual.
+# Run manual secara bawaan hanya simulasi (dry run): centang "dry_run" off untuk benar-benar menghapus.
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Simulasi saja, tampilkan yang akan dihapus tanpa menghapus
+        type: boolean
+        default: true
+
+permissions:
+  contents: write   # menghapus branch
+  actions: write    # memicu cleanup-preview.yml
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      REF: ${{ github.ref_name }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+      MAX_AGE_DAYS: "7"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prune
+        shell: bash
+        run: |
+          set -euo pipefail
+          NOW=$(date +%s)
+          LIMIT=$((MAX_AGE_DAYS * 86400))
+          PROTECTED=" HEAD dev dev-david dev-viko main "
+
+          # Kumpulkan ujung branch yang pernah dimerge ke dev-<user> beserta waktu merge terbarunya.
+          declare -A MERGED_AT
+          for TARGET in dev-david dev-viko; do
+            git rev-parse -q --verify "refs/remotes/origin/$TARGET" >/dev/null || continue
+            while read -r CT PARENTS; do
+              set -- $PARENTS
+              shift   # parent pertama = jalur dev-<user> sendiri
+              for P in "$@"; do
+                if [ "${MERGED_AT[$P]:-0}" -lt "$CT" ]; then MERGED_AT[$P]=$CT; fi
+              done
+            done < <(git log --merges --format='%ct %P' "origin/$TARGET")
+          done
+
+          git for-each-ref --format='%(refname:lstrip=3) %(objectname)' refs/remotes/origin | while read -r BRANCH SHA; do
+            case "$PROTECTED" in *" $BRANCH "*) continue ;; esac
+            [ -n "${MERGED_AT[$SHA]:-}" ] || continue
+
+            LAST=$(git log -1 --format=%ct "$SHA")
+            if [ "${MERGED_AT[$SHA]}" -gt "$LAST" ]; then LAST=${MERGED_AT[$SHA]}; fi
+            AGE=$(( (NOW - LAST) / 86400 ))
+            if [ $(( NOW - LAST )) -lt "$LIMIT" ]; then
+              echo "Tetap  : $BRANCH (tidak aktif $AGE hari, batas $MAX_AGE_DAYS hari)"
+              continue
+            fi
+
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Simulasi hapus: $BRANCH (tidak aktif $AGE hari)"
+              continue
+            fi
+            echo "Menghapus: $BRANCH (tidak aktif $AGE hari)"
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" \
+              || echo "::notice::Branch $BRANCH sudah tidak ada."
+            # Penghapusan lewat GITHUB_TOKEN tidak memicu event `delete`,
+            # jadi cleanup preview Cloudflare dijalankan secara eksplisit.
+            gh workflow run cleanup-preview.yml --repo "$REPO" --ref "$REF" -f branch="$BRANCH"
+          done
