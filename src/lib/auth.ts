@@ -79,7 +79,7 @@ export async function createSession(db: Db, cookies: AstroCookies, userId: numbe
   cookies.set(SESSION_COOKIE, token, {
     path: "/",
     httpOnly: true,
-    secure: true,
+    secure: import.meta.env.PROD,
     sameSite: "lax",
     expires: expiresAt,
   });

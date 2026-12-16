@@ -1,8 +1,6 @@
-import { inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
-import { saleAddons, sales } from "../db/schema";
-import { countCups, getActiveAddons, getActiveMenu, getOrderHours, getOrderLimit, getTodayCutoff } from "../db/queries";
+import { getOrderSubmitContext } from "../db/queries";
 import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
 import { shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
@@ -24,13 +22,16 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
   // Hari yang dipesan: hari ini atau besok (bawaan besok).
   const day: OrderDay = form.get("order_day") === "today" ? "today" : "tomorrow";
   const dayLabel = day === "today" ? "hari ini" : "besok";
+  const saleDate = shiftDate(todayWIB(), day === "today" ? 0 : 1);
+
+  // Semua data validasi (pengaturan jam/kuota, menu, add-on, cup terpesan) diambil dalam 1 perjalanan D1.
+  const { hours, todayCutoff, orderLimit, menu, addonList, existingCups } = await getOrderSubmitContext(db, saleDate);
 
   // Di luar jam pemesanan / batas jam hari ini (diatur admin) pesanan ditolak.
-  const gate = dayState(day, await getOrderHours(db), await getTodayCutoff(db));
+  const gate = dayState(day, hours, todayCutoff.enabled ? todayCutoff.time : null);
   if (!gate.open) return { type: "error", message: dayClosedMessage(gate) };
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
-  const [menu, addonList] = await Promise.all([getActiveMenu(db, "public"), getActiveAddons(db)]);
 
   type Line = { item: (typeof menu)[number]; qty: number; variant: string | null; extra: number; addons: typeof addonList };
   const lines: Line[] = [];
@@ -69,51 +70,70 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
   }
   if (!error && lines.length === 0) error = "Tambahkan minimal satu menu.";
 
-  // Limit pesanan per hari (diatur admin): tolak bila melebihi sisa kuota hari yang dipesan.
-  const saleDate = shiftDate(todayWIB(), day === "today" ? 0 : 1);
-  if (!error) {
-    const limit = await getOrderLimit(db);
-    if (limit !== null) {
-      const left = limit - (await countCups(db, saleDate));
-      const want = lines.reduce((n, l) => n + l.qty, 0);
-      if (left <= 0) error = `Pesanan untuk ${dayLabel} sudah penuh.`;
-      else if (want > left) error = `Pesanan untuk ${dayLabel} hampir penuh. Kurangi jumlah pesananmu.`;
-    }
+  // Limit pesanan per hari (diatur admin): tolak cepat sebelum menulis bila sisa kuota tidak cukup.
+  const want = lines.reduce((n, l) => n + l.qty, 0);
+  if (!error && orderLimit !== null) {
+    const left = orderLimit - existingCups;
+    if (left <= 0) error = `Pesanan untuk ${dayLabel} sudah penuh.`;
+    else if (want > left) error = `Pesanan untuk ${dayLabel} hampir penuh. Kurangi jumlah pesananmu.`;
   }
 
   if (error || !parsed.success) return { type: "error", message: error ?? "Input tidak valid" };
 
-  // Pesanan dicatat pada tanggal hari yang dipilih (hari ini atau besok).
-  const created: number[] = [];
-  try {
-    for (const l of lines) {
-      const [row] = await db
-        .insert(sales)
-        .values({
-          buyerName: parsed.data.buyerName,
-          menuItemId: l.item.id,
-          itemName: l.item.name,
-          variant: l.variant,
-          itemPrice: l.item.price + l.extra,
-          optionExtra: l.extra,
-          qty: l.qty,
-          notes: parsed.data.notes ?? null,
+  // Tulis seluruh item, add-on, dan pengecekan kuota dalam 1 batch (1 transaksi SQLite atomik).
+  const stmts: ReturnType<Db["$client"]["prepare"]>[] = [];
+  for (const l of lines) {
+    stmts.push(
+      db.$client
+        .prepare(
+          `INSERT INTO sales (buyer_name, menu_item_id, item_name, variant, item_price, option_extra, qty, notes, sale_date, source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'order')`,
+        )
+        .bind(
+          parsed.data.buyerName,
+          l.item.id,
+          l.item.name,
+          l.variant,
+          l.item.price + l.extra,
+          l.extra,
+          l.qty,
+          parsed.data.notes ?? null,
           saleDate,
-          source: "order",
-        })
-        .returning({ id: sales.id });
-      created.push(row.id);
-      if (l.addons.length) {
-        await db.insert(saleAddons).values(
-          l.addons.map((a) => ({ saleId: row.id, addonId: a.id, addonName: a.name, addonPrice: a.price })),
-        );
-      }
+        ),
+    );
+    if (l.addons.length) {
+      const placeholders = l.addons.map(() => "(last_insert_rowid(), ?, ?, ?)").join(", ");
+      const params = l.addons.flatMap((a) => [a.id, a.name, a.price]);
+      stmts.push(
+        db.$client
+          .prepare(`INSERT INTO sale_addons (sale_id, addon_id, addon_name, addon_price) VALUES ${placeholders}`)
+          .bind(...params),
+      );
     }
+  }
+  if (orderLimit !== null) {
+    // Penjaga kuota atomik: bila dua pesanan masuk bersamaan dan total cup melebihi limit,
+    // paksa pelanggaran NOT NULL pada settings.key agar D1 me-rollback seluruh batch.
+    stmts.push(
+      db.$client
+        .prepare(
+          `INSERT INTO settings (key, value)
+           SELECT NULL, ''
+           WHERE (SELECT coalesce(sum(qty), 0) FROM sales WHERE sale_date = ? AND cancelled_at IS NULL) > ?`,
+        )
+        .bind(saleDate, orderLimit),
+    );
+  }
+  try {
+    await db.$client.batch(stmts);
   } catch (e) {
-    // Batalkan baris yang sempat tersimpan agar pesanan tidak setengah masuk.
-    if (created.length) await db.delete(sales).where(inArray(sales.id, created));
+    const msg = e instanceof Error ? e.message : String(e);
+    if (orderLimit !== null && msg.includes("settings.key")) {
+      return { type: "error", message: `Pesanan untuk ${dayLabel} sudah penuh atau sisa kuota tidak mencukupi.` };
+    }
     throw e;
   }
+
   const amount = lines.reduce((s, l) => s + (l.item.price + l.extra + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
   return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.`, amount };
 }

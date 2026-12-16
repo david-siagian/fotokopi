@@ -132,6 +132,7 @@ const statusStyle: Record<OrderStatus, string> = {
     }
   </div>
 
+  <div data-live="orders">
   {
     filter === "belum-lunas" && unpaid.length > 1 && (
       <form
@@ -314,6 +315,7 @@ const statusStyle: Record<OrderStatus, string> = {
       </ul>
     )
   }
+  </div>
 
   <StatusConfirm />
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderHours, getOrderLimit, getTodayCutoffSetting, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
+import { countCups, getOrderSettings, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { closedMessage, dayClosedMessage, dayState, dotTime, isHHMM, orderState } from "../../lib/orderHours";
 import { shiftDate, todayWIB, weekdayName } from "../../lib/format";
@@ -60,11 +60,9 @@ if (Astro.request.method === "POST") {
 const flash = takeFlash(Astro.cookies);
 const today = todayWIB();
 const tomorrow = shiftDate(today, 1);
-// Semua query dijalankan paralel (satu putaran ke D1), bukan satu per satu.
-const [hours, cutoff, limit, booked, bookedToday] = await Promise.all([
-  getOrderHours(db),
-  getTodayCutoffSetting(db),
-  getOrderLimit(db),
+// Semua pengaturan dibaca dalam 1 query, paralel dengan hitungan cup hari ini & besok.
+const [{ hours, todayCutoff: cutoff, orderLimit: limit }, booked, bookedToday] = await Promise.all([
+  getOrderSettings(db),
   countCups(db, tomorrow),
   countCups(db, today),
 ]);

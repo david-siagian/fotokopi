@@ -2,7 +2,7 @@
 import Layout from "../layouts/Layout.astro";
 import Sheet from "../components/Sheet.astro";
 import { getDb } from "../db/client";
-import { getActiveAddons, getActiveMenu, countCups, getOrderHours, getOrderLimit, getSalesByDate, getTodayCutoff, groupOrders } from "../db/queries";
+import { getPublicOrderPageData, groupOrders } from "../db/queries";
 import { handleOrderForm } from "../lib/orders";
 import { dayState, type OrderDay } from "../lib/orderHours";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
@@ -32,23 +32,19 @@ try {
 }
 const todayDate = todayWIB();
 const tomorrow = shiftDate(todayDate, 1);
-// Semua query saling bebas, jadi dijalankan bersamaan (satu putaran ke D1, bukan tiga berurutan).
-// Hitungan cup dibaca selalu; nilainya hanya dipakai bila ada batas pesanan.
-const [hours, todayCutoff, orderLimit, countToday, countTomorrow, menu, addonList, rowsToday, rowsTomorrow] = await Promise.all([
-  getOrderHours(db),
-  getTodayCutoff(db),
-  getOrderLimit(db),
-  countCups(db, todayDate),
-  countCups(db, tomorrow),
-  getActiveMenu(db, "public"),
-  getActiveAddons(db),
-  getSalesByDate(db, todayDate),
-  getSalesByDate(db, tomorrow),
-]);
+// Semua data halaman pesan diambil dalam satu perjalanan D1 (db.batch).
+const { hours, todayCutoff: cutoffSetting, orderLimit, menu, addonList, rowsToday, rowsTomorrow } = await getPublicOrderPageData(db, todayDate, tomorrow);
+const todayCutoff = cutoffSetting.enabled ? cutoffSetting.time : null;
 const dayStates = { today: dayState("today", hours, todayCutoff), tomorrow: dayState("tomorrow", hours, todayCutoff) };
-const [cupsToday, cupsTomorrow] = orderLimit === null ? [0, 0] : [countToday, countTomorrow];
+// Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
+const batchByDay = Object.fromEntries(
+  (["today", "tomorrow"] as const).map((d) => {
+    const orders = groupOrders(d === "today" ? rowsToday : rowsTomorrow).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
+    return [d, { orders, cups: orders.reduce((n, o) => n + o.cups, 0) }];
+  }),
+) as Record<OrderDay, { orders: ReturnType<typeof groupOrders>; cups: number }>;
 const isFull = (cups: number) => orderLimit !== null && cups >= orderLimit;
-const fullByDay = { today: isFull(cupsToday), tomorrow: isFull(cupsTomorrow) };
+const fullByDay = { today: isFull(batchByDay.today.cups), tomorrow: isFull(batchByDay.tomorrow.cups) };
 // Data kedua hari dikirim sekaligus; tab Hari ini / Besok hanya menukar tampilan di browser (tanpa ke server).
 const closedByDay = { today: !dayStates.today.open || fullByDay.today, tomorrow: !dayStates.tomorrow.open || fullByDay.tomorrow };
 // Pembeli bisa memesan untuk hari ini (?hari=ini) atau besok (?hari=besok). Tanpa pilihan,
@@ -61,17 +57,10 @@ const tabs: { key: OrderDay; label: string; date: string; href: string }[] = [
   { key: "tomorrow", label: "Besok", date: tomorrow, href: "/?hari=besok" },
 ];
 const tabNote = (k: OrderDay) => (!dayStates[k].open ? "Tutup" : fullByDay[k] ? "Penuh" : null);
-// Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
-const batchByDay = Object.fromEntries(
-  (["today", "tomorrow"] as const).map((d) => {
-    const orders = groupOrders(d === "today" ? rowsToday : rowsTomorrow).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
-    return [d, { orders, cups: orders.reduce((n, o) => n + o.cups, 0) }];
-  }),
-) as Record<OrderDay, { orders: ReturnType<typeof groupOrders>; cups: number }>;
 const isAdmin = !!Astro.locals.user;
 // Modal login: dibuka otomatis lewat /login atau saat login gagal (?masuk=1[&gagal=1]).
 const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard/pesanan";
-const loginNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard/pesanan";
+const loginNext = /^\/(?!\/|\\)/.test(rawNext) ? rawNext : "/dashboard/pesanan";
 const openLogin = !isAdmin && Astro.url.searchParams.has("masuk");
 const loginFailed = openLogin && Astro.url.searchParams.has("gagal");
 

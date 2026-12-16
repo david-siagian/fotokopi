@@ -139,13 +139,15 @@ if (Astro.request.method === "POST") {
       });
     }
 
+    const ops: Parameters<typeof db.batch>[0][number][] = [];
     for (const p of plans) {
-      await db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id));
-      if (p.drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, p.drop));
+      ops.push(db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id)));
+      if (p.drop.length) ops.push(db.delete(saleAddons).where(inArray(saleAddons.id, p.drop)));
       if (p.add.length) {
-        await db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })));
+        ops.push(db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price }))));
       }
     }
+    if (ops.length) await db.batch(ops as [typeof ops[0], ...typeof ops]);
     setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
     if (newDate !== date) return Astro.redirect(pageUrl(newDate));
   }
@@ -211,7 +213,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     menu: { id: number; name: string; price: number; options: Opt[]; addonIds: number[] }[];
     orders: Record<string, { ids: number[]; buyerName: string; saleDate: string; notes: string; rows: EditRow[] }>;
   };
-  const editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
+  let editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
   const editSheet = document.querySelector<HTMLDialogElement>("#edit-sheet")!;
   const editForm = document.querySelector<HTMLFormElement>("#edit-form")!;
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -339,32 +341,39 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   }
   revealActiveFilter();
 
-  async function fetchPage(url: string): Promise<Document | null> {
+  async function fetchPage(url: string): Promise<Document | "redirected" | null> {
     try {
       const res = await fetch(url, { credentials: "same-origin" });
-      if (!res.ok || res.redirected) return null;
+      if (res.redirected) return "redirected";
+      if (!res.ok) return null;
       return new DOMParser().parseFromString(await res.text(), "text/html");
     } catch {
       return null;
     }
   }
 
-  async function refreshLive() {
+  async function refreshLive(full = false) {
     const seq = ++refreshSeq;
     const doc = await fetchPage(location.href);
+    if (doc === "redirected") return location.reload();
     if (!doc) return;
-    // Kartu yang keluar dari filter tetap tampil sampai reload; statusnya diambil dari halaman tanpa filter.
-    const cards = [...document.querySelectorAll<HTMLElement>('li[id^="o-"]')];
+    // Saat centang per item (full=false), kartu yang keluar dari filter tetap tampil sampai polling berikutnya;
+    // statusnya diambil dari halaman tanpa filter.
+    const cards = full ? [] : [...document.querySelectorAll<HTMLElement>('li[id^="o-"]')];
     let allDoc: Document | null = null;
-    if (cards.some((c) => !doc.getElementById(c.id))) {
+    if (!full && cards.some((c) => !doc.getElementById(c.id))) {
       const url = new URL(location.href);
       url.searchParams.delete("f");
-      allDoc = await fetchPage(url.href);
+      const r = await fetchPage(url.href);
+      if (r === "redirected") return location.reload();
+      allDoc = r;
     }
-    // Ada centang baru selama mengambil data: hasil ini sudah basi.
+    // Ada centang baru selama mengambil data, atau dialog terbuka saat polling penuh: hasil ini sudah basi.
     if (seq !== refreshSeq || inflight > 0) return;
+    if (full && (busy || document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]'))) return;
     const focusedId = (document.activeElement as HTMLElement | null)?.dataset.readyId;
     document.querySelectorAll<HTMLElement>("[data-live]").forEach((el) => {
+      if (el.dataset.live === "orders" && !full) return;
       const next = doc.querySelector<HTMLElement>(`[data-live="${el.dataset.live}"]`);
       if (!next) return;
       const open = el.querySelector("details")?.open;
@@ -378,10 +387,19 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       }
       el.replaceWith(document.importNode(next, true));
     });
-    cards.forEach((card) => {
-      const next = doc.getElementById(card.id) ?? allDoc?.getElementById(card.id);
-      if (next) syncCard(card, next);
-    });
+    if (full) {
+      const nextEdit = doc.querySelector("#edit-data")?.textContent;
+      if (nextEdit) {
+        try {
+          editData = JSON.parse(nextEdit) as EditData;
+        } catch {}
+      }
+    } else {
+      cards.forEach((card) => {
+        const next = doc.getElementById(card.id) ?? allDoc?.getElementById(card.id);
+        if (next) syncCard(card, next);
+      });
+    }
     revealActiveFilter();
     if (focusedId) document.querySelector<HTMLElement>(`[data-ready-id="${focusedId}"]`)?.focus();
   }
@@ -417,13 +435,14 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     });
   });
 
-  // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
-  // kecuali tab tidak terlihat, ada centang yang belum terkirim, atau ada kalender/lembar yang terbuka.
+  // Segarkan otomatis tiap 30 detik di latar belakang tanpa reload penuh agar pesanan baru langsung muncul
+  // tanpa kedip, kecuali tab tidak terlihat, ada centang berjalan, atau ada kalender/lembar terbuka.
   let busy = false;
   document.addEventListener("submit", () => (busy = true));
+  document.addEventListener("form-submit-error", () => (busy = false));
   setInterval(() => {
     if (busy || inflight > 0 || document.visibilityState !== "visible") return;
     if (document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]')) return;
-    location.reload();
+    refreshLive(true);
   }, 30_000);
 </script>

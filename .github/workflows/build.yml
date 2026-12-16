@@ -37,6 +37,9 @@ jobs:
       - name: Type check
         run: npm run check
 
+      - name: Unit tests
+        run: npm test
+
   # Database preview dipakai bersama semua branch, jadi migrasinya diserialkan lintas branch
   # lewat grup concurrency `preview-db`: dua branch kerja tidak boleh migrasi bersamaan.
   # Grup ini hanya mengunci job migrasi (bukan seluruh build), jadi antriannya singkat.

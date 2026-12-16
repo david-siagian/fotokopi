@@ -126,13 +126,25 @@
     }
   } catch {}
 
-  document.querySelectorAll<HTMLFormElement>("form[data-status-title]").forEach((f) => {
-    if (f.dataset.bound) return;
-    f.dataset.bound = "1";
-    f.addEventListener("submit", (e) => {
+  document.addEventListener("form-submit-error", (e) => {
+    if (e.target === pending) {
+      delete pending.dataset.confirmed;
+      pending = null;
+      close();
+    }
+  });
+
+  // Delegasi fase capture: berjalan sebelum handler fetch Layout.astro dan otomatis mencakup form baru hasil refreshLive.
+  document.addEventListener(
+    "submit",
+    (e) => {
+      const f = e.target;
+      if (!(f instanceof HTMLFormElement) || !f.hasAttribute("data-status-title")) return;
       if (f.dataset.confirmed) return;
       e.preventDefault();
+      e.stopImmediatePropagation();
       ask(f);
-    });
-  });
+    },
+    true,
+  );
 </script>

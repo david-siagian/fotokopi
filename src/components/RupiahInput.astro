@@ -46,6 +46,14 @@
     true,
   );
 
+  document.addEventListener("form-submit-error", (e) => {
+    const f = e.target;
+    if (!(f instanceof HTMLFormElement)) return;
+    f.querySelectorAll<HTMLInputElement>("input[data-rupiah]").forEach((el) => {
+      el.value = fmt(el.value.replace(/\D/g, ""));
+    });
+  });
+
   // Aman bila halaman dipulihkan dari cache back/forward.
   window.addEventListener("pageshow", init);
 </script>

@@ -23,9 +23,12 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     return ctx.redirect(`/login?next=${encodeURIComponent(path + ctx.url.search)}`);
   }
   const res = await next();
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("X-Frame-Options", "DENY");
+  res.headers.set("Referrer-Policy", "same-origin");
   // Halaman admin & login jangan disimpan di cache/bfcache: setelah keluar, tombol Kembali
   // tidak boleh memperlihatkan halaman dashboard lama.
-  if (path === "/login" || path === "/daftar" || PROTECTED.some((p) => path === p || path.startsWith(`${p}/`))) {
+  if (path === "/login" || path === "/daftar" || isProtected) {
     res.headers.set("Cache-Control", "no-store");
   }
   return res;
