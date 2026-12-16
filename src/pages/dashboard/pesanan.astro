@@ -122,6 +122,7 @@ if (Astro.request.method === "POST") {
       }
       const allowed = (item ? addonMap.get(item.id) : undefined) ?? new Set<number>();
       const wanted = new Set(form.getAll(`addon_${r.id}`).map(Number));
+      const removeSaved = new Set(form.getAll(`remove_addon_${r.id}`).map(Number));
       const have = currentAddons.filter((a) => a.saleId === r.id);
       const haveIds = new Set(have.map((a) => a.addonId));
       plans.push({
@@ -130,21 +131,22 @@ if (Astro.request.method === "POST") {
         variant,
         item: swap,
         price,
-        // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
-        // Ganti menu: add on yang tidak berlaku di menu baru ikut dibuang.
-        drop: have
-          .filter((a) => a.addonId !== null && ((swap && !allowed.has(a.addonId)) || (activeIds.has(a.addonId) && allowed.has(a.addonId) && !wanted.has(a.addonId))))
-          .map((a) => a.id),
+        // Add-on lama tetap tersimpan kecuali dilepas secara eksplisit atau tidak berlaku untuk menu pengganti.
+        drop: have.filter((a) => {
+          if (a.addonId !== null && activeIds.has(a.addonId) && allowed.has(a.addonId)) return !wanted.has(a.addonId);
+          return removeSaved.has(a.id) || (swap !== null && a.addonId !== null && !allowed.has(a.addonId));
+        }).map((a) => a.id),
         add: activeAddons.filter((a) => allowed.has(a.id) && wanted.has(a.id) && !haveIds.has(a.id)),
       });
     }
 
     for (const p of plans) {
-      await db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id));
-      if (p.drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, p.drop));
-      if (p.add.length) {
-        await db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })));
-      }
+      // Simpan harga varian dan perubahan add-on pada baris yang sama secara atomik.
+      await db.batch([
+        db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id)),
+        ...(p.drop.length ? [db.delete(saleAddons).where(and(eq(saleAddons.saleId, p.id), inArray(saleAddons.id, p.drop)))] : []),
+        ...(p.add.length ? [db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })))] : []),
+      ]);
     }
     setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
     if (newDate !== date) return Astro.redirect(pageUrl(newDate));
@@ -204,8 +206,9 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 
 <script>
   import { defaultChoice, optionLabel, variantParts } from "../../lib/menuOptions";
+  import type { SavedSaleAddon } from "../../db/queries";
   import type { MenuOptionGroup as Opt } from "../../db/schema";
-  type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
+  type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addons: SavedSaleAddon[] };
   type EditData = {
     addons: { id: number; name: string; price: number }[];
     menu: { id: number; name: string; price: number; options: Opt[]; addonIds: number[] }[];
@@ -233,18 +236,29 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       .join("")}</div>`;
   }
 
-  // Add on yang berlaku untuk menu terpilih saja.
-  function addonsHtml(rowId: number, menuId: number | null, checked: number[]) {
+  function addonsHtml(row: EditRow, menuId: number | null) {
     const allowed = editData.menu.find((m) => m.id === menuId)?.addonIds ?? [];
-    const list = editData.addons
-      .filter((a) => allowed.includes(a.id))
+    const available = editData.addons.filter((a) => allowed.includes(a.id));
+    const availableIds = new Set<number | null>(available.map((a) => a.id));
+    const sameMenu = row.menuItemId === menuId;
+    const checked = new Set(sameMenu ? row.addons.map((a) => a.id) : []);
+    const list = available
       .map(
         (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
-          <input type="checkbox" class="sr-only" name="addon_${rowId}" value="${a.id}"${checked.includes(a.id) ? " checked" : ""} />
+          <input type="checkbox" class="sr-only" name="addon_${row.id}" value="${a.id}"${checked.has(a.id) ? " checked" : ""} />
           <span class="flex-1">${esc(a.name)}</span><span class="opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
       )
       .join("");
-    return list ? `<p class="label">Add on</p><div class="grid gap-2">${list}</div>` : "";
+    const legacy = row.addons
+      .filter((a) => !availableIds.has(a.id) && (sameMenu || a.id === null || allowed.includes(a.id)))
+      .map(
+        (a) => `<label class="grid min-h-11 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-black/10 has-focus-visible:ring-2 has-focus-visible:ring-maroon-700">
+          <input type="checkbox" class="size-4 accent-maroon-700" name="remove_addon_${row.id}" value="${a.saleAddonId}" />
+          <span class="wrap-anywhere">Lepas ${esc(a.name)}</span><span class="whitespace-nowrap tabular-nums text-stone-600">${rp.format(a.price)}</span></label>`,
+      )
+      .join("");
+    return `${list ? `<fieldset><legend class="label">Add-on</legend><div class="grid gap-2">${list}</div></fieldset>` : ""}
+      ${legacy ? `<fieldset><legend class="label">Add-on lama</legend><div class="grid gap-2">${legacy}</div></fieldset>` : ""}`;
   }
 
   function rowHtml(r: EditRow) {
@@ -259,7 +273,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, r.variant)}</div>
       <div><label class="label" for="qty_${r.id}">Jumlah</label>
         <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
-      <div data-addons>${addonsHtml(r.id, r.menuItemId, r.addonIds)}</div>
+      <div data-addons class="space-y-3">${addonsHtml(r, r.menuItemId)}</div>
     </fieldset>`;
   }
 
@@ -291,7 +305,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     const m = editData.menu.find((x) => String(x.id) === sel.value);
     const same = sel.value === String(orig.menuItemId ?? "");
     row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null) : "";
-    row.querySelector("[data-addons]")!.innerHTML = m ? addonsHtml(rowId, m.id, same ? orig.addonIds : []) : "";
+    row.querySelector("[data-addons]")!.innerHTML = addonsHtml(orig, m?.id ?? orig.menuItemId);
   });
 
   // Checklist siap per menu: dikirim berurutan di belakang layar, lalu angka disegarkan dari server.
