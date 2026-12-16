@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm
 import type { Db } from "./client";
 import { addons, beans, capitalExpenses, menuAddons, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory, type MenuOptionGroup } from "./schema";
 import { BEANS_GROUP } from "../lib/menuOptions";
-import { DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
+import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
 
 export type SaleRow = typeof sales.$inferSelect & {
   addons: { id: number | null; name: string; price: number }[];
@@ -323,7 +323,15 @@ export type OrderSettings = {
   hours: OrderHours;
   todayCutoff: { time: string; enabled: boolean };
   orderLimit: number | null;
+  /** Hari buka mingguan (0 = Minggu … 6 = Sabtu). */
+  openDays: number[];
 };
+
+function parseOpenDays(raw: string | undefined): number[] {
+  if (raw === undefined) return ALL_DAYS;
+  const days = [...new Set(raw.split(",").map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+  return days.length ? days : ALL_DAYS;
+}
 
 /** Parse baris tabel settings menjadi seluruh pengaturan pemesanan sekaligus. */
 export function parseOrderSettings(rows: { key: string; value: string }[]): OrderSettings {
@@ -344,6 +352,7 @@ export function parseOrderSettings(rows: { key: string; value: string }[]): Orde
       enabled: m.get("order_today_cutoff_enabled") !== "0",
     },
     orderLimit: Number.isInteger(n) && n > 0 ? n : null,
+    openDays: parseOpenDays(m.get("order_open_days")),
   };
 }
 
@@ -449,6 +458,12 @@ export async function getOrderLimit(db: Db): Promise<number | null> {
 export async function saveOrderLimit(db: Db, limit: number | null) {
   const value = limit === null ? "" : String(limit);
   await db.insert(settings).values({ key: "order_limit", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+}
+
+/** Simpan hari buka mingguan (0 = Minggu … 6 = Sabtu). */
+export async function saveOpenDays(db: Db, days: number[]) {
+  const value = days.join(",");
+  await db.insert(settings).values({ key: "order_open_days", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
 }
 
 /** Total cup (jumlah qty) pada satu tanggal. */
