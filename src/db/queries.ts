@@ -336,7 +336,6 @@ function parseOpenDays(raw: string | undefined): number[] {
 /** Parse baris tabel settings menjadi seluruh pengaturan pemesanan sekaligus. */
 export function parseOrderSettings(rows: { key: string; value: string }[]): OrderSettings {
   const m = new Map(rows.map((r) => [r.key, r.value]));
-  const open = m.get("order_open");
   const close = m.get("order_close");
   const t = m.get("order_today_cutoff");
   const rawLimit = m.get("order_limit");
@@ -344,7 +343,6 @@ export function parseOrderSettings(rows: { key: string; value: string }[]): Orde
   return {
     hours: {
       enabled: m.get("order_hours_enabled") !== "0",
-      open: isHHMM(open) ? open : DEFAULT_ORDER_HOURS.open,
       close: isHHMM(close) ? close : DEFAULT_ORDER_HOURS.close,
     },
     todayCutoff: {
@@ -425,7 +423,6 @@ export async function saveOrderHours(db: Db, h: OrderHours) {
     db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
   await db.batch([
     upsert("order_hours_enabled", h.enabled ? "1" : "0"),
-    upsert("order_open", h.open),
     upsert("order_close", h.close),
   ]);
 }
