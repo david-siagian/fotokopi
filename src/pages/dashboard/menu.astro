@@ -6,7 +6,7 @@ import Sheet from "../../components/Sheet.astro";
 import DeleteButton from "../../components/DeleteButton.astro";
 import BeanPicker from "../../components/menu/BeanPicker.astro";
 import BeanFields from "../../components/menu/BeanFields.astro";
-import AddonMenuPicker from "../../components/menu/AddonMenuPicker.astro";
+import AddonPicker from "../../components/menu/AddonPicker.astro";
 import { rupiah } from "../../lib/format";
 import { getDb } from "../../db/client";
 import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes, type MenuOptionGroup } from "../../db/schema";
@@ -80,11 +80,16 @@ if (Astro.request.method === "POST") {
       };
       const menuId = intent === "create_menu" ? (await db.insert(menuItems).values(values).returning({ id: menuItems.id }))[0].id : id;
       if (intent === "save_menu") await db.update(menuItems).set(values).where(eq(menuItems.id, id));
-      // Beans yang dijual di menu ini: centang di form menggantikan daftar lama.
-      const wanted = new Set(form.getAll("bean_ids").map(Number));
-      const beanIds = (await db.select({ id: beans.id }).from(beans)).map((b) => b.id).filter((n) => wanted.has(n));
-      const clear = db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId));
-      if (beanIds.length) await db.batch([clear, db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))]);
+      // Beans dan add on yang berlaku di menu ini: centang di form menggantikan daftar lama.
+      const wantedBeans = new Set(form.getAll("bean_ids").map(Number));
+      const beanIds = (await db.select({ id: beans.id }).from(beans)).map((b) => b.id).filter((n) => wantedBeans.has(n));
+      const clearBeans = db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId));
+      if (beanIds.length) await db.batch([clearBeans, db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))]);
+      else await clearBeans;
+      const wanted = new Set(form.getAll("addon_ids").map(Number));
+      const addonIds = (await db.select({ id: addons.id }).from(addons)).map((a) => a.id).filter((n) => wanted.has(n));
+      const clear = db.delete(menuAddons).where(eq(menuAddons.menuItemId, menuId));
+      if (addonIds.length) await db.batch([clear, db.insert(menuAddons).values(addonIds.map((addonId) => ({ menuItemId: menuId, addonId })))]);
       else await clear;
       setFlash(Astro.cookies, { type: "success", message: `Menu "${values.name}" tersimpan.` });
     }
@@ -120,14 +125,8 @@ if (Astro.request.method === "POST") {
     if (!parsed.success) {
       setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
     } else {
-      const addonId = intent === "create_addon" ? (await db.insert(addons).values(parsed.data).returning({ id: addons.id }))[0].id : id;
-      if (intent === "save_addon") await db.update(addons).set(parsed.data).where(eq(addons.id, id));
-      // Menu tempat add on ini berlaku: centang di form menggantikan daftar lama.
-      const wantedMenus = new Set(form.getAll("menu_ids").map(Number));
-      const menuIds = (await db.select({ id: menuItems.id }).from(menuItems)).map((m) => m.id).filter((n) => wantedMenus.has(n));
-      const clearLinks = db.delete(menuAddons).where(eq(menuAddons.addonId, addonId));
-      if (menuIds.length) await db.batch([clearLinks, db.insert(menuAddons).values(menuIds.map((menuItemId) => ({ menuItemId, addonId })))]);
-      else await clearLinks;
+      if (intent === "create_addon") await db.insert(addons).values(parsed.data);
+      else await db.update(addons).set(parsed.data).where(eq(addons.id, id));
       setFlash(Astro.cookies, { type: "success", message: `Add on "${parsed.data.name}" tersimpan.` });
     }
   }
@@ -146,7 +145,7 @@ const [menu, addonList, beanList, links, addonLinks] = await Promise.all([
   db.select().from(menuAddons),
 ]);
 const menusOfAddon = (addonId: number) => menu.filter((m) => addonLinks.some((l) => l.addonId === addonId && l.menuItemId === m.id));
-const pickedMenus = (addonId: number) => new Set(addonLinks.filter((l) => l.addonId === addonId).map((l) => l.menuItemId));
+const addonsOfMenu = (menuId: number) => new Set(addonLinks.filter((l) => l.menuItemId === menuId).map((l) => l.addonId));
 const beansOf = (menuId: number) => new Set(links.filter((l) => l.menuItemId === menuId).map((l) => l.beanId));
 const menusOf = (beanId: number) => menu.filter((m) => links.some((l) => l.beanId === beanId && l.menuItemId === m.id));
 const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
@@ -166,7 +165,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   </div>
   <p class="mb-5 max-w-2xl text-sm text-stone-500">
     Perubahan harga hanya berlaku untuk penjualan baru. Menu yang sudah tidak dijual cukup dinonaktifkan agar riwayat tetap utuh.
-    Ketuk item untuk mengubahnya.
+    Ketuk item untuk mengubahnya. Add on dipilih per menu: buka menu, lalu centang add on yang berlaku di menu itu.
   </p>
 
   <section class="mb-6">
@@ -229,7 +228,8 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   </section>
 
   <section>
-    <h2 class="mb-2 text-lg font-semibold">Add On</h2>
+    <h2 class="text-lg font-semibold">Add On</h2>
+    <p class="mb-2 text-sm text-stone-500">Add on hanya muncul di menu yang mencentangnya. Atur di lembar Ubah Menu; menu yang memakai tertulis di bawah tiap add on.</p>
     <ul class="card divide-y divide-stone-100 overflow-hidden">
       {addonList.length === 0 && <li class="px-4 py-8 text-center text-stone-500">Belum ada add on.</li>}
       {
@@ -285,6 +285,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
         <textarea class="input font-mono text-xs" id="new-opt" name="options" rows="2" placeholder="Penyajian: Hot, Iced"></textarea>
       </div>
       <BeanPicker beans={beanList} picked={new Set()} />
+      <AddonPicker addons={addonList} picked={new Set(addonList.filter((a) => a.isActive).map((a) => a.id))} />
       <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
         <button class="btn-primary w-full">Tambah Menu</button>
       </div>
@@ -302,7 +303,6 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
         <label class="label" for="new-addon-price">Harga (Rp)</label>
         <input class="input" type="number" inputmode="numeric" id="new-addon-price" name="price" data-rupiah required />
       </div>
-      <AddonMenuPicker menu={menu} picked={new Set(menu.filter((m) => m.isActive).map((m) => m.id))} />
       <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
         <button class="btn-primary w-full">Tambah Add On</button>
       </div>
@@ -340,6 +340,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
             <textarea class="input font-mono text-xs" id={`m-opt-${m.id}`} name="options" rows="2" placeholder="Penyajian: Hot, Iced">{optionsToText(m.options)}</textarea>
           </div>
           <BeanPicker beans={beanList} picked={beansOf(m.id)} />
+          <AddonPicker addons={addonList} picked={addonsOfMenu(m.id)} />
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" name="is_active" checked={m.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif dijual
           </label>
@@ -394,7 +395,6 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
             <label class="label" for={`a-price-${a.id}`}>Harga (Rp)</label>
             <input class="input" type="number" inputmode="numeric" id={`a-price-${a.id}`} name="price" data-rupiah value={a.price} required />
           </div>
-          <AddonMenuPicker menu={menu} picked={pickedMenus(a.id)} />
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" name="is_active" checked={a.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif
           </label>
