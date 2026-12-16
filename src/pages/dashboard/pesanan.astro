@@ -4,12 +4,13 @@ import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuItems, saleAddons, sales } from "../../db/schema";
 import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
-import { FILTERS, type Filter } from "../../lib/pesananFilters";
+import { FILTERS, matchesBuyerName, normalizeBuyerName, ORDER_SEARCH_MAX_LENGTH, pesananUrl, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
 import { optionError, repriceEdit, variantParts } from "../../lib/menuOptions";
+import { addonsToDrop } from "../../lib/editAddons";
 
 const db = getDb();
 const today = todayWIB();
@@ -19,8 +20,9 @@ const date = isIsoDate(qDate) ? qDate : today;
 
 const qFilter = Astro.url.searchParams.get("f");
 const filter: Filter = FILTERS.some((f) => f.value === qFilter) ? (qFilter as Filter) : "semua";
+const search = normalizeBuyerName(Astro.url.searchParams.get("q") ?? "").slice(0, ORDER_SEARCH_MAX_LENGTH);
 
-const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}${f !== "semua" ? `&f=${f}` : ""}`;
+const pageUrl = (d: string, f: Filter = filter) => pesananUrl(d, f, search);
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -28,7 +30,7 @@ if (Astro.request.method === "POST") {
   if (intent === "create_sale") {
     const result = await createSale(db, form);
     if (result.flash) setFlash(Astro.cookies, result.flash);
-    return Astro.redirect(pageUrl(result.redirectDate ?? date, "semua"));
+    return Astro.redirect(pesananUrl(result.redirectDate ?? date));
   }
   const ids = String(form.get("ids") ?? "")
     .split(",")
@@ -122,6 +124,7 @@ if (Astro.request.method === "POST") {
       }
       const allowed = (item ? addonMap.get(item.id) : undefined) ?? new Set<number>();
       const wanted = new Set(form.getAll(`addon_${r.id}`).map(Number));
+      const removeSaved = new Set(form.getAll(`remove_addon_${r.id}`).map(Number));
       const have = currentAddons.filter((a) => a.saleId === r.id);
       const haveIds = new Set(have.map((a) => a.addonId));
       plans.push({
@@ -130,23 +133,21 @@ if (Astro.request.method === "POST") {
         variant,
         item: swap,
         price,
-        // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
-        // Ganti menu: add on yang tidak berlaku di menu baru ikut dibuang.
-        drop: have
-          .filter((a) => a.addonId !== null && ((swap && !allowed.has(a.addonId)) || (activeIds.has(a.addonId) && allowed.has(a.addonId) && !wanted.has(a.addonId))))
-          .map((a) => a.id),
+        drop: addonsToDrop(have, { activeIds, allowed, wanted, removeSaved, swapped: swap !== null }),
         add: activeAddons.filter((a) => allowed.has(a.id) && wanted.has(a.id) && !haveIds.has(a.id)),
       });
     }
 
-    for (const p of plans) {
-      await db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id));
-      if (p.drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, p.drop));
-      if (p.add.length) {
-        await db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })));
-      }
-    }
+    // Semua baris pesanan disimpan dalam satu batch: gagal di satu baris, tidak ada yang berubah.
+    const [first, ...rest] = plans.flatMap((p) => [
+      db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id)),
+      ...(p.drop.length ? [db.delete(saleAddons).where(and(eq(saleAddons.saleId, p.id), inArray(saleAddons.id, p.drop)))] : []),
+      ...(p.add.length ? [db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })))] : []),
+    ]);
+    await db.batch([first!, ...rest]);
     setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
+    // Nama baru tidak cocok dengan kata kunci: buka tanpa pencarian supaya kartunya tetap terlihat.
+    if (!matchesBuyerName(buyerName, search)) return Astro.redirect(`${pesananUrl(newDate, filter)}${anchor ? `#${anchor}` : ""}`);
     if (newDate !== date) return Astro.redirect(pageUrl(newDate));
   }
   return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
@@ -189,6 +190,28 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     </div>
   </div>
 
+  <form method="get" action="/dashboard/pesanan#daftar-pesanan" role="search" aria-label="Cari nama pemesan" class="mb-4">
+    <input type="hidden" name="date" value={date} />
+    {filter !== "semua" && <input type="hidden" name="f" value={filter} />}
+    <label class="label" for="order-search">Nama pemesan</label>
+    <div class="flex flex-wrap items-center gap-2">
+      <input
+        class="input min-h-11 min-w-0 max-w-md flex-1 basis-36"
+        type="text"
+        inputmode="search"
+        enterkeyhint="search"
+        id="order-search"
+        name="q"
+        value={search}
+        maxlength={ORDER_SEARCH_MAX_LENGTH}
+        autocomplete="off"
+        placeholder="Cari nama pemesan"
+      />
+      <button class="btn-primary min-h-11" type="submit">Cari</button>
+      {search && <a href={pesananUrl(date, filter)} class="btn-secondary min-h-11" aria-label="Hapus pencarian">Hapus</a>}
+    </div>
+  </form>
+
   <div class="stream">
     <div class="skel" aria-hidden="true">
       <div class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
@@ -198,14 +221,15 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
         {Array.from({ length: 3 }).map(() => <div class="card h-24 animate-pulse" />)}
       </div>
     </div>
-    <PesananBody date={date} filter={filter} />
+    <PesananBody date={date} filter={filter} search={search} />
   </div>
 </Layout>
 
 <script>
   import { defaultChoice, optionLabel, variantParts } from "../../lib/menuOptions";
+  import type { SavedSaleAddon } from "../../db/queries";
   import type { MenuOptionGroup as Opt } from "../../db/schema";
-  type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
+  type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addons: SavedSaleAddon[] };
   type EditData = {
     addons: { id: number; name: string; price: number }[];
     menu: { id: number; name: string; price: number; options: Opt[]; addonIds: number[] }[];
@@ -233,18 +257,31 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       .join("")}</div>`;
   }
 
-  // Add on yang berlaku untuk menu terpilih saja.
-  function addonsHtml(rowId: number, menuId: number | null, checked: number[]) {
+  function addonsHtml(row: EditRow, menuId: number | null) {
     const allowed = editData.menu.find((m) => m.id === menuId)?.addonIds ?? [];
-    const list = editData.addons
-      .filter((a) => allowed.includes(a.id))
+    const available = editData.addons.filter((a) => allowed.includes(a.id));
+    const availableIds = new Set<number | null>(available.map((a) => a.id));
+    const sameMenu = row.menuItemId === menuId;
+    const checked = new Set(sameMenu ? row.addons.map((a) => a.id) : []);
+    const list = available
       .map(
         (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
-          <input type="checkbox" class="sr-only" name="addon_${rowId}" value="${a.id}"${checked.includes(a.id) ? " checked" : ""} />
+          <input type="checkbox" class="sr-only" name="addon_${row.id}" value="${a.id}"${checked.has(a.id) ? " checked" : ""} />
           <span class="flex-1">${esc(a.name)}</span><span class="opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
       )
       .join("");
-    return list ? `<p class="label">Add on</p><div class="grid gap-2">${list}</div>` : "";
+    const legacy = row.addons
+      .filter((a) => !availableIds.has(a.id) && (sameMenu || a.id === null || allowed.includes(a.id)))
+      .map(
+        (a) => `<label class="group flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-maroon-50 has-[:checked]:ring-maroon-700 has-focus-visible:ring-2 has-focus-visible:ring-maroon-700">
+          <input type="checkbox" class="sr-only" name="remove_addon_${row.id}" value="${a.saleAddonId}" />
+          <span class="min-w-0 flex-1 wrap-anywhere group-has-[:checked]:text-stone-500 group-has-[:checked]:line-through">${esc(a.name)}</span>
+          <span class="whitespace-nowrap tabular-nums text-stone-600 group-has-[:checked]:line-through">+${rp.format(a.price)}</span>
+          <span class="rounded-full px-2.5 py-1 text-xs font-semibold text-maroon-700 ring-1 ring-maroon-700/30 group-has-[:checked]:bg-maroon-700 group-has-[:checked]:text-white"><span class="group-has-[:checked]:hidden">Lepas</span><span class="hidden group-has-[:checked]:inline">Dilepas</span></span></label>`,
+      )
+      .join("");
+    return `${list ? `<fieldset><legend class="label">Add on</legend><div class="grid gap-2">${list}</div></fieldset>` : ""}
+      ${legacy ? `<fieldset><legend class="label">Add on lama</legend><div class="grid gap-2">${legacy}</div></fieldset>` : ""}`;
   }
 
   function rowHtml(r: EditRow) {
@@ -259,7 +296,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, r.variant)}</div>
       <div><label class="label" for="qty_${r.id}">Jumlah</label>
         <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
-      <div data-addons>${addonsHtml(r.id, r.menuItemId, r.addonIds)}</div>
+      <div data-addons class="space-y-3">${addonsHtml(r, r.menuItemId)}</div>
     </fieldset>`;
   }
 
@@ -291,7 +328,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     const m = editData.menu.find((x) => String(x.id) === sel.value);
     const same = sel.value === String(orig.menuItemId ?? "");
     row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null) : "";
-    row.querySelector("[data-addons]")!.innerHTML = m ? addonsHtml(rowId, m.id, same ? orig.addonIds : []) : "";
+    row.querySelector("[data-addons]")!.innerHTML = addonsHtml(orig, m?.id ?? orig.menuItemId);
   });
 
   // Checklist siap per menu: dikirim berurutan di belakang layar, lalu angka disegarkan dari server.
@@ -420,10 +457,26 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   // Muat ulang tiap 30 detik agar pesanan baru (mis. dari halaman pesan) ikut muncul,
   // kecuali tab tidak terlihat, ada centang yang belum terkirim, atau ada kalender/lembar yang terbuka.
   let busy = false;
+  const searchInput = document.querySelector<HTMLInputElement>("#order-search");
+  // Ketikan di kolom cari yang belum dikirim dibawa melewati muat ulang, hanya ke alamat yang sama.
+  const SEARCH_DRAFT = "order-search-draft";
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(SEARCH_DRAFT) ?? "null") as { url: string; value: string } | null;
+    sessionStorage.removeItem(SEARCH_DRAFT);
+    if (searchInput && draft?.url === location.href) searchInput.value = draft.value;
+  } catch {}
+  // Kolom cari yang fokus menahan muat ulang paling lama 2 menit sejak ketikan terakhir.
+  let lastSearchInput = 0;
+  searchInput?.addEventListener("input", () => (lastSearchInput = Date.now()));
+  searchInput?.addEventListener("focus", () => (lastSearchInput = Date.now()));
   document.addEventListener("submit", () => (busy = true));
   setInterval(() => {
     if (busy || inflight > 0 || document.visibilityState !== "visible") return;
+    if (searchInput && document.activeElement === searchInput && Date.now() - lastSearchInput < 120_000) return;
     if (document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]')) return;
+    if (searchInput && searchInput.value !== searchInput.defaultValue) {
+      sessionStorage.setItem(SEARCH_DRAFT, JSON.stringify({ url: location.href, value: searchInput.value }));
+    }
     location.reload();
   }, 30_000);
 </script>
