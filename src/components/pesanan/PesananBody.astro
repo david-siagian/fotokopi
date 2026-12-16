@@ -11,18 +11,18 @@ import PesananPrep from "./PesananPrep.astro";
 import { getDb } from "../../db/client";
 import { getActiveAddons, getActiveMenu, getCancelledByDate, getSalesByDate, groupOrders, type OrderStatus } from "../../db/queries";
 import { number, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
-import { FILTERS, type Filter } from "../../lib/pesananFilters";
+import { FILTERS, normalizeBuyerName, pesananUrl, type Filter } from "../../lib/pesananFilters";
 import { prepareOrders } from "../../lib/prepareOrders";
 
 interface Props {
   date: string;
   filter: Filter;
+  search: string;
 }
-const { date, filter } = Astro.props;
+const { date, filter, search } = Astro.props;
 const db = getDb();
 const today = todayWIB();
 const tomorrow = shiftDate(today, 1);
-const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}${f !== "semua" ? `&f=${f}` : ""}`;
 
 const [rows, cancelledRows, menu, addonList] = await Promise.all([
   getSalesByDate(db, date),
@@ -40,10 +40,14 @@ for (const r of cancelledRows) {
 const cancelledOrders = [...byCancel.values()].flatMap((rs) => groupOrders(rs));
 const cancelledAt = (o: (typeof cancelledOrders)[number]) =>
   new Date(Math.max(...o.rows.map((r) => r.cancelledAt?.getTime() ?? 0)));
+const needle = search.toLowerCase();
+const matchesBuyer = (o: (typeof orders)[number]) => normalizeBuyerName(o.buyerName).toLowerCase().includes(needle);
+const matching = orders.filter(matchesBuyer);
+const matchingCancelled = cancelledOrders.filter(matchesBuyer);
 const shown =
   filter === "batal"
     ? []
-    : orders.filter((o) =>
+    : matching.filter((o) =>
         filter === "proses" ? !o.ready : filter === "belum-lunas" ? !o.paid : filter === "selesai" ? o.status === "selesai" : true,
       );
 
@@ -57,11 +61,11 @@ const todo = prepareOrders(notReady);
 const todoCups = todo.reduce((n, d) => n + d.qty, 0);
 
 const counts: Record<Filter, number> = {
-  semua: orders.length,
-  proses: notReady.length,
-  "belum-lunas": unpaid.length,
-  selesai: orders.filter((o) => o.status === "selesai").length,
-  batal: cancelledOrders.length,
+  semua: matching.length,
+  proses: matching.filter((o) => !o.ready).length,
+  "belum-lunas": matching.filter((o) => !o.paid).length,
+  selesai: matching.filter((o) => o.status === "selesai").length,
+  batal: matchingCancelled.length,
 };
 // Data untuk lembar edit (diisi lewat JS agar tidak ada satu dialog per pesanan).
 const editData = {
@@ -109,15 +113,15 @@ const statusStyle: Record<OrderStatus, string> = {
     cups={todoCups}
     orders={notReady.length}
     shownIds={new Set(shown.map((o) => o.ids[0]!))}
-    allPendingHref={pageUrl(date, "proses")}
+    allPendingHref={pesananUrl(date, "proses")}
     open={date !== today}
   />
 
-  <div data-live="filters" class="mb-3 flex items-center gap-2 overflow-x-auto pb-1">
+  <div id="daftar-pesanan" data-live="filters" class="mb-3 flex scroll-mt-20 items-center gap-2 overflow-x-auto pb-1">
     {
       FILTERS.map((f) => (
         <a
-          href={pageUrl(date, f.value)}
+          href={`${pesananUrl(date, f.value, search)}${search ? "#daftar-pesanan" : ""}`}
           data-replace
           class:list={[
             "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition",
@@ -133,7 +137,7 @@ const statusStyle: Record<OrderStatus, string> = {
   </div>
 
   {
-    filter === "belum-lunas" && unpaid.length > 1 && (
+    filter === "belum-lunas" && !search && unpaid.length > 1 && (
       <form
         method="post"
         class="mb-3"
@@ -150,15 +154,12 @@ const statusStyle: Record<OrderStatus, string> = {
   }
 
   {
-    filter !== "batal" && shown.length === 0 && (
+    (filter === "batal" ? matchingCancelled.length === 0 : shown.length === 0) && (
       <p class="card px-4 py-10 text-center text-stone-500">
-        {orders.length === 0 ? "Belum ada pesanan pada tanggal ini." : "Tidak ada pesanan untuk filter ini."}
+        {search ? `Nama “${search}” tidak ditemukan untuk tanggal dan status ini.` :
+          filter === "batal" ? "Tidak ada pesanan batal pada tanggal ini." :
+          orders.length === 0 ? "Belum ada pesanan pada tanggal ini." : "Tidak ada pesanan untuk filter ini."}
       </p>
-    )
-  }
-  {
-    filter === "batal" && cancelledOrders.length === 0 && (
-      <p class="card px-4 py-10 text-center text-stone-500">Tidak ada pesanan batal pada tanggal ini.</p>
     )
   }
 
@@ -263,7 +264,7 @@ const statusStyle: Record<OrderStatus, string> = {
   {
     filter === "batal" && cancelledOrders.length > 0 && (
       <ul class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {cancelledOrders.map((o) => (
+        {matchingCancelled.map((o) => (
           <li id={`c-${o.ids[0]}`} class="card p-4">
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
