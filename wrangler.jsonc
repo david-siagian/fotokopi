@@ -9,7 +9,7 @@
   },
   "placement": { "mode": "smart" },
 
-  // PRODUKSI (branch main, alamat utama kedai.fotokopi.workers.dev): database fotokopi-db
+  // PRODUKSI (branch main, alamat utama fotokopi.party): database fotokopi-db
   "d1_databases": [
     {
       "binding": "DB",
