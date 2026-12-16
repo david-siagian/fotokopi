@@ -116,20 +116,20 @@ const quotaText = (n: number) =>
         Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
       <div>
-        <label class="label !text-base !font-semibold !text-stone-800" for="close">Batas Pesan Besok</label>
-        <div class="flex items-center gap-3" data-hours-fields>
-          <TimeField id="close" name="close" value={hours.close} disabled={!hours.enabled} class="flex-1" />
-          <label class="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
-            <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Tidak ada batas
-          </label>
-        </div>
-      </div>
-      <div>
         <label class="label !text-base !font-semibold !text-stone-800" for="cutoff">Batas Pesan Hari Ini</label>
         <div class="flex items-center gap-3" data-cutoff-field>
           <TimeField id="cutoff" name="cutoff" value={cutoff.time} disabled={!cutoff.enabled} class="flex-1" />
           <label class="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
             <input type="checkbox" name="no_cutoff" checked={!cutoff.enabled} class="h-5 w-5 accent-maroon-700" /> Tidak ada batas
+          </label>
+        </div>
+      </div>
+      <div>
+        <label class="label !text-base !font-semibold !text-stone-800" for="close">Batas Pesan Besok</label>
+        <div class="flex items-center gap-3" data-hours-fields>
+          <TimeField id="close" name="close" value={hours.close} disabled={!hours.enabled} class="flex-1" />
+          <label class="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Tidak ada batas
           </label>
         </div>
       </div>
