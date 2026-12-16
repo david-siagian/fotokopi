@@ -92,7 +92,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                   >
                     {n.label}
                     {badge(n.href) > 0 && (
-                      <span class="ml-1.5 inline-grid min-w-5 place-items-center rounded-full bg-amber-500 px-1.5 text-[11px] leading-5 font-semibold text-snow tabular-nums">
+                      <span class="ml-1.5 inline-grid min-w-5 place-items-center rounded-full bg-amber-700 px-1.5 text-[11px] leading-5 font-semibold text-snow tabular-nums">
                         {badge(n.href)}
                       </span>
                     )}
@@ -144,7 +144,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
               >
                 <span class:list={["relative grid h-7 w-12 place-items-center rounded-full transition", isActive(n.href) && "bg-stone-900/8"]}>
                   {badge(n.href) > 0 && (
-                    <span class="absolute -top-1 right-0.5 grid min-w-4.5 place-items-center rounded-full bg-amber-500 px-1 text-[10px] leading-4.5 font-semibold text-snow tabular-nums">
+                    <span class="absolute -top-1 right-0.5 grid min-w-4.5 place-items-center rounded-full bg-amber-700 px-1 text-[10px] leading-4.5 font-semibold text-snow tabular-nums">
                       {badge(n.href)}
                     </span>
                   )}
