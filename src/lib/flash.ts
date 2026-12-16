@@ -1,7 +1,8 @@
 import type { AstroCookies } from "astro";
 
 /** Pesan satu kali tampil (setelah redirect POST → GET). */
-export type Flash = { type: "success" | "error"; message: string };
+/** `amount`: total pesanan publik dalam rupiah, untuk QRIS bernominal di layar sukses. */
+export type Flash = { type: "success" | "error"; message: string; amount?: number };
 const COOKIE = "fk_flash";
 
 export function setFlash(cookies: AstroCookies, flash: Flash) {

@@ -108,5 +108,6 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
     if (created.length) await db.delete(sales).where(inArray(sales.id, created));
     throw e;
   }
-  return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.` };
+  const amount = lines.reduce((s, l) => s + (l.item.price + l.extra + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
+  return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.`, amount };
 }

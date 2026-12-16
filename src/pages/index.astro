@@ -8,6 +8,7 @@ import { dayState, type OrderDay } from "../lib/orderHours";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
 import { setFlash, takeFlash } from "../lib/flash";
 import { isSoldOut, startingPrice } from "../lib/menuOptions";
+import { qrisSvg } from "../lib/qris";
 
 // Halaman publik pemesanan (tanpa login). Admin masuk lewat tombol di header.
 const db = getDb();
@@ -21,6 +22,15 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies);
+// QR bernominal hanya untuk pesanan yang baru terkirim dengan total di atas Rp0.
+const payAmount = flash?.type === "success" && Number.isInteger(flash.amount) && flash.amount! > 0 ? flash.amount! : null;
+let payQr: string | null = null;
+try {
+  if (payAmount) payQr = qrisSvg(payAmount, `QRIS Kedai Fotokopi, ${rupiah(payAmount)}`);
+} catch (e) {
+  // Gagal membuat QR bernominal: layar sukses kembali ke tombol QRIS statis, pesanan tetap tersimpan.
+  console.error("qris", e);
+}
 // Pembeli bisa memesan untuk besok (bawaan) atau hari ini (?hari=ini). Kuota dihitung per tanggal.
 const day: OrderDay = Astro.url.searchParams.get("hari") === "ini" ? "today" : "tomorrow";
 const todayDate = todayWIB();
@@ -412,10 +422,22 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </svg>
         <h1 class="rise mt-6 text-2xl font-semibold tracking-tight" style="--d:200ms">Pesanan terkirim</h1>
         <p class="rise mt-2 max-w-xs text-stone-500" style="--d:260ms">{flash.message}</p>
-        <ul id="success-lines" class="rise mt-8 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
-        <p id="success-total" class="rise mt-6 text-lg font-semibold tabular-nums empty:hidden" style="--d:340ms"></p>
+        {payQr && (
+          <section class="rise mt-8 w-full max-w-sm rounded-3xl bg-white px-5 pt-5 pb-4" style="--d:300ms" aria-labelledby="pay-title">
+            <p id="pay-title" class="text-sm font-medium text-stone-600">Scan untuk bayar</p>
+            <p class="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{rupiah(payAmount!)}</p>
+            <div id="pay-qr" class="mx-auto mt-3 w-full max-w-64" set:html={payQr} />
+            <p class="mt-2 text-sm text-stone-600">Nominal sudah terisi saat di-scan, tinggal konfirmasi di aplikasimu.</p>
+          </section>
+        )}
+        <ul id="success-lines" class="rise mt-6 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
+        {!payQr && <p id="success-total" class="rise mt-6 text-lg font-semibold tabular-nums empty:hidden" style="--d:340ms"></p>}
         <div class="rise mt-6 flex w-full max-w-sm flex-col gap-3" style="--d:380ms">
-          <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>
+          {payQr ? (
+            <button type="button" id="pay-save" data-amount={payAmount} class="btn-primary h-12 w-full rounded-full text-base md:text-base">Simpan QR</button>
+          ) : (
+            <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>
+          )}
           <button type="button" data-success-close class="btn-secondary h-12 w-full rounded-full text-base md:text-base">Selesai</button>
         </div>
 
@@ -890,7 +912,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       .join("");
     const paid = last.filter((l) => itemById(l.id)).reduce((s, l) => s + unit(l) * l.qty, 0);
     if (paid > 0) {
-      $("success-total").textContent = `Total: ${rp.format(paid)}`;
+      const totalEl = document.getElementById("success-total");
+      if (totalEl) totalEl.textContent = `Total: ${rp.format(paid)}`;
       $("qris-total").textContent = `Total: ${rp.format(paid)}`;
     }
     cart = [];
@@ -911,6 +934,41 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       setTimeout(() => success.remove(), 300);
     };
     success.querySelectorAll("[data-success-close]").forEach((b) => b.addEventListener("click", closeSuccess));
+    // Simpan QR sebagai PNG (dengan nominal di bawahnya) supaya bisa dibayar lewat galeri dari HP yang sama.
+    const saveBtn = document.getElementById("pay-save") as HTMLButtonElement | null;
+    saveBtn?.addEventListener("click", async () => {
+      const amount = Number(saveBtn.dataset.amount);
+      try {
+        // Digambar dari path QR langsung; membaca ulang SVG sebagai gambar gagal karena &nbsp; di label.
+        const svg = document.querySelector<SVGSVGElement>("#pay-qr svg")!;
+        const modules = svg.viewBox.baseVal.width;
+        const size = 1080;
+        const c = document.createElement("canvas");
+        c.width = size;
+        c.height = size + 140;
+        const g = c.getContext("2d")!;
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+        g.fillStyle = "#000";
+        g.scale(size / modules, size / modules);
+        g.fill(new Path2D(svg.querySelector("path")!.getAttribute("d")!));
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.fillStyle = "#1c1917";
+        g.textAlign = "center";
+        g.font = "600 56px system-ui, sans-serif";
+        g.fillText(`Kedai Fotokopi · ${rp.format(amount)}`, size / 2, size + 70);
+        const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
+        if (!blob) throw new Error("toBlob");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `QRIS-Kedai-Fotokopi-${amount}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        saveBtn.textContent = "QR tersimpan";
+      } catch {
+        saveBtn.textContent = "Gagal menyimpan, screenshot layar ini saja";
+      }
+    });
     // Layar sukses diberi entri riwayat sendiri: tombol Kembali cukup menutupnya (tampil menu pesan),
     // bukan memuat ulang halaman sebelumnya yang tampak sama.
     history.pushState({ success: true }, "");
