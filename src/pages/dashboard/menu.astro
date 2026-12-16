@@ -129,6 +129,10 @@ if (Astro.request.method === "POST") {
       else await db.update(addons).set(parsed.data).where(eq(addons.id, id));
       setFlash(Astro.cookies, { type: "success", message: `Add on "${parsed.data.name}" tersimpan.` });
     }
+  } else if (intent === "delete_addon") {
+    await db.delete(menuAddons).where(eq(menuAddons.addonId, id));
+    const [gone] = await db.delete(addons).where(eq(addons.id, id)).returning({ name: addons.name });
+    if (gone) setFlash(Astro.cookies, { type: "success", message: `Add on "${gone.name}" dihapus. Penjualan lama tetap mencatat namanya.` });
   }
   return Astro.redirect("/dashboard/menu");
 }
@@ -402,6 +406,10 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
             <button class="btn-primary w-full">Simpan</button>
           </div>
         </form>
+        <div class="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-stone-50 px-4 py-2">
+          <p class="text-sm text-stone-600">Hapus dari daftar dan dari semua menu.</p>
+          <DeleteButton intent="delete_addon" id={a.id} title="Hapus add on?" detail={a.name} icon />
+        </div>
       </Sheet>
     ))
   }
