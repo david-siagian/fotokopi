@@ -913,6 +913,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       )
       .join("");
     const paid = last.filter((l) => itemById(l.id)).reduce((s, l) => s + unit(l) * l.qty, 0);
+    // Harga baris dihitung dari harga saat halaman dibuka; kalau berbeda dari nominal QR (harga berubah di server), sembunyikan.
+    const charged = Number(document.getElementById("pay-save")?.dataset.amount);
+    if (charged && charged !== paid) $("success-lines").querySelectorAll("li > span:last-child").forEach((el) => el.remove());
     if (paid > 0) {
       const totalEl = document.getElementById("success-total");
       if (totalEl) totalEl.textContent = `Total: ${rp.format(paid)}`;
