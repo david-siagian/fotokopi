@@ -1,5 +1,13 @@
 # CLAUDE.md
 
+## Identitas commit
+
+- Commit harus atas nama orang yang sedang bekerja, bukan `Claude`. Sebelum commit, cek `gh api user --jq '"\(.id) \(.login) \(.name)"'`, lalu set di repo:
+  - `git config user.name "<nama>"`
+  - `git config user.email "<id>+<login>@users.noreply.github.com"`
+- Jika `git config user.email` masih `noreply@anthropic.com`, atur dulu sebelum commit. Jika login GitHub tidak dikenali, tanyakan ke user.
+- Jangan menulis ulang history commit lama hanya untuk mengganti author.
+
 ## Aturan alur kerja Git
 
 - Setiap permintaan fitur baru atau bug fix dikerjakan di branch kerja tersendiri (bukan langsung di `dev` atau `main`).
