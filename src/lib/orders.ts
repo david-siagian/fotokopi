@@ -53,12 +53,18 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
     error = optionError(item, chosen);
     if (error) break;
     const ids = new Set(form.getAll(`addon_${n}`).map(String));
+    const chosenAddons = addonList.filter((a) => ids.has(String(a.id)));
+    const bad = chosenAddons.find((a) => !item.addonIds.includes(a.id));
+    if (bad) {
+      error = `Add on "${bad.name}" tidak tersedia untuk ${item.name}.`;
+      break;
+    }
     lines.push({
       item,
       qty,
       variant: chosen.length ? chosen.join(" · ") : null,
       extra: optionExtra(item.options, chosen),
-      addons: addonList.filter((a) => ids.has(String(a.id))),
+      addons: chosenAddons,
     });
   }
   if (!error && lines.length === 0) error = "Tambahkan minimal satu menu.";

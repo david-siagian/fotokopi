@@ -60,6 +60,20 @@ export const beans = sqliteTable("beans", {
   sortOrder: integer("sort_order").notNull().default(0),
 });
 
+/** Add on yang berlaku di sebuah menu. Add on tanpa baris di sini tidak muncul di menu mana pun. */
+export const menuAddons = sqliteTable(
+  "menu_addons",
+  {
+    menuItemId: integer("menu_item_id")
+      .notNull()
+      .references(() => menuItems.id, { onDelete: "cascade" }),
+    addonId: integer("addon_id")
+      .notNull()
+      .references(() => addons.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.menuItemId, t.addonId] })],
+);
+
 /** Beans yang dijual di sebuah menu. */
 export const menuBeans = sqliteTable(
   "menu_beans",

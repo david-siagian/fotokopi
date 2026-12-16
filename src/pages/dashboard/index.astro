@@ -83,6 +83,18 @@ const isToday = date === today;
         fs.hidden = !active;
         fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
       });
+      // Add on: hanya yang berlaku untuk menu terpilih.
+      let anyAddon = false;
+      editForm.querySelectorAll<HTMLElement>("[data-menus]").forEach((l) => {
+        const ok = !!itemSel.value && l.dataset.menus!.split(",").includes(itemSel.value);
+        const box = l.querySelector<HTMLInputElement>("input")!;
+        l.hidden = !ok;
+        box.disabled = !ok;
+        if (!ok) box.checked = false;
+        anyAddon ||= ok;
+      });
+      const addonSet = editForm.querySelector<HTMLElement>("[data-addons]");
+      if (addonSet) addonSet.hidden = !anyAddon;
     };
     const setSelect = (sel: HTMLSelectElement, v: string) => {
       sel.value = v;
