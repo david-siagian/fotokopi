@@ -428,6 +428,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
             <p class="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{rupiah(payAmount!)}</p>
             <div id="pay-qr" class="mx-auto mt-3 w-full max-w-64" set:html={payQr} />
             <p class="mt-2 text-sm text-stone-600">Nominal sudah terisi saat di-scan, tinggal konfirmasi di aplikasimu.</p>
+            <button type="button" id="qris-open" class="mt-1 min-h-11 text-sm font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-800">QR tidak terbaca? Pakai QRIS biasa</button>
           </section>
         )}
         <ul id="success-lines" class="rise mt-6 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
@@ -439,6 +440,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
             <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>
           )}
           <button type="button" data-success-close class="btn-secondary h-12 w-full rounded-full text-base md:text-base">Selesai</button>
+          {payQr && <p id="pay-hint" class="text-sm text-stone-600" hidden>Kalau gambarnya tidak muncul di galeri atau unduhan, screenshot layar ini saja.</p>}
         </div>
 
         </div>
@@ -935,12 +937,14 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     };
     success.querySelectorAll("[data-success-close]").forEach((b) => b.addEventListener("click", closeSuccess));
     // Simpan QR sebagai PNG (dengan nominal di bawahnya) supaya bisa dibayar lewat galeri dari HP yang sama.
+    // PNG dibuat saat layar tampil, jadi saat diketuk share/unduh langsung jalan selagi gestur ketuk masih berlaku.
     const saveBtn = document.getElementById("pay-save") as HTMLButtonElement | null;
-    saveBtn?.addEventListener("click", async () => {
+    const svg = document.querySelector<SVGSVGElement>("#pay-qr svg");
+    if (saveBtn && svg) {
       const amount = Number(saveBtn.dataset.amount);
+      const name = `QRIS-Kedai-Fotokopi-${amount}.png`;
+      let png: File | null = null;
       try {
-        // Digambar dari path QR langsung; membaca ulang SVG sebagai gambar gagal karena &nbsp; di label.
-        const svg = document.querySelector<SVGSVGElement>("#pay-qr svg")!;
         const modules = svg.viewBox.baseVal.width;
         const size = 1080;
         const c = document.createElement("canvas");
@@ -957,18 +961,28 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         g.textAlign = "center";
         g.font = "600 56px system-ui, sans-serif";
         g.fillText(`Kedai Fotokopi · ${rp.format(amount)}`, size / 2, size + 70);
-        const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
-        if (!blob) throw new Error("toBlob");
+        c.toBlob((b) => b && (png = new File([b], name, { type: "image/png" })), "image/png");
+      } catch {}
+      const hint = document.getElementById("pay-hint");
+      saveBtn.addEventListener("click", () => {
+        if (!png) {
+          if (hint) hint.hidden = false;
+          return;
+        }
+        // HP: lembar share bawaan punya pilihan "Simpan gambar" ke galeri.
+        if (navigator.canShare?.({ files: [png] })) {
+          navigator.share({ files: [png] }).catch((e) => e?.name !== "AbortError" && hint && (hint.hidden = false));
+          return;
+        }
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `QRIS-Kedai-Fotokopi-${amount}.png`;
+        a.href = URL.createObjectURL(png);
+        a.download = name;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        saveBtn.textContent = "QR tersimpan";
-      } catch {
-        saveBtn.textContent = "Gagal menyimpan, screenshot layar ini saja";
-      }
-    });
+        // Browser dalam aplikasi (WhatsApp, Instagram) bisa diam-diam mengabaikan unduhan, jadi beri jalan lain.
+        if (hint) hint.hidden = false;
+      });
+    }
     // Layar sukses diberi entri riwayat sendiri: tombol Kembali cukup menutupnya (tampil menu pesan),
     // bukan memuat ulang halaman sebelumnya yang tampak sama.
     history.pushState({ success: true }, "");

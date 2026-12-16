@@ -40,7 +40,16 @@ export function qrisMatrix(amount: number): boolean[][] {
 /** SVG QR satu path, siap ditaruh inline. */
 export function qrisSvg(amount: number, label: string): string {
   const m = qrisMatrix(amount);
+  // Modul hitam yang berderet digabung jadi satu persegi panjang per deret, supaya HTML tetap kecil.
   let d = "";
-  m.forEach((row, y) => row.forEach((on, x) => on && (d += `M${x} ${y}h1v1h-1z`)));
+  m.forEach((row, y) => {
+    for (let x = 0; x < row.length; ) {
+      if (!row[x]) { x++; continue; }
+      let n = 1;
+      while (row[x + n]) n++;
+      d += `M${x} ${y}h${n}v1h-${n}z`;
+      x += n;
+    }
+  });
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${m.length} ${m.length}" role="img" aria-label="${label}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
