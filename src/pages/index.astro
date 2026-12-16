@@ -52,9 +52,9 @@ const fullByDay = { today: isFull(cupsToday), tomorrow: isFull(cupsTomorrow) };
 // Data kedua hari dikirim sekaligus; tab Hari ini / Besok hanya menukar tampilan di browser (tanpa ke server).
 const closedByDay = { today: !dayStates.today.open || fullByDay.today, tomorrow: !dayStates.tomorrow.open || fullByDay.tomorrow };
 // Pembeli bisa memesan untuk hari ini (?hari=ini) atau besok (?hari=besok). Tanpa pilihan,
-// halaman membuka hari ini selama masih buka dan cup belum penuh; selain itu besok.
+// halaman selalu membuka tab hari ini (walau sudah tutup atau penuh).
 const pickedDay = Astro.url.searchParams.get("hari");
-const day: OrderDay = pickedDay === "ini" ? "today" : pickedDay === "besok" ? "tomorrow" : closedByDay.today ? "tomorrow" : "today";
+const day: OrderDay = pickedDay === "ini" ? "today" : pickedDay === "besok" ? "tomorrow" : "today";
 const dayWords: Record<OrderDay, string> = { today: "hari ini", tomorrow: "besok" };
 const tabs: { key: OrderDay; label: string; date: string; href: string }[] = [
   { key: "today", label: "Hari ini", date: todayDate, href: "/?hari=ini" },
