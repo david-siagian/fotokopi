@@ -22,7 +22,6 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies);
-// QR bernominal hanya untuk pesanan yang baru terkirim dengan total di atas Rp0.
 const payAmount = flash?.type === "success" && Number.isInteger(flash.amount) && flash.amount! > 0 ? flash.amount! : null;
 let payQr: string | null = null;
 try {
@@ -428,7 +427,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
             <p class="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{rupiah(payAmount!)}</p>
             <div id="pay-qr" class="mx-auto mt-3 w-full max-w-64" set:html={payQr} />
             <p class="mt-2 text-sm text-stone-600">Nominal sudah terisi saat di-scan, tinggal konfirmasi di aplikasimu.</p>
-            <button type="button" id="qris-open" class="mt-1 min-h-11 text-sm font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-800">QR tidak terbaca? Pakai QRIS biasa</button>
+            <button type="button" id="qris-open" class="mt-1 min-h-11 cursor-pointer rounded-lg px-2 text-sm font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-800 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none">QR tidak terbaca? Pakai QRIS biasa</button>
           </section>
         )}
         <ul id="success-lines" class="rise mt-6 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
@@ -913,7 +912,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       )
       .join("");
     const paid = last.filter((l) => itemById(l.id)).reduce((s, l) => s + unit(l) * l.qty, 0);
-    // Harga baris dihitung dari harga saat halaman dibuka; kalau berbeda dari nominal QR (harga berubah di server), sembunyikan.
+    // Katalog publik bisa tidak lagi memuat tambahan harga yang ditagih (mis. beans yang dipesan baru saja ditandai habis); kalau beda, sembunyikan harga baris.
     const charged = Number(document.getElementById("pay-save")?.dataset.amount);
     if (charged && charged !== paid) $("success-lines").querySelectorAll("li > span:last-child").forEach((el) => el.remove());
     if (paid > 0) {

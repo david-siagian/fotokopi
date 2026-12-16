@@ -37,7 +37,6 @@ export function qrisMatrix(amount: number): boolean[][] {
   return encode(qrisWithAmount(QRIS_STATIC, amount), { ecc: "M", border: 4 }).data;
 }
 
-/** SVG QR satu path, siap ditaruh inline. */
 export function qrisSvg(amount: number, label: string): string {
   const m = qrisMatrix(amount);
   // Modul hitam yang berderet digabung jadi satu persegi panjang per deret, supaya HTML tetap kecil.
