@@ -78,7 +78,7 @@ const photoOf = (name: string) => (menuPhotos.has(slug(name)) ? `/menu/${slug(na
 const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date()));
 const greeting = hour < 4 ? "Selamat malam" : hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam";
 const catalog = {
-  menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options, photo: photoOf(m.name) })),
+  menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options, addonIds: m.addonIds, photo: photoOf(m.name) })),
   addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
   closed: closedByDay,
 };
@@ -490,7 +490,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
 <script>
   type Opt = { name: string; choices: string[] };
-  type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[] };
+  type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
   type Addon = { id: number; name: string; price: number };
   type Line = { id: number; qty: number; opts: string[]; addons: number[] };
 
@@ -511,6 +511,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const itemById = (id: number) => cat.menu.find((m) => m.id === id);
   const addonById = (id: number) => cat.addons.find((a) => a.id === id);
+  // Add on yang berlaku untuk sebuah menu.
+  const addonsOf = (m: Item) => cat.addons.filter((a) => m.addonIds.includes(a.id));
   const unit = (l: Line) => (itemById(l.id)?.price ?? 0) + l.addons.reduce((s, a) => s + (addonById(a)?.price ?? 0), 0);
   const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
   const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
@@ -525,7 +527,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     // Buang item yang sudah tidak tersedia / pilihan yang sudah berubah.
     cart = raw.filter((l) => {
       const m = itemById(l.id);
-      return m && m.options.every((g, i) => g.choices.includes(l.opts[i])) && l.addons.every((a) => addonById(a));
+      return m && m.options.every((g, i) => g.choices.includes(l.opts[i])) && l.addons.every((a) => addonById(a) && m.addonIds.includes(a));
     });
   } catch {}
   const save = () => {
@@ -730,10 +732,11 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </fieldset>`,
       )
       .join("");
-    const extras = cat.addons.length
+    const menuAddons = addonsOf(m);
+    const extras = menuAddons.length
       ? `<fieldset>
           <legend class="mb-2.5 text-sm font-semibold">Add on <span class="font-normal text-stone-400">· opsional</span></legend>
-          <div class="flex flex-wrap gap-2">${cat.addons
+          <div class="flex flex-wrap gap-2">${menuAddons
             .map(
               (a) =>
                 `<label class="chip"><input type="checkbox" class="sr-only" name="a" value="${a.id}" ${line?.addons.includes(a.id) ? "checked" : ""}>${esc(a.name)}<span class="opacity-60">+${short(a.price)}</span></label>`,

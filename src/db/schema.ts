@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { integer, real, sqliteTable, text, index } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, real, sqliteTable, text, index } from "drizzle-orm/sqlite-core";
 
 /** Grup pilihan untuk sebuah menu, mis. { name: "Beans", choices: ["Sissyphus Blend", "Machoffee"] } */
 export type MenuOptionGroup = { name: string; choices: string[] };
@@ -43,6 +43,20 @@ export const addons = sqliteTable("addons", {
   price: integer("price").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
 });
+
+/** Add on yang berlaku di sebuah menu. Add on tanpa baris di sini tidak muncul di menu mana pun. */
+export const menuAddons = sqliteTable(
+  "menu_addons",
+  {
+    menuItemId: integer("menu_item_id")
+      .notNull()
+      .references(() => menuItems.id, { onDelete: "cascade" }),
+    addonId: integer("addon_id")
+      .notNull()
+      .references(() => addons.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.menuItemId, t.addonId] })],
+);
 
 /** Resep: satu baris = satu bahan beserta takarannya untuk 1 porsi menu. */
 export const recipeItems = sqliteTable(

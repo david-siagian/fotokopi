@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { addons, menuItems, saleAddons, sales } from "../db/schema";
+import { getMenuAddonMap } from "../db/queries";
 import { isIsoDate, shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 
@@ -54,6 +55,9 @@ export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
         .from(addons)
         .where(and(inArray(addons.id, [...new Set(input.addonIds)]), eq(addons.isActive, true)))
     : [];
+  const allowedAddons = (await getMenuAddonMap(db)).get(item.id) ?? new Set<number>();
+  const notAllowed = chosenAddons.find((a) => !allowedAddons.has(a.id));
+  if (notAllowed) return { ...fail(`Add on "${notAllowed.name}" tidak tersedia untuk ${item.name}.`), redirectDate };
   const [created] = await db
     .insert(sales)
     .values({
@@ -121,13 +125,18 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
       readyAt: input.ready ? (current.readyAt ?? now) : null,
     })
     .where(eq(sales.id, id));
-  const activeAddons = await db.select().from(addons).where(eq(addons.isActive, true));
+  const allActive = await db.select().from(addons).where(eq(addons.isActive, true));
+  // Add on hanya yang berlaku untuk menu ini. Add on lama yang tidak berlaku dibiarkan, kecuali menunya diganti.
+  const allowed = (await getMenuAddonMap(db)).get(input.menuItemId) ?? new Set<number>();
+  const activeAddons = allActive.filter((a) => allowed.has(a.id));
   const activeIds = new Set(activeAddons.map((a) => a.id));
   const wanted = new Set(input.addonIds);
   const have = await db.select().from(saleAddons).where(eq(saleAddons.saleId, id));
   const haveIds = new Set(have.map((a) => a.addonId));
   // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
-  const drop = have.filter((a) => a.addonId !== null && activeIds.has(a.addonId) && !wanted.has(a.addonId)).map((a) => a.id);
+  const drop = have
+    .filter((a) => a.addonId !== null && ((changed && !allowed.has(a.addonId)) || (activeIds.has(a.addonId) && !wanted.has(a.addonId))))
+    .map((a) => a.id);
   const add = activeAddons.filter((a) => wanted.has(a.id) && !haveIds.has(a.id));
   if (drop.length) await db.delete(saleAddons).where(inArray(saleAddons.id, drop));
   if (add.length) {
