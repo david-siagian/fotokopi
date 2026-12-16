@@ -29,7 +29,7 @@ test("isIsoDate and shiftDate handle calendar edges accurately", () => {
   assert.equal(shiftDate("2026-03-01", -1), "2026-02-28");
 });
 
-test("orderState and dayState handle normal, overnight, and cutoff windows in WIB", () => {
+test("orderState and dayState handle tomorrow and today cutoff windows in WIB", () => {
   // 2026-12-16T02:30:00Z == 09:30 WIB
   const morningWib = new Date("2026-12-16T02:30:00Z");
   // 2026-12-16T15:30:00Z == 22:30 WIB
@@ -37,25 +37,24 @@ test("orderState and dayState handle normal, overnight, and cutoff windows in WI
   // 2026-12-15T18:30:00Z == 01:30 WIB
   const earlyWib = new Date("2026-12-15T18:30:00Z");
 
-  const normalHours = { enabled: true, open: "06:00", close: "21:00" };
-  assert.deepEqual(orderState(normalHours, morningWib), { open: true });
-  assert.deepEqual(orderState(normalHours, nightWib), { open: false, reopenDay: "besok", reopenAt: "06:00" });
-  assert.deepEqual(orderState(normalHours, earlyWib), { open: false, reopenDay: "hari ini", reopenAt: "06:00" });
+  // Besok buka sejak 00.00 sampai batas jam akhir (21:00 WIB)
+  const tomorrowLimit = { enabled: true, close: "21:00" };
+  assert.deepEqual(orderState(tomorrowLimit, earlyWib), { open: true });
+  assert.deepEqual(orderState(tomorrowLimit, morningWib), { open: true });
+  assert.deepEqual(orderState(tomorrowLimit, nightWib), { open: false, reopenDay: "besok", reopenAt: "00:00" });
+  assert.deepEqual(dayState("tomorrow", tomorrowLimit, "10:00", earlyWib), { open: true });
+  assert.deepEqual(dayState("tomorrow", tomorrowLimit, "10:00", morningWib), { open: true });
+  assert.equal(dayState("tomorrow", tomorrowLimit, "10:00", nightWib).open, false);
+  assert.deepEqual(dayState("tomorrow", { enabled: false, close: "21:00" }, "10:00", nightWib), { open: true });
 
-  // Jendela lewat tengah malam (20:00–02:00 WIB)
-  const overnight = { enabled: true, open: "20:00", close: "02:00" };
-  assert.deepEqual(orderState(overnight, nightWib), { open: true });
-  assert.deepEqual(orderState(overnight, earlyWib), { open: true });
-  assert.deepEqual(orderState(overnight, morningWib), { open: false, reopenDay: "hari ini", reopenAt: "20:00" });
-
-  // Hari ini mengikuti cutoff (10:00 WIB), tidak mengikuti jam buka umum
-  assert.deepEqual(dayState("today", normalHours, "10:00", earlyWib), { open: true });
-  assert.deepEqual(dayState("today", normalHours, "10:00", morningWib), { open: true });
-  assert.equal(dayState("today", normalHours, "10:00", nightWib).open, false);
-  assert.deepEqual(dayState("today", normalHours, null, nightWib), { open: true });
+  // Hari ini buka sejak 00.00 sampai batas jam pesan hari ini (10:00 WIB)
+  assert.deepEqual(dayState("today", tomorrowLimit, "10:00", earlyWib), { open: true });
+  assert.deepEqual(dayState("today", tomorrowLimit, "10:00", morningWib), { open: true });
+  assert.equal(dayState("today", tomorrowLimit, "10:00", nightWib).open, false);
+  assert.deepEqual(dayState("today", tomorrowLimit, null, nightWib), { open: true });
   const noToday = [0, 1, 2, 3, 4, 5, 6].filter((d) => d !== new Date(morningWib.getTime() + 7 * 3600e3).getUTCDay());
-  assert.equal(dayState("today", normalHours, null, morningWib, noToday).open, false);
-  assert.equal(dayState("tomorrow", normalHours, null, morningWib, noToday).open, true);
+  assert.equal(dayState("today", tomorrowLimit, null, morningWib, noToday).open, false);
+  assert.equal(dayState("tomorrow", tomorrowLimit, null, morningWib, noToday).open, true);
 });
 
 test("menuOptions picks cheapest default, validates sold-out choices, and preserves base price on edit", () => {
