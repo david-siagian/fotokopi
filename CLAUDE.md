@@ -27,3 +27,7 @@
   - Lembar isian: `Sheet`.
 - Untuk kontrol baru yang belum ada komponennya (mis. waktu, bulan, `datalist`, `type="color"`, `type="file"`, `type="range"`), buat komponen kustom dengan gaya yang sama lebih dulu; jangan jatuh ke tampilan bawaan browser.
 - Elemen asli boleh tetap ada tersembunyi di balik komponen kustom untuk pengiriman form dan validasi, selama yang terlihat dan dipakai pengguna adalah komponen kustom.
+
+## QRIS
+
+- `public/qris.jpg` dan `QRIS_STATIC` di `src/lib/qris.ts` harus berisi QR yang sama. Kalau gambar QRIS diganti, baca isi QR-nya lalu perbarui `QRIS_STATIC`; QR bernominal di layar sukses pesanan dibuat dari konstanta itu.
