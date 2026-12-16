@@ -446,17 +446,25 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   // kecuali tab tidak terlihat, ada centang yang belum terkirim, atau ada kalender/lembar yang terbuka.
   let busy = false;
   const searchInput = document.querySelector<HTMLInputElement>("#order-search");
-  // Ketikan di kolom cari yang belum dikirim dibawa melewati muat ulang.
+  // Ketikan di kolom cari yang belum dikirim dibawa melewati muat ulang, hanya ke alamat yang sama.
   const SEARCH_DRAFT = "order-search-draft";
-  const draft = sessionStorage.getItem(SEARCH_DRAFT);
-  sessionStorage.removeItem(SEARCH_DRAFT);
-  if (searchInput && draft !== null) searchInput.value = draft;
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(SEARCH_DRAFT) ?? "null") as { url: string; value: string } | null;
+    sessionStorage.removeItem(SEARCH_DRAFT);
+    if (searchInput && draft?.url === location.href) searchInput.value = draft.value;
+  } catch {}
+  // Kolom cari yang fokus menahan muat ulang paling lama 2 menit sejak ketikan terakhir.
+  let lastSearchInput = 0;
+  searchInput?.addEventListener("input", () => (lastSearchInput = Date.now()));
+  searchInput?.addEventListener("focus", () => (lastSearchInput = Date.now()));
   document.addEventListener("submit", () => (busy = true));
   setInterval(() => {
     if (busy || inflight > 0 || document.visibilityState !== "visible") return;
-    if (searchInput && document.activeElement === searchInput) return;
+    if (searchInput && document.activeElement === searchInput && Date.now() - lastSearchInput < 120_000) return;
     if (document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]')) return;
-    if (searchInput && searchInput.value !== searchInput.defaultValue) sessionStorage.setItem(SEARCH_DRAFT, searchInput.value);
+    if (searchInput && searchInput.value !== searchInput.defaultValue) {
+      sessionStorage.setItem(SEARCH_DRAFT, JSON.stringify({ url: location.href, value: searchInput.value }));
+    }
     location.reload();
   }, 30_000);
 </script>
