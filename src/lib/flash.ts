@@ -5,7 +5,7 @@ export type Flash = { type: "success" | "error"; message: string; amount?: numbe
 const COOKIE = "fk_flash";
 
 export function setFlash(cookies: AstroCookies, flash: Flash) {
-  cookies.set(COOKIE, JSON.stringify(flash), { path: "/", httpOnly: true, sameSite: "lax", maxAge: 60 });
+  cookies.set(COOKIE, JSON.stringify(flash), { path: "/", httpOnly: true, secure: import.meta.env.PROD, sameSite: "lax", maxAge: 60 });
 }
 
 export function takeFlash(cookies: AstroCookies): Flash | null {

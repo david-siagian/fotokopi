@@ -297,6 +297,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
           document.close();
         } catch {
           buttons.forEach((b) => (b.disabled = false));
+          f.dispatchEvent(new CustomEvent("form-submit-error", { bubbles: true }));
           const msg = document.createElement("p");
           msg.setAttribute("role", "alert");
           msg.className = "mb-3 rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700";

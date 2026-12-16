@@ -103,7 +103,7 @@ const flash = takeFlash(Astro.cookies);
 // Query dimulai sekarang tapi TIDAK ditunggu di sini: rangka halaman langsung terkirim,
 // lalu ModalSummary/ModalList menunggu hasilnya (streaming). Ringkasan tidak mengikuti filter.
 const monthRows = getExpenses(db, {});
-const rows = category ? getExpenses(db, { category }) : monthRows;
+const rows = category ? monthRows.then((list) => list.filter((r) => r.category === category)) : monthRows;
 
 const filterHref = (c?: ExpenseCategory) => {
   const p = new URLSearchParams();

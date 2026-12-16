@@ -5,21 +5,36 @@ const rupiahFmt = new Intl.NumberFormat("id-ID", {
   currency: "IDR",
   maximumFractionDigits: 0,
 });
+const numberFmt = new Intl.NumberFormat("id-ID");
+const percentFmt = new Intl.NumberFormat("id-ID", { style: "percent", maximumFractionDigits: 1 });
+const todayWibFmt = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const weekdayFmt = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", weekday: "long" });
+const shortDateFmt = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const timeWibFmt = new Intl.DateTimeFormat("id-ID", {
+  timeZone: TIMEZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 export const rupiah = (n: number) => rupiahFmt.format(n);
 
-export const number = (n: number) => new Intl.NumberFormat("id-ID").format(n);
+export const number = (n: number) => numberFmt.format(n);
 
-export const percent = (n: number) =>
-  new Intl.NumberFormat("id-ID", { style: "percent", maximumFractionDigits: 1 }).format(n);
+export const percent = (n: number) => percentFmt.format(n);
 
 /** Tanggal hari ini di WIB, format YYYY-MM-DD. */
 export function todayWIB(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
+  return todayWibFmt.format(now);
 }
 
 export function isIsoDate(s: string | null | undefined): s is string {
@@ -36,23 +51,14 @@ export function shiftDate(iso: string, days: number): string {
 
 /** "Jumat" */
 export function weekdayName(iso: string): string {
-  return new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", weekday: "long" }).format(new Date(`${iso}T00:00:00Z`));
+  return weekdayFmt.format(new Date(`${iso}T00:00:00Z`));
 }
 
 /** "11 Des 2026" */
 export function shortDate(iso: string): string {
-  return new Intl.DateTimeFormat("id-ID", {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(`${iso}T00:00:00Z`));
+  return shortDateFmt.format(new Date(`${iso}T00:00:00Z`));
 }
 
 export function timeWIB(d: Date): string {
-  return new Intl.DateTimeFormat("id-ID", {
-    timeZone: TIMEZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
+  return timeWibFmt.format(d);
 }

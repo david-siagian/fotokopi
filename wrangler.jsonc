@@ -3,7 +3,11 @@
   "name": "kedai",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  },
+  "placement": { "mode": "smart" },
 
   // PRODUKSI (branch main, alamat utama kedai.fotokopi.workers.dev): database fotokopi-db
   "d1_databases": [
