@@ -192,7 +192,7 @@ const statusStyle: Record<OrderStatus, string> = {
                         class="grid size-5 shrink-0 place-items-center rounded-md bg-white ring-1 ring-black/25 transition group-has-checked:bg-emerald-600 group-has-checked:ring-emerald-600"
                         aria-hidden="true"
                       >
-                        <svg viewBox="0 0 24 24" class="size-3.5 text-white opacity-0 transition group-has-checked:opacity-100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <svg viewBox="0 0 24 24" class="size-3.5 text-snow opacity-0 transition group-has-checked:opacity-100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
                           <path d="M5 12.5l4.5 4.5L19 7.5" />
                         </svg>
                       </span>
@@ -238,13 +238,13 @@ const statusStyle: Record<OrderStatus, string> = {
                   <button
                     class:list={[
                       "btn w-full px-2 text-sm whitespace-nowrap md:px-2",
-                      b.done ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-white text-stone-700 ring-1 ring-black/15 hover:bg-stone-50",
+                      b.done ? "bg-emerald-600 text-snow hover:bg-emerald-700" : "bg-white text-stone-700 ring-1 ring-black/15 hover:bg-stone-50",
                     ]}
                     aria-pressed={b.done ? "true" : "false"}
                   >
                     {b.done ? "✓ " : ""}
                     {b.label}
-                    {b.done && b.at && <span class="hidden text-xs font-normal text-white/80 min-[400px]:inline">{timeWIB(b.at)}</span>}
+                    {b.done && b.at && <span class="hidden text-xs font-normal text-snow/80 min-[400px]:inline">{timeWIB(b.at)}</span>}
                   </button>
                 </form>
               ))}
