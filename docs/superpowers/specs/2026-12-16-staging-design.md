@@ -15,10 +15,11 @@ Dipilih A (staging dengan salinan data prod) daripada B (rilis bertahap), karena
 - Worker terpisah `kedai-staging` di `https://kedai-staging.fotokopi.workers.dev`, dengan database D1 sendiri `fotokopi-staging-db`. Worker `kedai` (prod) dan preview tidak berubah.
 - Workflow manual baru **Staging** di GitHub Actions (tombol Run workflow, dari `dev`):
   1. Ekspor database prod (hanya baca).
-  2. Kosongkan database staging, lalu impor salinan prod.
+  2. Buat ulang database staging (hapus lalu buat, lokasi APAC), lalu impor struktur prod dan isinya per tabel, induk sebelum anak (`scripts/table-order.mjs`). Satu file ekspor utuh tidak bisa diimpor ke database kosong karena isi tabel anak ditulis sebelum tabel induknya.
   3. Jalankan migrasi yang belum ada di prod pada salinan itu.
   4. Deploy kode `dev` ke `kedai-staging`.
-- Database staging dibuat otomatis pada run pertama bila belum ada; ID-nya dicari lewat nama, jadi tidak perlu disalin ke `wrangler.jsonc`.
+- ID database staging dicari lewat nama di setiap run dan diisikan ke `wrangler.jsonc` di salinan CI saja; repo menyimpan penanda `00000000-…`.
+- Tombol Run workflow baru muncul setelah `staging.yml` ada di `main` (aturan GitHub untuk `workflow_dispatch`). Run pertama untuk rilis ini dijalankan lewat pemicu push sementara di branch `staging-env`, yang sudah dihapus.
 - Aplikasi tidak butuh secret lain selain binding `DB`, jadi tidak ada secret yang perlu disalin.
 - Alur rilis: merge ke `dev` → jalankan Staging → coba di staging → merge `dev` ke `main` (dengan backup otomatis sebelum migrasi).
 
@@ -29,6 +30,3 @@ Dipilih A (staging dengan salinan data prod) daripada B (rilis bertahap), karena
 - Akun admin ikut tersalin, jadi login staging memakai akun prod.
 - Alamat `kedai-staging.fotokopi.workers.dev` publik seperti alamat prod, kecuali pemilik menyalakan Cloudflare Access untuk worker itu di dashboard (Workers → kedai-staging → Settings → Domains & Routes).
 
-## Diserahkan ke pembangun
-
-Cara mengosongkan database staging (hapus semua tabel kecuali tabel internal `_cf_*` dan `sqlite_*`), nama file sementara, dan format log.
