@@ -50,3 +50,7 @@
 ## QRIS
 
 - `public/qris.jpg` dan `QRIS_STATIC` di `src/lib/qris.ts` harus berisi QR yang sama. Kalau gambar QRIS diganti, baca isi QR-nya lalu perbarui `QRIS_STATIC`; QR bernominal di layar sukses pesanan dibuat dari konstanta itu.
+
+## Sinkronisasi CLAUDE.md dan GEMINI.md
+
+- `CLAUDE.md` dan `GEMINI.md` harus selalu berisi konten yang persis sama. Setiap kali ada perubahan di salah satu file tersebut, file lainnya wajib ikut diubah secara identik dalam commit yang sama.
