@@ -6,6 +6,7 @@ import { shortDate, todayWIB } from "./format";
 import { MAX_PICKUP_DAYS, pickupDay, submittedPickupDate } from "./pickupDates";
 import { firstIssue, type Flash } from "./flash";
 import { optionError, optionExtra } from "./menuOptions";
+import { MAX_CART_LINES, MAX_RECIPE_QTY } from "./orderCart";
 
 const OrderInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pemesan wajib diisi").max(80),
@@ -39,7 +40,10 @@ export async function handleOrderForm(db: Db, form: FormData, now = new Date()):
   const lines: Line[] = [];
   let error: string | null = parsed.success ? null : firstIssue(parsed.error);
 
-  const indices = [...new Set([...form.keys()].map((k) => /^item_(\d+)$/.exec(k)?.[1]).filter((v): v is string => !!v))].slice(0, 20);
+  const indices = [...new Set([...form.keys()].map((k) => /^item_(\d+)$/.exec(k)?.[1]).filter((v): v is string => !!v))];
+  if (indices.length > MAX_CART_LINES) {
+    return { type: "error", message: `Maksimal ${MAX_CART_LINES} racikan per pesanan.` };
+  }
   for (const n of indices) {
     if (error) break;
     const item = menu.find((m) => String(m.id) === String(form.get(`item_${n}`)));
@@ -48,8 +52,8 @@ export async function handleOrderForm(db: Db, form: FormData, now = new Date()):
       break;
     }
     const qty = Math.floor(Number(form.get(`qty_${n}`) || 1));
-    if (!Number.isFinite(qty) || qty < 1 || qty > 50) {
-      error = `Jumlah ${item.name} harus 1–50.`;
+    if (!Number.isFinite(qty) || qty < 1 || qty > MAX_RECIPE_QTY) {
+      error = `Jumlah ${item.name} harus 1–${MAX_RECIPE_QTY} per racikan.`;
       break;
     }
     const chosen = item.options.map((_, i) => String(form.get(`opt_${n}_${i}`) ?? ""));

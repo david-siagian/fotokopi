@@ -48,14 +48,14 @@ const { id, title, center = false } = Astro.props;
       return;
     }
     // Klik di latar belakang (target = dialog itu sendiri) menutup lembar.
-    if (t instanceof HTMLDialogElement && t.classList.contains("sheet")) closeSheet(t);
+    if (t instanceof HTMLDialogElement && t.matches("dialog.sheet:not([data-sheet-local])")) closeSheet(t);
   });
   // Esc ikut memakai animasi tutup.
   document.addEventListener(
     "cancel",
     (e) => {
       const d = e.target;
-      if (d instanceof HTMLDialogElement && d.classList.contains("sheet")) {
+      if (d instanceof HTMLDialogElement && d.matches("dialog.sheet:not([data-sheet-local])")) {
         e.preventDefault();
         closeSheet(d);
       }

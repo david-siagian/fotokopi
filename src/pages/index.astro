@@ -200,7 +200,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     {
       menu.length > 0 && (
         <>
-          <h2 class="rise mb-3 text-xs font-semibold tracking-wider text-stone-400 uppercase" style="--d:60ms">
+          <h2 id="order-menu" tabindex="-1" class="rise mb-3 scroll-mt-24 text-xs font-semibold tracking-wider text-stone-400 uppercase" style="--d:60ms">
             Menu
           </h2>
           <ul class="space-y-3">
@@ -322,7 +322,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   </div>
 
   <!-- Lembar pilih varian / add on -->
-  <dialog id="item-sheet" class="sheet" aria-labelledby="is-title">
+  <dialog id="item-sheet" class="sheet" aria-labelledby="is-title" data-sheet-local>
     <form id="item-form" class="flex flex-col">
       <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
       <img id="is-photo" alt="" width="320" height="320" hidden class="mx-auto mt-5 size-56 rounded-3xl bg-cream-100 object-contain" />
@@ -331,30 +331,33 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
           <h2 id="is-title" class="text-xl font-semibold tracking-tight"></h2>
           <p id="is-desc" class="mt-1 text-sm text-stone-500"></p>
         </div>
-        <button type="button" data-close class="grid size-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
+        <button id="is-close" type="button" data-close class="grid size-11 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Kembali ke menu">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
         </button>
       </div>
-      <div id="is-body" class="space-y-6 px-5 py-6"></div>
-      <div class="sticky bottom-0 flex items-center gap-3 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
-        <div class="flex items-center rounded-full bg-stone-100 p-1">
-          <button type="button" data-step="-1" class="grid size-10 place-items-center rounded-full text-xl transition hover:bg-white active:scale-90" aria-label="Kurangi">−</button>
-          <span id="is-qty" class="w-8 text-center font-semibold tabular-nums" aria-live="polite">1</span>
-          <button type="button" data-step="1" class="grid size-10 place-items-center rounded-full text-xl transition hover:bg-white active:scale-90" aria-label="Tambah">+</button>
+      <p id="is-edit-note" class="mt-2 px-5 text-sm font-medium text-maroon-700" hidden>Ubah racikan 1 gelas</p>
+      <div id="is-body" class="space-y-5 px-5 py-5"></div>
+      <div class="sticky bottom-0 border-t border-black/5 bg-white/95 px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
+        <p id="is-error" role="alert" class="mb-2 text-sm font-medium text-red-700" hidden></p>
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div id="is-stepper" class="flex items-center rounded-full bg-stone-100" role="group" aria-label="Jumlah gelas">
+            <button type="button" data-step="-1" class="grid size-11 place-items-center rounded-full text-xl transition hover:bg-white disabled:opacity-40" aria-label="Kurangi jumlah gelas">−</button>
+            <span id="is-qty" class="w-7 text-center font-semibold tabular-nums" aria-live="polite">1</span>
+            <button type="button" data-step="1" class="grid size-11 place-items-center rounded-full text-xl transition hover:bg-white disabled:opacity-40" aria-label="Tambah jumlah gelas">+</button>
+          </div>
+          <p class="text-sm text-stone-600">Subtotal <strong id="is-price" class="ml-1 text-stone-900 tabular-nums"></strong></p>
         </div>
-        <button class="btn-primary h-12 flex-1 rounded-full text-base md:text-base">
-          <span id="is-cta">Tambah</span><span aria-hidden="true">·</span><span id="is-price" class="tabular-nums"></span>
-        </button>
+        <button id="is-cta" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Tambah ke keranjang</button>
       </div>
     </form>
   </dialog>
 
   <!-- Lembar keranjang + data pemesan -->
-  <dialog id="cart-sheet" class="sheet" aria-labelledby="cs-title">
+  <dialog id="cart-sheet" class="sheet" aria-labelledby="cs-title" data-sheet-local>
     <form method="post" id="order-form" data-native class="flex flex-col">
       <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
       <div class="flex items-center justify-between px-5 pt-4">
-        <h2 id="cs-title" class="text-xl font-semibold tracking-tight">Pesananmu</h2>
+        <h2 id="cs-title" tabindex="-1" class="text-xl font-semibold tracking-tight">Pesananmu</h2>
         <button type="button" data-close class="grid size-9 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
         </button>
@@ -365,7 +368,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
       <ul id="cart-lines" class="mt-2 divide-y divide-black/5 px-5"></ul>
       <div class="px-5">
-        <button type="button" data-close class="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-maroon-700">
+        <button type="button" data-back-to-menu class="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-maroon-700">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           Tambah menu lain
         </button>
@@ -386,14 +389,14 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
           />
         </div>
         <div>
-          <label class="mb-1.5 block text-sm font-medium text-stone-600" for="notes">Catatan <span class="font-normal text-stone-400">(opsional)</span></label>
+          <label class="mb-1.5 block text-sm font-medium text-stone-600" for="notes">Catatan pesanan <span class="font-normal text-stone-400">(opsional)</span></label>
           <input
             class="h-12 w-full rounded-2xl border-0 bg-stone-100 px-4 text-base outline-none transition placeholder:text-stone-400 focus:bg-white focus:ring-2 focus:ring-maroon-200"
             id="notes"
             name="notes"
             maxlength="200"
             autocomplete="off"
-            placeholder="Mis. less sugar, dibungkus"
+            placeholder="Mis. pesanan dititipkan ke kasir"
           />
         </div>
       </div>
@@ -534,13 +537,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
 <script>
   import { defaultChoice, optionExtra } from "../lib/menuOptions";
+  import { MAX_RECIPE_QTY, recipeKey, saveCartRecipe, type CartLine as Line } from "../lib/orderCart";
   import { fullDate } from "../lib/format";
   import { pickupUrl } from "../lib/pickupDates";
 
   type Opt = { name: string; choices: string[]; extra?: Record<string, number>; soldOut?: string[] };
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
   type Addon = { id: number; name: string; price: number };
-  type Line = { id: number; qty: number; opts: string[]; addons: number[] };
 
   const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as {
     menu: Item[];
@@ -553,8 +556,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const TRASH = '<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
-  const MAX_QTY = 50;
-  const MAX_LINES = 20;
   const CART_KEY = "fk_cart";
   const LAST_KEY = "fk_last_order";
   const NAME_KEY = "fk_name";
@@ -581,7 +582,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (!g.choices.length) return `${m.name} sedang habis. Hapus dari pesanan.`;
     return `${c} ${g.soldOut?.includes(c) ? "sedang habis" : "sudah tidak tersedia"}. Ketuk untuk ganti.`;
   };
-  const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
   const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
 
   // ---------- Keranjang (disimpan di sessionStorage agar tidak hilang saat validasi gagal) ----------
@@ -598,12 +598,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
     sessionStorage.setItem(CART_DAY_KEY, cat.dates[DAY]);
   };
-
-  function addLine(l: Line) {
-    const same = cart.find((c) => key(c) === key(l));
-    if (same) same.qty = Math.min(MAX_QTY, same.qty + l.qty);
-    else if (cart.length < MAX_LINES) cart.push(l);
-  }
 
   // ---------- Animasi angka total ----------
   const shown = new WeakMap<HTMLElement, number>();
@@ -641,7 +635,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
     // Tombol + di kartu menu berubah jadi pengatur jumlah bila menu sudah ada di keranjang
     document.querySelectorAll<HTMLElement>("[data-menu]").forEach((card) => {
-      const n = cart.filter((l) => l.id === Number(card.dataset.menu)).reduce((s, l) => s + l.qty, 0);
+      const item = itemById(Number(card.dataset.menu))!;
+      const recipes = cart.filter((line) => line.id === item.id);
+      const n = recipes.reduce((s, l) => s + l.qty, 0);
       const stepper = card.querySelector<HTMLElement>("[data-stepper]")!;
       const quick = card.querySelector<HTMLElement>("[data-quick]")!;
       const qty = card.querySelector<HTMLElement>("[data-qty]")!;
@@ -650,7 +646,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       stepper.classList.toggle("flex", !!n);
       quick.classList.toggle("hidden", !!n);
       qty.textContent = String(n);
-      card.querySelector<HTMLElement>("[data-dec]")!.innerHTML = n === 1 ? TRASH : "−";
+      const minus = card.querySelector<HTMLButtonElement>("[data-dec]")!;
+      minus.innerHTML = n === 1 ? TRASH : "−";
+      minus.setAttribute("aria-label", recipes.length > 1 ? `Pilih racikan ${item.name} yang ingin dikurangi` : `Kurangi ${item.name}`);
       if (n && was !== String(n)) {
         qty.classList.remove("bump");
         void qty.offsetWidth;
@@ -664,19 +662,28 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         const m = itemById(l.id)!;
         const d = detail(l);
         const warn = problem(l);
-        return `<li class="flex items-center gap-3 py-4" data-i="${i}">
-          <button type="button" data-edit class="min-w-0 flex-1 text-left" aria-label="Ubah ${esc(m.name)}">
-            <span class="block font-semibold leading-snug">${esc(m.name)}</span>
-            ${d ? `<span class="mt-0.5 block text-sm text-stone-500">${esc(d)}</span>` : ""}
-            ${warn ? `<span class="mt-1.5 flex items-start gap-1.5 rounded-xl bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-700"><span aria-hidden="true">!</span>${esc(warn)}</span>` : ""}
-            <span class="mt-1 block text-sm font-semibold text-maroon-700 tabular-nums">${rp.format(unit(l) * l.qty)}</span>
-          </button>
-          <div class="flex shrink-0 items-center rounded-full bg-stone-100 p-1">
-            <button type="button" data-line-step="-1" class="grid size-9 place-items-center rounded-full transition hover:bg-white active:scale-90" aria-label="${l.qty === 1 ? "Hapus" : "Kurangi"} ${esc(m.name)}">
-              ${l.qty === 1 ? TRASH : "−"}
-            </button>
-            <span class="w-7 text-center text-sm font-semibold tabular-nums">${l.qty}</span>
-            <button type="button" data-line-step="1" class="grid size-9 place-items-center rounded-full transition hover:bg-white active:scale-90" aria-label="Tambah ${esc(m.name)}">+</button>
+        const opts = l.opts.filter(Boolean).join(" · ");
+        const canEdit = m.options.every((g) => g.choices.length) && (m.options.length || addonsOf(m).length);
+        const editLabel = l.qty > 1 ? "Ubah 1 gelas" : "Ubah";
+        const lineLabel = esc(d ? `${m.name}, ${d}` : m.name);
+        return `<li class="py-3" data-i="${i}">
+          <div class="flex items-start justify-between gap-2.5">
+            <div class="min-w-0">
+              <p class="font-semibold leading-snug wrap-anywhere">${l.qty}× ${esc(m.name)}</p>
+              ${opts ? `<p class="mt-0.5 text-sm text-stone-700 wrap-anywhere">${esc(opts)}</p>` : ""}
+              ${l.addons.map((id) => `<p class="text-sm text-stone-600 wrap-anywhere">${esc(addonById(id)?.name ?? "")}</p>`).join("")}
+            </div>
+            ${canEdit ? `<button type="button" data-edit class="btn-secondary shrink-0 px-2.5 text-sm whitespace-nowrap text-maroon-700" aria-label="${editLabel} ${lineLabel}">${editLabel}</button>` : ""}
+          </div>
+          ${warn ? `<p class="mt-1.5 rounded-xl bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-700">${esc(warn)}</p>` : ""}
+          <div class="mt-1 flex items-center justify-between gap-2">
+            <p class="text-sm font-semibold text-maroon-700 tabular-nums">${rp.format(unit(l) * l.qty)}</p>
+            <div class="flex shrink-0 items-center gap-1 rounded-full bg-stone-100">
+              <button type="button" data-line-step="-1" class="grid size-11 place-items-center rounded-full transition hover:bg-white active:scale-90" aria-label="${l.qty === 1 ? "Hapus" : "Kurangi jumlah"} ${lineLabel}">
+                ${l.qty === 1 ? TRASH : "−"}
+              </button>
+              <button type="button" data-line-step="1" class="grid size-11 place-items-center rounded-full transition hover:bg-white active:scale-90 disabled:opacity-40" aria-label="Tambah jumlah ${lineLabel}" ${l.qty >= MAX_RECIPE_QTY || warn ? "disabled" : ""}>+</button>
+            </div>
           </div>
         </li>`;
       })
@@ -702,12 +709,21 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   for (const d of [itemSheet, cartSheet]) {
     d.addEventListener("cancel", (e) => {
       e.preventDefault();
-      closeSheet(d);
+      dismissSheet(d);
     });
     d.addEventListener("click", (e) => {
       const t = e.target as HTMLElement;
-      if (t === d || t.closest("[data-close]")) closeSheet(d);
+      if (t === d || t.closest("[data-close]")) dismissSheet(d);
+      else if (t.closest("[data-back-to-menu]")) closeSheet(d, () => $("order-menu")?.focus());
     });
+  }
+
+  function openCart(index?: number) {
+    if (!cart.length || cartSheet.open) return;
+    cartSheet.showModal();
+    const line = index === undefined ? null : cartSheet.querySelector<HTMLElement>(`[data-i="${index}"]`);
+    const focus = line?.querySelector<HTMLElement>("[data-edit], [data-line-step]") ?? $("cs-title");
+    focus.focus();
   }
 
   // ---------- Ganti hari (tab Hari ini / Besok) ----------
@@ -780,6 +796,11 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   let editing: { id: number; index: number | null; qty: number } = { id: 0, index: null, qty: 1 };
   const itemForm = $<HTMLFormElement>("item-form");
 
+  function dismissSheet(sheet: HTMLDialogElement) {
+    const index = sheet === itemSheet ? editing.index : null;
+    closeSheet(sheet, index === null ? undefined : () => openCart(index));
+  }
+
   function readItemForm(): Line {
     const fd = new FormData(itemForm);
     const m = itemById(editing.id)!;
@@ -793,6 +814,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   function refreshItemPrice() {
     $("is-qty").textContent = String(editing.qty);
     $("is-price").textContent = rp.format(unit(readItemForm()) * editing.qty);
+    itemForm.querySelector<HTMLButtonElement>('[data-step="-1"]')!.disabled = editing.qty === 1;
+    itemForm.querySelector<HTMLButtonElement>('[data-step="1"]')!.disabled = editing.qty === MAX_RECIPE_QTY;
+    $("is-error").hidden = true;
   }
 
   function openItem(id: number, index: number | null = null) {
@@ -800,14 +824,18 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     // Menu yang semua pilihannya habis tidak bisa diubah, cukup dihapus dari keranjang.
     if (!m || m.options.some((g) => !g.choices.length)) return;
     const line = index === null ? null : cart[index];
-    editing = { id, index, qty: line?.qty ?? 1 };
+    editing = { id, index, qty: 1 };
     const ph = $<HTMLImageElement>("is-photo");
     ph.hidden = !m.photo;
     if (m.photo) ph.src = m.photo;
     $("is-title").textContent = m.name;
     $("is-desc").textContent = m.description ?? "";
-    $("is-desc").hidden = !m.description;
-    $("is-cta").textContent = line ? "Simpan" : "Tambah";
+    $("is-desc").hidden = Boolean(line) || !m.description;
+    $("is-edit-note").hidden = !line;
+    $("is-stepper").classList.toggle("hidden", Boolean(line));
+    $("is-stepper").classList.toggle("flex", !line);
+    $("is-close").setAttribute("aria-label", line ? "Kembali ke keranjang" : "Kembali ke menu");
+    $("is-cta").textContent = line ? "Simpan racikan" : "Tambah ke keranjang";
     const groups = m.options
       .map(
         (g, gi) => `<fieldset>
@@ -824,7 +852,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     const menuAddons = addonsOf(m);
     const extras = menuAddons.length
       ? `<fieldset>
-          <legend class="mb-2.5 text-sm font-semibold">Add on <span class="font-normal text-stone-400">· opsional</span></legend>
+          <legend class="mb-2.5 text-sm font-semibold">Add-on <span class="font-normal text-stone-500">· opsional</span></legend>
           <div class="flex flex-wrap gap-2">${menuAddons
             .map(
               (a) =>
@@ -843,25 +871,31 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   itemForm.addEventListener("change", refreshItemPrice);
   itemForm.addEventListener("click", (e) => {
     const s = (e.target as HTMLElement).closest<HTMLElement>("[data-step]");
-    if (!s) return;
-    editing.qty = Math.max(1, Math.min(MAX_QTY, editing.qty + Number(s.dataset.step)));
+    if (!s || editing.index !== null) return;
+    editing.qty = Math.max(1, Math.min(MAX_RECIPE_QTY, editing.qty + Number(s.dataset.step)));
     refreshItemPrice();
   });
   itemForm.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (itemSheet.classList.contains("closing")) return;
     const line = readItemForm();
     const fromCart = editing.index !== null;
-    if (fromCart) cart.splice(editing.index!, 1);
-    addLine(line);
+    const result = saveCartRecipe(cart, line, editing.index ?? undefined);
+    if ("error" in result) {
+      const error = $("is-error");
+      error.textContent = result.error;
+      error.hidden = false;
+      return;
+    }
+    cart = result.lines;
     navigator.vibrate?.(10);
-    closeSheet(itemSheet, () => {
-      if (fromCart) cartSheet.showModal();
-    });
     render(!fromCart);
+    const target = fromCart ? cart.findIndex((candidate) => recipeKey(candidate) === recipeKey(line)) : undefined;
+    closeSheet(itemSheet, () => openCart(target));
   });
 
   // ---------- Kartu menu ----------
-  // Ketuk kartu atau tombol + selalu membuka lembar pilihan. Tombol − (atau hapus) mengurangi pesanan terakhir menu itu.
+  // Jika satu menu punya beberapa racikan, pilih gelas yang ingin dikurangi dari keranjang.
   mainEl.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     const card = t.closest<HTMLElement>("[data-menu]");
@@ -869,8 +903,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (card.hasAttribute("data-soldout") && !t.closest("[data-dec]")) return;
     const id = Number(card.dataset.menu);
     if (t.closest("[data-dec]")) {
-      const i = cart.findLastIndex((l) => l.id === id);
+      const i = cart.findIndex((l) => l.id === id);
       if (i < 0) return;
+      if (cart.some((line, j) => j > i && line.id === id)) return openCart(i);
       cart[i].qty -= 1;
       if (cart[i].qty < 1) cart.splice(i, 1);
       render();
@@ -878,20 +913,26 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   });
 
   // ---------- Lembar keranjang ----------
-  $("cart-open").addEventListener("click", () => cartSheet.showModal());
+  $("cart-open").addEventListener("click", () => openCart());
   $("cart-lines").addEventListener("click", (e) => {
+    if (cartSheet.classList.contains("closing")) return;
     const t = e.target as HTMLElement;
     const li = t.closest<HTMLElement>("[data-i]");
     if (!li) return;
     const i = Number(li.dataset.i);
+    const line = cart[i];
+    if (!line) return;
     const step = t.closest<HTMLElement>("[data-line-step]");
     if (step) {
-      cart[i].qty += Number(step.dataset.lineStep);
-      if (cart[i].qty < 1) cart.splice(i, 1);
-      else cart[i].qty = Math.min(MAX_QTY, cart[i].qty);
+      line.qty = Math.min(MAX_RECIPE_QTY, line.qty + Number(step.dataset.lineStep));
+      if (line.qty < 1) cart.splice(i, 1);
       render();
+      if (cart.length) {
+        const row = cartSheet.querySelector<HTMLElement>(`[data-i="${Math.min(i, cart.length - 1)}"]`);
+        (row?.querySelector<HTMLElement>(`[data-line-step="${step.dataset.lineStep}"]:not(:disabled)`) ?? $("cs-title")).focus();
+      }
     } else if (t.closest("[data-edit]")) {
-      closeSheet(cartSheet, () => openItem(cart[i].id, i));
+      closeSheet(cartSheet, () => openItem(line.id, i));
     }
   });
 
