@@ -82,7 +82,7 @@ jobs:
         with:
           name: backup-fotokopi-preview-db-${{ github.sha }}
           path: backup
-          retention-days: 90
+          retention-days: 14
           if-no-files-found: error
 
       - name: Migrate database (fotokopi-preview-db)
