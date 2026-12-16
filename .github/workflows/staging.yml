@@ -62,8 +62,10 @@ jobs:
           if grep -q DROP reset.sql; then
             npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file reset.sql
           fi
-          npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file prod.sql
-          rm -f prod.sql reset.sql
+          # Ekspor berurutan per nama tabel (sale_addons sebelum sales), jadi cek foreign key ditunda sampai impor selesai.
+          { echo "PRAGMA defer_foreign_keys = on;"; cat prod.sql; } > import.sql
+          npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file import.sql
+          rm -f prod.sql import.sql reset.sql
 
       - name: Migrasi staging
         run: npx wrangler d1 migrations apply "$STAGING_DB" --config wrangler.jsonc --env staging --remote
