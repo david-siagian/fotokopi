@@ -43,6 +43,20 @@
           "migrations_dir": "migrations"
         }
       ]
+    },
+    // STAGING: worker kedai-staging berisi salinan data produksi, diisi workflow Staging.
+    // database_id diisi workflow saat build (dicari lewat nama), jadi nilai di sini hanya penanda.
+    "staging": {
+      "name": "kedai-staging",
+      "preview_urls": false,
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "fotokopi-staging-db",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ]
     }
   }
 }
