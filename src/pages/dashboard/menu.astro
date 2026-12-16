@@ -121,7 +121,7 @@ const addonsOfMenu = (menuId: number) => new Set(addonLinks.filter((l) => l.menu
   </div>
   <p class="mb-5 max-w-2xl text-sm text-stone-500">
     Perubahan harga hanya berlaku untuk penjualan baru. Menu yang sudah tidak dijual cukup dinonaktifkan agar riwayat tetap utuh.
-    Ketuk item untuk mengubahnya.
+    Ketuk item untuk mengubahnya. Add on dipilih per menu: buka menu, lalu centang add on yang berlaku di menu itu.
   </p>
 
   <section class="mb-6">
@@ -146,7 +146,8 @@ const addonsOfMenu = (menuId: number) => new Set(addonLinks.filter((l) => l.menu
   </section>
 
   <section>
-    <h2 class="mb-2 text-lg font-semibold">Add On</h2>
+    <h2 class="text-lg font-semibold">Add On</h2>
+    <p class="mb-2 text-sm text-stone-500">Add on hanya muncul di menu yang mencentangnya. Atur di lembar Ubah Menu; menu yang memakai tertulis di bawah tiap add on.</p>
     <ul class="card divide-y divide-stone-100 overflow-hidden">
       {addonList.length === 0 && <li class="px-4 py-8 text-center text-stone-500">Belum ada add on.</li>}
       {
