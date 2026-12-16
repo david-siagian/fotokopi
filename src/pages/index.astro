@@ -939,13 +939,14 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     };
     success.querySelectorAll("[data-success-close]").forEach((b) => b.addEventListener("click", closeSuccess));
     // Simpan QR sebagai PNG (dengan nominal di bawahnya) supaya bisa dibayar lewat galeri dari HP yang sama.
-    // PNG dibuat saat layar tampil, jadi saat diketuk share/unduh langsung jalan selagi gestur ketuk masih berlaku.
+    // PNG dibuat saat layar tampil, jadi saat diketuk unduh langsung jalan selagi gestur ketuk masih berlaku.
     const saveBtn = document.getElementById("pay-save") as HTMLButtonElement | null;
     const svg = document.querySelector<SVGSVGElement>("#pay-qr svg");
     if (saveBtn && svg) {
       const amount = Number(saveBtn.dataset.amount);
       const name = `QRIS-Kedai-Fotokopi-${amount}.png`;
-      let png: File | null = null;
+      let png: Blob | null = null;
+      let canvas: HTMLCanvasElement | null = null;
       try {
         const modules = svg.viewBox.baseVal.width;
         const size = 1080;
@@ -963,24 +964,23 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         g.textAlign = "center";
         g.font = "600 56px system-ui, sans-serif";
         g.fillText(`Kedai Fotokopi · ${rp.format(amount)}`, size / 2, size + 70);
-        c.toBlob((b) => b && (png = new File([b], name, { type: "image/png" })), "image/png");
+        canvas = c;
+        c.toBlob((b) => b && (png = b), "image/png");
       } catch {}
       const hint = document.getElementById("pay-hint");
       saveBtn.addEventListener("click", () => {
-        if (!png) {
+        const url = png ? URL.createObjectURL(png) : canvas ? canvas.toDataURL("image/png") : "";
+        if (!url) {
           if (hint) hint.hidden = false;
           return;
         }
-        // HP: lembar share bawaan punya pilihan "Simpan gambar" ke galeri.
-        if (navigator.canShare?.({ files: [png] })) {
-          navigator.share({ files: [png] }).catch((e) => e?.name !== "AbortError" && hint && (hint.hidden = false));
-          return;
-        }
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(png);
+        a.href = url;
         a.download = name;
+        document.body.append(a);
         a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        a.remove();
+        if (url.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(url), 1000);
         // Browser dalam aplikasi (WhatsApp, Instagram) bisa diam-diam mengabaikan unduhan, jadi beri jalan lain.
         if (hint) hint.hidden = false;
       });
