@@ -11,10 +11,10 @@
 
 ## Aturan alur kerja Git
 
-- Setiap permintaan fitur baru atau bug fix dikerjakan di branch kerja tersendiri bernama `feature/<nama>` atau `fix/<nama>` (tanpa awalan nama orang). Jangan bekerja langsung di `main`.
+- Setiap permintaan fitur baru atau bug fix dikerjakan di branch kerja tersendiri dengan awalan sesuai jenisnya: `feature/<nama>`, `fix/<nama>`, `chore/<nama>`, `docs/<nama>`, atau `refactor/<nama>` (tanpa awalan nama orang). Jangan bekerja langsung di `main`.
 - Branch kerja baru selalu ditarik dari `origin/main` (setelah `git fetch origin main`), supaya hanya berisi perubahan fitur/fix itu sendiri.
 - Branch `dev`, `dev-david`, dan `dev-viko` tidak lagi dipakai dalam alur ini. Jangan membuat branch kerja dari sana dan jangan merge ke sana.
-- Setiap push ke branch kerja otomatis menjalankan GitHub Actions: type check, migrasi database preview (`fotokopi-preview-db`, dipakai bersama semua branch kerja), lalu deploy preview. Migrasi D1 di branch kerja langsung diterapkan ke database preview itu, jadi jangan push migrasi yang belum siap diuji.
+- Setiap push ke branch mana pun selain `main` otomatis menjalankan GitHub Actions: type check, migrasi database preview (`fotokopi-preview-db`, dipakai bersama semua branch kerja), lalu deploy preview. Migrasi D1 di branch kerja langsung diterapkan ke database preview itu, jadi jangan push migrasi yang belum siap diuji.
 - Setelah pengerjaan selesai (kode sudah di-commit, build/cek berhasil, dan branch sudah di-push), berikan URL preview branch tersebut dengan format:
 
   `https://<nama-branch>.fotokopi.party`

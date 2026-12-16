@@ -40,14 +40,13 @@ Konfigurasinya di `wrangler.jsonc`: bagian utama = produksi, blok `previews` = d
 ### CI/CD (GitHub Actions)
 
 Setiap push ke branch mana pun, `.github/workflows/build.yml` menjalankan type check lebih dulu.
-Untuk branch kerja (`feature/**`, `fix/**`) migrasi database preview jalan sebelum build dan deploy;
+Untuk branch selain `main` migrasi database preview jalan sebelum build dan deploy;
 untuk `main` backup dan migrasi produksi jalan setelah build, sebelum deploy. Migrasi yang gagal menghentikan deploy.
 
 | Branch | Migrasi | Deploy |
 |---|---|---|
 | `main` | `fotokopi-db` | `wrangler deploy` → `kedai.fotokopi.workers.dev` |
-| `feature/**`, `fix/**` | `fotokopi-preview-db` (diserialkan lintas branch lewat grup `preview-db`, dengan backup sebelum migrasi) | `wrangler preview` → `<nama-branch>-kedai.fotokopi.workers.dev` |
-| lainnya | tidak ada | `wrangler preview` → `<nama-branch>-kedai.fotokopi.workers.dev` |
+| branch selain `main` | `fotokopi-preview-db` (diserialkan lintas branch lewat grup `preview-db`, dengan backup sebelum migrasi) | `wrangler preview` → `<nama-branch>-kedai.fotokopi.workers.dev` |
 
 Nama branch diubah jadi huruf kecil dengan minus (`Fitur/Baru_Menu` → `fitur-baru-menu`) dan dipotong 50 karakter.
 `wrangler preview` masih open beta. Preview yang tidak dipakai lagi bisa dihapus dengan `npx wrangler preview delete --name <nama-branch>`.
