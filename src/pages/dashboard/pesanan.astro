@@ -10,6 +10,7 @@ import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
 import { optionError, repriceEdit, variantParts } from "../../lib/menuOptions";
+import { addonsToDrop } from "../../lib/editAddons";
 
 const db = getDb();
 const today = todayWIB();
@@ -131,23 +132,18 @@ if (Astro.request.method === "POST") {
         variant,
         item: swap,
         price,
-        // Add-on lama tetap tersimpan kecuali dilepas secara eksplisit atau tidak berlaku untuk menu pengganti.
-        drop: have.filter((a) => {
-          if (a.addonId !== null && activeIds.has(a.addonId) && allowed.has(a.addonId)) return !wanted.has(a.addonId);
-          return removeSaved.has(a.id) || (swap !== null && a.addonId !== null && !allowed.has(a.addonId));
-        }).map((a) => a.id),
+        drop: addonsToDrop(have, { activeIds, allowed, wanted, removeSaved, swapped: swap !== null }),
         add: activeAddons.filter((a) => allowed.has(a.id) && wanted.has(a.id) && !haveIds.has(a.id)),
       });
     }
 
-    for (const p of plans) {
-      // Simpan harga varian dan perubahan add-on pada baris yang sama secara atomik.
-      await db.batch([
-        db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id)),
-        ...(p.drop.length ? [db.delete(saleAddons).where(and(eq(saleAddons.saleId, p.id), inArray(saleAddons.id, p.drop)))] : []),
-        ...(p.add.length ? [db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })))] : []),
-      ]);
-    }
+    // Semua baris pesanan disimpan dalam satu batch: gagal di satu baris, tidak ada yang berubah.
+    const [first, ...rest] = plans.flatMap((p) => [
+      db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id)),
+      ...(p.drop.length ? [db.delete(saleAddons).where(and(eq(saleAddons.saleId, p.id), inArray(saleAddons.id, p.drop)))] : []),
+      ...(p.add.length ? [db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })))] : []),
+    ]);
+    await db.batch([first!, ...rest]);
     setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
     if (newDate !== date) return Astro.redirect(pageUrl(newDate));
   }
@@ -254,11 +250,11 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       .map(
         (a) => `<label class="grid min-h-11 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-black/10 has-focus-visible:ring-2 has-focus-visible:ring-maroon-700">
           <input type="checkbox" class="size-4 accent-maroon-700" name="remove_addon_${row.id}" value="${a.saleAddonId}" />
-          <span class="wrap-anywhere">Lepas ${esc(a.name)}</span><span class="whitespace-nowrap tabular-nums text-stone-600">${rp.format(a.price)}</span></label>`,
+          <span class="wrap-anywhere">Lepas ${esc(a.name)}</span><span class="whitespace-nowrap tabular-nums text-stone-600">+${rp.format(a.price)}</span></label>`,
       )
       .join("");
-    return `${list ? `<fieldset><legend class="label">Add-on</legend><div class="grid gap-2">${list}</div></fieldset>` : ""}
-      ${legacy ? `<fieldset><legend class="label">Add-on lama</legend><div class="grid gap-2">${legacy}</div></fieldset>` : ""}`;
+    return `${list ? `<fieldset><legend class="label">Add on</legend><div class="grid gap-2">${list}</div></fieldset>` : ""}
+      ${legacy ? `<fieldset><legend class="label">Add on lama</legend><div class="grid gap-2">${legacy}</div></fieldset>` : ""}`;
   }
 
   function rowHtml(r: EditRow) {
