@@ -37,40 +37,30 @@ jobs:
 
       - run: npm ci
 
-      - name: Siapkan database staging
+      - name: Buat ulang database staging
         run: |
           find_id() { npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s.slice(s.indexOf("["))).find(x=>x.name===process.argv[1]);process.stdout.write(d?(d.uuid||d.id):"")})' "$STAGING_DB"; }
+          # Staging selalu mulai dari database kosong, jadi tidak perlu menghapus tabel satu per satu.
+          if [ -n "$(find_id)" ]; then npx wrangler d1 delete "$STAGING_DB" --skip-confirmation; fi
+          npx wrangler d1 create "$STAGING_DB" --location apac
           ID=$(find_id)
-          if [ -z "$ID" ]; then
-            echo "Membuat $STAGING_DB"
-            npx wrangler d1 create "$STAGING_DB"
-            ID=$(find_id)
-          fi
           [ -n "$ID" ] || { echo "::error::ID $STAGING_DB tidak ditemukan."; exit 1; }
           # Hanya di salinan checkout CI; wrangler.jsonc di repo tetap berisi penanda.
           sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.jsonc
           grep -q "$ID" wrangler.jsonc
 
-      - name: Cek foreign key produksi (sementara)
-        run: npx wrangler d1 execute fotokopi-db --config wrangler.jsonc --remote --json --command "PRAGMA foreign_key_check" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s.slice(s.indexOf("[")))[0].results;const c={};for(const x of r){const k=x.table+" -> "+x.parent;c[k]=(c[k]||0)+1}console.log("Baris yatim:",JSON.stringify(c))})'
-
       - name: Salin database produksi
         run: |
-          # Struktur dan isi diekspor terpisah: satu file ekspor gagal diimpor ke database kosong
-          # karena isi sale_addons ditulis sebelum tabel sales dibuat.
+          STG="npx wrangler d1 execute $STAGING_DB --config wrangler.jsonc --env staging --remote --yes"
           npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-data --output schema.sql
-          npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-schema --output data.sql
-          # Hapus semua tabel dan view staging (kecuali tabel internal), lalu isi dengan salinan produksi.
-          npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --json \
-            --command "SELECT type, name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'" \
-            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const rows=JSON.parse(s.slice(s.indexOf("[")))[0].results;console.log("PRAGMA defer_foreign_keys = on;");for(const r of rows)console.log(`DROP ${r.type.toUpperCase()} IF EXISTS "${r.name}";`)})' > reset.sql
-          cat reset.sql
-          if grep -q DROP reset.sql; then
-            npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file reset.sql
-          fi
-          npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file schema.sql
-          npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file data.sql
-          rm -f schema.sql data.sql reset.sql
+          $STG --file schema.sql
+          # Isi diimpor per tabel, induk sebelum anak, supaya foreign key tidak menolak urutan impor.
+          for TABLE in $(node scripts/table-order.mjs schema.sql); do
+            echo "Menyalin $TABLE"
+            npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-schema --table "$TABLE" --output table.sql
+            if grep -q "^INSERT" table.sql; then $STG --file table.sql; fi
+          done
+          rm -f schema.sql table.sql
 
       - name: Migrasi staging
         run: npx wrangler d1 migrations apply "$STAGING_DB" --config wrangler.jsonc --env staging --remote
