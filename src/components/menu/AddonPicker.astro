@@ -1,0 +1,30 @@
+---
+// Centang add on yang berlaku di sebuah menu (lembar Tambah Menu dan Ubah Menu).
+import { rupiah } from "../../lib/format";
+
+interface Props {
+  addons: { id: number; name: string; price: number; isActive: boolean }[];
+  picked: Set<number>;
+}
+const { addons, picked } = Astro.props;
+---
+
+<fieldset>
+  <legend class="label">Add on <span class="font-normal text-stone-400">(centang yang tersedia di menu ini)</span></legend>
+  {
+    addons.length === 0 ? (
+      <p class="text-sm text-stone-500">Belum ada add on. Tambahkan di bagian Add On, lalu centang di sini.</p>
+    ) : (
+      <div class="flex flex-wrap gap-2">
+        {addons.map((a) => (
+          <label class="chip">
+            <input type="checkbox" class="sr-only" name="addon_ids" value={a.id} checked={picked.has(a.id)} />
+            {a.name}
+            <span class="opacity-70 tabular-nums">+{rupiah(a.price)}</span>
+            {!a.isActive && <span class="opacity-70">· nonaktif</span>}
+          </label>
+        ))}
+      </div>
+    )
+  }
+</fieldset>
