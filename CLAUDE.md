@@ -26,7 +26,7 @@
 - **Jangan merge sebelum user menyetujui.** Setelah disetujui:
   1. `git fetch origin main`. Jika `main` sudah maju, merge `origin/main` ke branch kerja lebih dulu dan push, supaya konflik atau bentrok nomor migrasi muncul di branch kerja, bukan di `main`.
   2. Pindah ke `main` (`git checkout -B main origin/main`), lalu `git merge --no-ff <branch-kerja>` dan push `main` ke `origin`.
-- Push ke `main` langsung men-deploy produksi dan memigrasi `fotokopi-db` (dengan backup otomatis sebelum migrasi). Karena itu merge ke `main` hanya dilakukan setelah user menyetujuinya secara eksplisit.
+- Push ke `main` langsung men-deploy produksi (`https://fotokopi.party`) dan memigrasi `fotokopi-db` (dengan backup otomatis sebelum migrasi). Karena itu merge ke `main` hanya dilakukan setelah user menyetujuinya secara eksplisit.
 - Branch kerja tidak dihapus setelah dimerge. Workflow `prune-merged-branches.yml` menghapusnya otomatis kalau sudah dimerge ke `main`, tidak ada commit tertinggal, dan tidak aktif 7 hari. Jangan menghapus branch kerja secara manual kecuali diminta.
 - Nomor migrasi D1 harus berurutan dan unik. Sebelum membuat migrasi baru, periksa `migrations/` di `origin/main` dan di branch kerja lain yang masih aktif agar nomornya tidak bentrok.
 - Jangan force-push ke `main`.

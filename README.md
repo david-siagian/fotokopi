@@ -45,7 +45,7 @@ npm run dev                       # http://localhost:4321 → buka /daftar untuk
 
 | Branch | Alamat | Database D1 |
 |---|---|---|
-| `main` (produksi) | `kedai.fotokopi.workers.dev` | `fotokopi-db` |
+| `main` (produksi) | `fotokopi.party` | `fotokopi-db` |
 | branch kerja, mis. `feature/menu-baru` | `<nama-branch>.fotokopi.party` | `fotokopi-preview-db` (dipakai bersama semua preview) |
 | staging (manual) | `kedai-staging.fotokopi.workers.dev` | `fotokopi-staging-db` (salinan data produksi, dibuat ulang tiap run) |
 
@@ -59,7 +59,7 @@ untuk `main` backup dan migrasi produksi jalan setelah build, sebelum deploy. Mi
 
 | Branch | Migrasi | Deploy |
 |---|---|---|
-| `main` | `fotokopi-db` (dengan backup otomatis sebelum migrasi) | `wrangler deploy` → `kedai.fotokopi.workers.dev` |
+| `main` | `fotokopi-db` (dengan backup otomatis sebelum migrasi) | `wrangler deploy` → `fotokopi.party` |
 | branch selain `main` | `fotokopi-preview-db` (diserialkan lintas branch lewat grup `preview-db`, dengan backup sebelum migrasi) | `wrangler preview` → `<nama-branch>.fotokopi.party` |
 
 Nama branch diubah jadi huruf kecil dengan minus (`Fitur/Baru_Menu` → `fitur-baru-menu`) dan dipotong 50 karakter.
@@ -105,7 +105,7 @@ Detail lengkap ada di `CLAUDE.md`. Ringkasnya:
 
 1. Buat branch kerja dari `origin/main` dengan awalan `feature/`, `fix/`, `chore/`, `docs/`, atau `refactor/`. Jangan bekerja langsung di `main`.
 2. Push: CI menjalankan type check, migrasi database preview, lalu deploy ke `<nama-branch>.fotokopi.party`.
-3. Setelah disetujui, merge ke `main` (`git merge --no-ff`); push ke `main` men-deploy produksi.
+3. Setelah disetujui, merge ke `main` (`git merge --no-ff`); push ke `main` men-deploy produksi (`fotokopi.party`).
 4. Nomor migrasi di `migrations/` harus berurutan dan unik (cek `origin/main` dan branch aktif lain sebelum membuat).
 
 ### Deploy manual (darurat)
