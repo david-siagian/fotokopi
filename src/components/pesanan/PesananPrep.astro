@@ -1,0 +1,102 @@
+---
+import type { prepareOrders } from "../../lib/prepareOrders";
+import { number } from "../../lib/format";
+
+interface Props {
+  menus: ReturnType<typeof prepareOrders>;
+  cups: number;
+  orders: number;
+  shownIds: ReadonlySet<number>;
+  allPendingHref: string;
+  open: boolean;
+}
+
+const { menus, cups, orders, shownIds, allPendingHref, open } = Astro.props;
+---
+
+<div data-live="todo">
+  {menus.length > 0 && (
+    <details class="card mb-5" open={open}>
+      <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-t-2xl px-3 py-3 focus-visible:outline-2 focus-visible:outline-maroon-700 sm:px-4">
+        <span>
+          <span class="card-title block">Perlu dibuat</span>
+          <span class="block text-xs text-stone-600">{number(orders)} pesanan belum siap</span>
+        </span>
+        <span class="shrink-0 text-sm font-medium tabular-nums text-maroon-700">{number(cups)} cup <span aria-hidden="true">▾</span></span>
+      </summary>
+      <ul class="divide-y divide-stone-100 border-t border-black/5">
+        {menus.map((menu) => {
+          const showRecipes = menu.recipes.length > 1 || menu.reviewQty > 0 || menu.recipes.some((recipe) => recipe.variant || recipe.addons.length > 0);
+          return (
+            <li class="px-3 py-2.5 sm:px-4">
+              <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2 font-semibold">
+                <span class="wrap-anywhere">{menu.name}</span>
+                <span class="whitespace-nowrap tabular-nums">{number(menu.qty)} cup</span>
+              </div>
+              {showRecipes && (
+                <ul class="mt-1 space-y-1 text-sm">
+                  {menu.recipes.map((recipe) => (
+                    <li class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2 pl-2 text-stone-600 sm:pl-3">
+                      <div class="wrap-anywhere">
+                        <p>{recipe.variant ?? "Varian tidak tercatat"}</p>
+                        {recipe.addons.length > 0 && <p class="text-xs">Add-on · {recipe.addons.join(", ")}</p>}
+                      </div>
+                      <span class="whitespace-nowrap tabular-nums">{number(recipe.qty)} cup</span>
+                    </li>
+                  ))}
+                  {menu.reviewQty > 0 && (
+                    <li>
+                      <details data-prep-review={menu.name}>
+                        <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg pl-2 focus-visible:outline-2 focus-visible:outline-maroon-700 active:bg-stone-50 sm:pl-3">
+                          <span class="rounded-md bg-amber-100 px-2 py-1 font-semibold text-amber-900 underline underline-offset-2">Perlu dicek <span aria-hidden="true">▾</span></span>
+                          <span class="shrink-0 whitespace-nowrap tabular-nums text-stone-600">{number(menu.reviewQty)} cup</span>
+                        </summary>
+                        <ul class="mt-1 space-y-2">
+                          {menu.reviews.map((review) => (
+                            <li class="prep-order rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 sm:px-4">
+                              <a
+                                href={`${shownIds.has(review.orderId) ? "" : allPendingHref}#o-${review.orderId}`}
+                                aria-label={`Buka pesanan ${review.buyerName}`}
+                                class="inline-flex min-h-11 max-w-full items-center rounded-sm font-semibold text-maroon-700 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-maroon-700"
+                              >
+                                <span class="wrap-anywhere">{review.buyerName}</span>
+                              </a>
+                              <p class="text-stone-700">{menu.name} · {number(review.qty)} cup</p>
+                              <dl class="prep-records mt-2 grid gap-2 border-t border-stone-200 pt-2">
+                                <div>
+                                  <dt class="text-xs text-stone-600">Varian</dt>
+                                  <dd class="mt-0.5 wrap-anywhere font-medium">{review.variant}</dd>
+                                </div>
+                                <div>
+                                  <dt class="text-xs text-stone-600">Add-on</dt>
+                                  <dd class="mt-0.5 wrap-anywhere font-medium">{review.addons.join(", ")}</dd>
+                                </div>
+                              </dl>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  )}
+</div>
+
+<style>
+  .prep-order {
+    container-type: inline-size;
+  }
+
+  @container (min-width: 23rem) {
+    .prep-records {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+    }
+  }
+</style>
