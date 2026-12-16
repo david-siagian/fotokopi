@@ -33,9 +33,12 @@ try {
 const todayDate = todayWIB();
 const tomorrow = shiftDate(todayDate, 1);
 // Semua data halaman pesan diambil dalam satu perjalanan D1 (db.batch).
-const { hours, todayCutoff: cutoffSetting, orderLimit, menu, addonList, rowsToday, rowsTomorrow } = await getPublicOrderPageData(db, todayDate, tomorrow);
+const { hours, todayCutoff: cutoffSetting, orderLimit, closedDates, menu, addonList, rowsToday, rowsTomorrow } = await getPublicOrderPageData(db, todayDate, tomorrow);
 const todayCutoff = cutoffSetting.enabled ? cutoffSetting.time : null;
-const dayStates = { today: dayState("today", hours, todayCutoff), tomorrow: dayState("tomorrow", hours, todayCutoff) };
+const dayStates = {
+  today: dayState("today", hours, todayCutoff, new Date(), closedDates.includes(todayDate)),
+  tomorrow: dayState("tomorrow", hours, todayCutoff, new Date(), closedDates.includes(tomorrow)),
+};
 // Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
 const batchByDay = Object.fromEntries(
   (["today", "tomorrow"] as const).map((d) => {
@@ -196,7 +199,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                 <div
                   data-menu={m.id}
                   data-soldout={isSoldOut(m) ? "" : undefined}
-                  class="relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] group-data-[closed=true]/main:opacity-70 group-data-[closed=false]/main:cursor-pointer group-data-[closed=false]/main:transition group-data-[closed=false]/main:hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] group-data-[closed=false]/main:active:scale-[0.985]"
+                  class="relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] group-data-[closed=true]/main:opacity-70 group-data-[closed=true]/main:grayscale group-data-[closed=false]/main:cursor-pointer group-data-[closed=false]/main:transition group-data-[closed=false]/main:hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] group-data-[closed=false]/main:active:scale-[0.985]"
                 >
                   {photoOf(m.name) ? (
                     <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class:list={["size-20 shrink-0 rounded-2xl bg-cream-100 object-cover", isSoldOut(m) && "opacity-50 grayscale"]} />

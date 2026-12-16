@@ -323,6 +323,8 @@ export type OrderSettings = {
   hours: OrderHours;
   todayCutoff: { time: string; enabled: boolean };
   orderLimit: number | null;
+  /** Tanggal (YYYY-MM-DD) yang ditutup sementara; otomatis tidak berlaku setelah tanggalnya lewat. */
+  closedDates: string[];
 };
 
 /** Parse baris tabel settings menjadi seluruh pengaturan pemesanan sekaligus. */
@@ -344,6 +346,7 @@ export function parseOrderSettings(rows: { key: string; value: string }[]): Orde
       enabled: m.get("order_today_cutoff_enabled") !== "0",
     },
     orderLimit: Number.isInteger(n) && n > 0 ? n : null,
+    closedDates: (m.get("order_closed_dates") ?? "").split(",").filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)),
   };
 }
 
@@ -449,6 +452,12 @@ export async function getOrderLimit(db: Db): Promise<number | null> {
 export async function saveOrderLimit(db: Db, limit: number | null) {
   const value = limit === null ? "" : String(limit);
   await db.insert(settings).values({ key: "order_limit", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+}
+
+/** Simpan tanggal yang ditutup sementara (kosong = toko buka seperti biasa). */
+export async function saveClosedDates(db: Db, dates: string[]) {
+  const value = dates.join(",");
+  await db.insert(settings).values({ key: "order_closed_dates", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
 }
 
 /** Total cup (jumlah qty) pada satu tanggal. */

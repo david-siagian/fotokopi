@@ -3,7 +3,7 @@ import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderSettings, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
+import { countCups, getOrderSettings, saveClosedDates, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { closedMessage, dayClosedMessage, dayState, dotTime, isHHMM, orderState } from "../../lib/orderHours";
 import { shiftDate, todayWIB, weekdayName } from "../../lib/format";
@@ -35,6 +35,16 @@ if (Astro.request.method === "POST") {
     }
     return Astro.redirect("/dashboard/pengaturan");
   }
+  if (form.get("intent") === "closed") {
+    const dates = [form.get("closed_today") === "on" && todayWIB(), form.get("closed_tomorrow") === "on" && shiftDate(todayWIB(), 1)].filter((d): d is string => !!d);
+    try {
+      await saveClosedDates(db, dates);
+      setFlash(Astro.cookies, { type: "success", message: dates.length ? "Toko ditutup sementara." : "Toko dibuka kembali." });
+    } catch {
+      setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan status toko." });
+    }
+    return Astro.redirect("/dashboard/pengaturan");
+  }
   const noHourLimit = form.get("no_hour_limit") === "on";
   const noCutoff = form.get("no_cutoff") === "on";
   const parsed = HoursInput.safeParse({
@@ -61,13 +71,13 @@ const flash = takeFlash(Astro.cookies);
 const today = todayWIB();
 const tomorrow = shiftDate(today, 1);
 // Semua pengaturan dibaca dalam 1 query, paralel dengan hitungan cup hari ini & besok.
-const [{ hours, todayCutoff: cutoff, orderLimit: limit }, booked, bookedToday] = await Promise.all([
+const [{ hours, todayCutoff: cutoff, orderLimit: limit, closedDates }, booked, bookedToday] = await Promise.all([
   getOrderSettings(db),
   countCups(db, tomorrow),
   countCups(db, today),
 ]);
 const state = orderState(hours);
-const todayState = dayState("today", hours, cutoff.enabled ? cutoff.time : null);
+const todayState = dayState("today", hours, cutoff.enabled ? cutoff.time : null, new Date(), closedDates.includes(today));
 const quotaText = (n: number) =>
   `${n} cup` + (limit !== null ? ` dari ${limit} · ${Math.max(0, limit - n) === 0 ? "sudah penuh" : `sisa ${limit - n} cup`}` : "");
 ---
@@ -79,6 +89,24 @@ const quotaText = (n: number) =>
   </div>
 
   <section class="max-w-xl">
+    <h2 class="mb-2 text-lg font-semibold">Tutup toko sementara</h2>
+    <form method="post" class="card space-y-4 p-4">
+      <input type="hidden" name="intent" value="closed" />
+      <p class="text-sm text-stone-500">
+        Centang hari yang ingin ditutup. Halaman pesan untuk hari itu menjadi abu-abu dan pembeli tidak bisa memesan. Penutupan berlaku untuk tanggalnya saja, jadi otomatis
+        berakhir setelah harinya lewat. Pesanan yang dicatat admin di dashboard tidak dibatasi.
+      </p>
+      <label class="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="closed_today" checked={closedDates.includes(today)} class="h-5 w-5 accent-maroon-700" /> Tutup hari ini ({weekdayName(today)})
+      </label>
+      <label class="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="closed_tomorrow" checked={closedDates.includes(tomorrow)} class="h-5 w-5 accent-maroon-700" /> Tutup besok ({weekdayName(tomorrow)})
+      </label>
+      <button class="btn-primary w-full sm:w-auto">Simpan</button>
+    </form>
+  </section>
+
+  <section class="mt-6 max-w-xl">
     <h2 class="mb-2 text-lg font-semibold">Jam pemesanan</h2>
     <form method="post" class="card space-y-4 p-4">
       <p class="text-sm text-stone-500">

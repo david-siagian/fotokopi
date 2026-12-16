@@ -44,7 +44,11 @@ function nowMinutes(now: Date) {
  * Status pemesanan untuk satu hari. Besok mengikuti jam buka-tutup umum; hari ini
  * buka sejak 00.00 sampai batas jam pesan hari ini.
  */
-export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string | null, now = new Date()): DayState {
+export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string | null, now = new Date(), temporarilyClosed = false): DayState {
+  if (temporarilyClosed) {
+    const word = day === "today" ? "hari ini" : "besok";
+    return { open: false, title: `Toko tutup sementara ${word}`, detail: "Pemesanan ditutup sementara oleh admin." };
+  }
   const gate = orderState(h, now);
   if (day === "tomorrow") {
     return gate.open
