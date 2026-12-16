@@ -79,7 +79,7 @@
   --color-stone-100: #302b27;
   --color-stone-200: #433d38;
   --color-stone-300: #5c554f;
-  --color-stone-400: #8d867f;
+  --color-stone-400: #a39c95;
   --color-stone-500: #a8a29b;
   --color-stone-600: #c2bcb5;
   --color-stone-700: #d6d1cb;
@@ -103,6 +103,7 @@
   --color-green-50: #11301f;
   --color-green-200: #166534;
   --color-sky-50: #10293a;
+  --color-violet-50: #2a1b4a;
 }
 /* Teks berwarna status: dibuat lebih terang agar terbaca di latar gelap (warna solidnya dibiarkan). */
 .dark .text-maroon-700,
@@ -119,6 +120,7 @@
 .dark .text-emerald-800,
 .dark .text-green-700 { color: #6ee7b7; }
 .dark .text-sky-800 { color: #7dd3fc; }
+.dark .text-violet-800 { color: #c4b5fd; }
 .dark dialog.sheet { background: var(--color-white); }
 .dark dialog.sheet::backdrop { background: rgb(0 0 0 / 0.6); }
 
