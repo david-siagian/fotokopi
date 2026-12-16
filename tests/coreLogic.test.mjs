@@ -53,6 +53,9 @@ test("orderState and dayState handle normal, overnight, and cutoff windows in WI
   assert.deepEqual(dayState("today", normalHours, "10:00", morningWib), { open: true });
   assert.equal(dayState("today", normalHours, "10:00", nightWib).open, false);
   assert.deepEqual(dayState("today", normalHours, null, nightWib), { open: true });
+  const noToday = [0, 1, 2, 3, 4, 5, 6].filter((d) => d !== new Date(morningWib.getTime() + 7 * 3600e3).getUTCDay());
+  assert.equal(dayState("today", normalHours, null, morningWib, noToday).open, false);
+  assert.equal(dayState("tomorrow", normalHours, null, morningWib, noToday).open, true);
 });
 
 test("menuOptions picks cheapest default, validates sold-out choices, and preserves base price on edit", () => {

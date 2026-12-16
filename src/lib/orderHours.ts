@@ -1,4 +1,4 @@
-import { TIMEZONE } from "./format";
+import { shiftDate, TIMEZONE, todayWIB } from "./format";
 
 /** Jam buka-tutup pemesanan (WIB). Bila `enabled` false, pemesanan terbuka sepanjang waktu. */
 export type OrderHours = { enabled: boolean; open: string; close: string };
@@ -30,6 +30,15 @@ export const closedMessage = (s: Extract<OrderState, { open: false }>) =>
 /** Batas jam pesan untuk hari ini (WIB) bila admin belum mengaturnya. */
 export const DEFAULT_TODAY_CUTOFF = "10:00";
 
+/** Hari buka mingguan: 0 = Minggu … 6 = Sabtu (sesuai Date.getUTCDay). */
+export const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+/** Urutan tampil: Senin–Minggu. */
+export const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const weekdayOf = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
+export const isOpenDay = (iso: string, openDays: number[]) => openDays.includes(weekdayOf(iso));
+export const openDaysText = (openDays: number[]) => DAY_ORDER.filter((d) => openDays.includes(d)).map((d) => DAY_NAMES[d]).join(", ");
+
 /** Hari yang dipesan: "today" = dibuat hari ini, "tomorrow" = dibuat besok. */
 export type OrderDay = "today" | "tomorrow";
 
@@ -44,7 +53,15 @@ function nowMinutes(now: Date) {
  * Status pemesanan untuk satu hari. Besok mengikuti jam buka-tutup umum; hari ini
  * buka sejak 00.00 sampai batas jam pesan hari ini.
  */
-export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string | null, now = new Date()): DayState {
+export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string | null, now = new Date(), openDays: number[] = ALL_DAYS): DayState {
+  const date = shiftDate(todayWIB(now), day === "today" ? 0 : 1);
+  if (!isOpenDay(date, openDays)) {
+    return {
+      open: false,
+      title: `Toko tutup ${day === "today" ? "hari ini" : "besok"} (${DAY_NAMES[weekdayOf(date)]})`,
+      detail: `Toko buka hari ${openDaysText(openDays)}.`,
+    };
+  }
   const gate = orderState(h, now);
   if (day === "tomorrow") {
     return gate.open

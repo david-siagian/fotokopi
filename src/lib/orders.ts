@@ -25,10 +25,10 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
   const saleDate = shiftDate(todayWIB(), day === "today" ? 0 : 1);
 
   // Semua data validasi (pengaturan jam/kuota, menu, add-on, cup terpesan) diambil dalam 1 perjalanan D1.
-  const { hours, todayCutoff, orderLimit, menu, addonList, existingCups } = await getOrderSubmitContext(db, saleDate);
+  const { hours, todayCutoff, orderLimit, openDays, menu, addonList, existingCups } = await getOrderSubmitContext(db, saleDate);
 
   // Di luar jam pemesanan / batas jam hari ini (diatur admin) pesanan ditolak.
-  const gate = dayState(day, hours, todayCutoff.enabled ? todayCutoff.time : null);
+  const gate = dayState(day, hours, todayCutoff.enabled ? todayCutoff.time : null, new Date(), openDays);
   if (!gate.open) return { type: "error", message: dayClosedMessage(gate) };
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
