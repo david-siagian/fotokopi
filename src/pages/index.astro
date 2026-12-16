@@ -18,7 +18,7 @@ if (Astro.request.method === "POST") {
   const result = await handleOrderForm(db, form);
   if (result) setFlash(Astro.cookies, result);
   // Kembali ke tab hari yang sama dengan pesanan tadi.
-  return Astro.redirect(form.get("order_day") === "today" ? "/?hari=ini" : "/");
+  return Astro.redirect(form.get("order_day") === "today" ? "/?hari=ini" : "/?hari=besok");
 }
 
 const flash = takeFlash(Astro.cookies);
@@ -30,8 +30,6 @@ try {
   // Gagal membuat QR bernominal: layar sukses kembali ke tombol QRIS statis, pesanan tetap tersimpan.
   console.error("qris", e);
 }
-// Pembeli bisa memesan untuk besok (bawaan) atau hari ini (?hari=ini). Kuota dihitung per tanggal.
-const day: OrderDay = Astro.url.searchParams.get("hari") === "ini" ? "today" : "tomorrow";
 const todayDate = todayWIB();
 const tomorrow = shiftDate(todayDate, 1);
 // Semua query saling bebas, jadi dijalankan bersamaan (satu putaran ke D1, bukan tiga berurutan).
@@ -53,10 +51,14 @@ const isFull = (cups: number) => orderLimit !== null && cups >= orderLimit;
 const fullByDay = { today: isFull(cupsToday), tomorrow: isFull(cupsTomorrow) };
 // Data kedua hari dikirim sekaligus; tab Hari ini / Besok hanya menukar tampilan di browser (tanpa ke server).
 const closedByDay = { today: !dayStates.today.open || fullByDay.today, tomorrow: !dayStates.tomorrow.open || fullByDay.tomorrow };
+// Pembeli bisa memesan untuk hari ini (?hari=ini) atau besok (?hari=besok). Tanpa pilihan,
+// halaman membuka hari ini selama masih buka dan cup belum penuh; selain itu besok.
+const pickedDay = Astro.url.searchParams.get("hari");
+const day: OrderDay = pickedDay === "ini" ? "today" : pickedDay === "besok" ? "tomorrow" : closedByDay.today ? "tomorrow" : "today";
 const dayWords: Record<OrderDay, string> = { today: "hari ini", tomorrow: "besok" };
 const tabs: { key: OrderDay; label: string; date: string; href: string }[] = [
   { key: "today", label: "Hari ini", date: todayDate, href: "/?hari=ini" },
-  { key: "tomorrow", label: "Besok", date: tomorrow, href: "/" },
+  { key: "tomorrow", label: "Besok", date: tomorrow, href: "/?hari=besok" },
 ];
 const tabNote = (k: OrderDay) => (!dayStates[k].open ? "Tutup" : fullByDay[k] ? "Penuh" : null);
 // Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
@@ -712,7 +714,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       a.classList.add(...(on ? TAB_ON : TAB_OFF));
     });
     $<HTMLInputElement>("order-day").value = d;
-    history.replaceState(null, "", location.pathname + (d === "today" ? "?hari=ini" : ""));
+    history.replaceState(null, "", location.pathname + (d === "today" ? "?hari=ini" : "?hari=besok"));
     render();
   }
   let switchTo = "";
@@ -879,7 +881,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     // Cookie flash tetap tersimpan dari respons redirect (redirect: "manual" tidak mengikutinya).
     e.preventDefault();
     const body = new FormData(orderForm);
-    const target = body.get("order_day") === "today" ? "/?hari=ini" : "/";
+    const target = body.get("order_day") === "today" ? "/?hari=ini" : "/?hari=besok";
     fetch(orderForm.action, { method: "POST", body, redirect: "manual" })
       .then(() => location.replace(target))
       .catch(() => orderForm.submit());
