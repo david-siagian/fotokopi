@@ -20,6 +20,7 @@ const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { dayState, orderState } = await import("../src/lib/orderHours.ts");
 const { isPickupDate, lastPickupDate, pickupDay, pickupUrl, submittedPickupDate } = await import("../src/lib/pickupDates.ts");
 const { defaultChoice, optionError, repriceEdit, startingPrice } = await import("../src/lib/menuOptions.ts");
+const { planNewOrderLines } = await import("../src/lib/staffOrderLines.ts");
 
 test("isIsoDate and shiftDate handle calendar edges accurately", () => {
   assert.equal(isIsoDate("2026-12-16"), true);
@@ -100,6 +101,34 @@ test("menuOptions picks cheapest default, validates sold-out choices, and preser
   const catalogItem = { id: 1, price: 20000, options: [beansGroup] };
   assert.equal(repriceEdit(oldRow, catalogItem, ["House Blend"]), null);
   assert.deepEqual(repriceEdit(oldRow, catalogItem, ["Premium"]), { itemPrice: 22000, optionExtra: 5000 });
+});
+
+test("staff order lines keep quantities, variants, and add-ons separate for the same menu", () => {
+  const coffee = { id: 1, name: "Kopi", isActive: true, price: 18000, options: [{ name: "Beans", choices: ["Standar", "Premium"], extra: { Premium: 7000 } }] };
+  const addons = [{ id: 2, name: "Extra shot", price: 4000 }];
+  const menu = new Map([[coffee.id, coffee]]);
+  const addonMap = new Map([[coffee.id, new Set([2])]]);
+  const form = new FormData();
+  form.set("item_new_1", "1");
+  form.set("qty_new_1", "2");
+  form.set("opt_new_1_0", "Standar");
+  form.set("item_new_2", "1");
+  form.set("qty_new_2", "1");
+  form.set("opt_new_2_0", "Premium");
+  form.append("addon_new_2", "2");
+
+  const plan = planNewOrderLines(form, menu, addons, addonMap);
+  assert.ok("lines" in plan);
+  assert.deepEqual(plan.lines.map(({ qty, variant, itemPrice, addons }) => ({ qty, variant, itemPrice, addons })), [
+    { qty: 2, variant: "Standar", itemPrice: 18000, addons: [] },
+    { qty: 1, variant: "Premium", itemPrice: 25000, addons },
+  ]);
+
+  form.set("item_new_2", "");
+  assert.match(planNewOrderLines(form, menu, addons, addonMap).error ?? "", /menu yang masih aktif/);
+  form.set("item_new_2", "1");
+  form.append("addon_new_1", "999");
+  assert.match(planNewOrderLines(form, menu, addons, addonMap).error ?? "", /add-on untuk Kopi/);
 });
 
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {
