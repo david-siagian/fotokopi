@@ -56,9 +56,9 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
     }
     const ids = new Set(form.getAll(`addon_${n}`).map(String));
     const chosenAddons = addonList.filter((a) => ids.has(String(a.id)));
-    const bad = chosenAddons.find((a) => !item.addonIds.includes(a.id));
-    if (bad) {
-      error = `Add on "${bad.name}" tidak tersedia untuk ${item.name}.`;
+    const badAddon = chosenAddons.find((a) => !item.addonIds.includes(a.id));
+    if (badAddon) {
+      error = `Add on "${badAddon.name}" tidak tersedia untuk ${item.name}.`;
       break;
     }
     lines.push({
