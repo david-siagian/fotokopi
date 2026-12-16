@@ -11,7 +11,7 @@ import PesananPrep from "./PesananPrep.astro";
 import { getDb } from "../../db/client";
 import { getActiveAddons, getActiveMenu, getCancelledByDate, getSalesByDate, groupOrders, type OrderStatus } from "../../db/queries";
 import { number, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
-import { FILTERS, normalizeBuyerName, pesananUrl, type Filter } from "../../lib/pesananFilters";
+import { FILTERS, matchesBuyerName, pesananUrl, type Filter } from "../../lib/pesananFilters";
 import { prepareOrders } from "../../lib/prepareOrders";
 
 interface Props {
@@ -40,8 +40,7 @@ for (const r of cancelledRows) {
 const cancelledOrders = [...byCancel.values()].flatMap((rs) => groupOrders(rs));
 const cancelledAt = (o: (typeof cancelledOrders)[number]) =>
   new Date(Math.max(...o.rows.map((r) => r.cancelledAt?.getTime() ?? 0)));
-const needle = search.toLowerCase();
-const matchesBuyer = (o: (typeof orders)[number]) => normalizeBuyerName(o.buyerName).toLowerCase().includes(needle);
+const matchesBuyer = (o: (typeof orders)[number]) => matchesBuyerName(o.buyerName, search);
 const matching = orders.filter(matchesBuyer);
 const matchingCancelled = cancelledOrders.filter(matchesBuyer);
 const shown =

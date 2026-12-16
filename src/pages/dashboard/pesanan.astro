@@ -4,7 +4,7 @@ import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuItems, saleAddons, sales } from "../../db/schema";
 import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
-import { FILTERS, normalizeBuyerName, ORDER_SEARCH_MAX_LENGTH, pesananUrl, type Filter } from "../../lib/pesananFilters";
+import { FILTERS, matchesBuyerName, normalizeBuyerName, ORDER_SEARCH_MAX_LENGTH, pesananUrl, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
@@ -148,6 +148,8 @@ if (Astro.request.method === "POST") {
       }
     }
     setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
+    // Nama baru tidak cocok dengan kata kunci: buka tanpa pencarian supaya kartunya tetap terlihat.
+    if (!matchesBuyerName(buyerName, search)) return Astro.redirect(`${pesananUrl(newDate, filter)}${anchor ? `#${anchor}` : ""}`);
     if (newDate !== date) return Astro.redirect(pageUrl(newDate));
   }
   return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
@@ -197,7 +199,9 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     <div class="flex flex-wrap items-center gap-2">
       <input
         class="input min-h-11 min-w-0 max-w-md flex-1 basis-36"
-        type="search"
+        type="text"
+        inputmode="search"
+        enterkeyhint="search"
         id="order-search"
         name="q"
         value={search}
@@ -442,11 +446,17 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   // kecuali tab tidak terlihat, ada centang yang belum terkirim, atau ada kalender/lembar yang terbuka.
   let busy = false;
   const searchInput = document.querySelector<HTMLInputElement>("#order-search");
+  // Ketikan di kolom cari yang belum dikirim dibawa melewati muat ulang.
+  const SEARCH_DRAFT = "order-search-draft";
+  const draft = sessionStorage.getItem(SEARCH_DRAFT);
+  sessionStorage.removeItem(SEARCH_DRAFT);
+  if (searchInput && draft !== null) searchInput.value = draft;
   document.addEventListener("submit", () => (busy = true));
   setInterval(() => {
     if (busy || inflight > 0 || document.visibilityState !== "visible") return;
-    if (searchInput && (document.activeElement === searchInput || searchInput.value !== searchInput.defaultValue)) return;
+    if (searchInput && document.activeElement === searchInput) return;
     if (document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]')) return;
+    if (searchInput && searchInput.value !== searchInput.defaultValue) sessionStorage.setItem(SEARCH_DRAFT, searchInput.value);
     location.reload();
   }, 30_000);
 </script>
