@@ -15,6 +15,8 @@
 - Branch kerja baru selalu ditarik dari `origin/main` (setelah `git fetch origin main`), supaya hanya berisi perubahan fitur/fix itu sendiri.
 - Branch `dev`, `dev-david`, dan `dev-viko` tidak lagi dipakai dalam alur ini. Jangan membuat branch kerja dari sana dan jangan merge ke sana.
 - Setiap push ke branch mana pun selain `main` otomatis menjalankan GitHub Actions: type check, migrasi database preview (`fotokopi-preview-db`, dipakai bersama semua branch kerja), lalu deploy preview. Migrasi D1 di branch kerja langsung diterapkan ke database preview itu, jadi jangan push migrasi yang belum siap diuji.
+- Jika perubahan hanya dokumen (mis. `README.md`, `CLAUDE.md`, `docs/`) atau hal lain yang tidak berdampak ke aplikasi, tidak perlu mengirim URL preview (dan tidak perlu menunggu cek deploy); cukup laporkan perubahannya dan tanyakan soal merge.
+- Sebelum memberikan URL preview, pastikan deploy-nya berhasil dulu. Tunggu run GitHub Actions (`build.yml`) untuk commit terakhir branch itu selesai dengan sukses (`gh api repos/david-siagian/fotokopi/actions/runs?head_sha=<sha>`; semua job `check`, `migrate-preview`, dan `deploy` harus `success`). Lalu pastikan deploy Cloudflare-nya juga berhasil: langkah deploy di job itu sukses dan URL preview menjawab (mis. `curl -sI <url>` mengembalikan 200). Jika ada yang gagal atau belum selesai, jangan kirim URL: perbaiki atau laporkan kegagalannya ke user beserta log singkatnya.
 - Setelah pengerjaan selesai (kode sudah di-commit, build/cek berhasil, dan branch sudah di-push), berikan URL preview branch tersebut dengan format:
 
   `https://<nama-branch>.fotokopi.party`
