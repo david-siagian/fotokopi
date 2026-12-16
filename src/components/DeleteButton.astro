@@ -135,7 +135,7 @@ const { intent, id, title, detail, ids, icon = false } = Astro.props;
   } catch {}
 
   document.addEventListener("form-submit-error", (e) => {
-    if (e.target === pending) {
+    if (pending && e.target === pending) {
       delete pending.dataset.confirmed;
       pending = null;
       close();
