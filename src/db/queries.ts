@@ -358,9 +358,9 @@ export async function getOrderSettings(db: Db): Promise<OrderSettings> {
 
 /**
  * Semua data halaman pesan publik dalam satu perjalanan D1 (db.batch):
- * pengaturan, menu aktif + beans + relasi add-on, add-on aktif, dan daftar pesanan hari ini + besok.
+ * pengaturan, menu aktif + beans + relasi add-on, add-on aktif, dan daftar pesanan untuk tanggal yang ditampilkan.
  */
-export async function getPublicOrderPageData(db: Db, todayDate: string, tomorrowDate: string) {
+export async function getPublicOrderPageData(db: Db, dates: string[]) {
   const [settingRows, items, beanRows, addonLinkRows, addonList, salesRows] = await db.batch([
     db.select().from(settings),
     activeMenuItemsQuery(db),
@@ -370,7 +370,7 @@ export async function getPublicOrderPageData(db: Db, todayDate: string, tomorrow
     db
       .select()
       .from(sales)
-      .where(and(inArray(sales.saleDate, [todayDate, tomorrowDate]), isNull(sales.cancelledAt)))
+      .where(and(inArray(sales.saleDate, dates), isNull(sales.cancelledAt)))
       .orderBy(asc(sales.createdAt), asc(sales.id)),
   ]);
   const toSaleRow = (s: typeof sales.$inferSelect): SaleRow => ({
@@ -383,8 +383,7 @@ export async function getPublicOrderPageData(db: Db, todayDate: string, tomorrow
     ...parseOrderSettings(settingRows),
     menu: attachMenuRelations(items, beanRows, addonLinkRows, "public"),
     addonList,
-    rowsToday: salesRows.filter((r) => r.saleDate === todayDate).map(toSaleRow),
-    rowsTomorrow: salesRows.filter((r) => r.saleDate === tomorrowDate).map(toSaleRow),
+    rows: salesRows.map(toSaleRow),
   };
 }
 

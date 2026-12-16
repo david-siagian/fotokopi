@@ -3,6 +3,7 @@ import type { prepareOrders } from "../../lib/prepareOrders";
 import { number } from "../../lib/format";
 
 interface Props {
+  title: string;
   menus: ReturnType<typeof prepareOrders>;
   cups: number;
   orders: number;
@@ -11,7 +12,7 @@ interface Props {
   open: boolean;
 }
 
-const { menus, cups, orders, shownIds, allPendingHref, open } = Astro.props;
+const { title, menus, cups, orders, shownIds, allPendingHref, open } = Astro.props;
 ---
 
 <div data-live="todo">
@@ -19,7 +20,7 @@ const { menus, cups, orders, shownIds, allPendingHref, open } = Astro.props;
     <details class="card mb-5" open={open}>
       <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-t-2xl px-3 py-3 focus-visible:outline-2 focus-visible:outline-maroon-700 sm:px-4">
         <span>
-          <span class="card-title block">Perlu dibuat</span>
+          <span class="card-title block">{title}</span>
           <span class="block text-xs text-stone-600">{number(orders)} pesanan belum siap</span>
         </span>
         <span class="shrink-0 text-sm font-medium tabular-nums text-maroon-700">{number(cups)} cup <span aria-hidden="true">▾</span></span>

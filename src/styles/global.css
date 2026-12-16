@@ -241,7 +241,8 @@ html:has(main[data-day]) {
 }
 
 /* Halaman pesan: bagian khusus satu hari disembunyikan bila bukan hari yang sedang dipilih. */
-main[data-day="today"] [data-for-day="tomorrow"],
-main[data-day="tomorrow"] [data-for-day="today"] {
+main[data-day="today"] [data-for-day]:not([data-for-day="today"]),
+main[data-day="tomorrow"] [data-for-day]:not([data-for-day="tomorrow"]),
+main[data-day="scheduled"] [data-for-day]:not([data-for-day="scheduled"]) {
   display: none;
 }

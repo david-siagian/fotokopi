@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { getOrderSubmitContext } from "../db/queries";
-import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
-import { shiftDate, todayWIB } from "./format";
+import { dayClosedMessage, dayState } from "./orderHours";
+import { shortDate, todayWIB } from "./format";
+import { MAX_PICKUP_DAYS, pickupDay, submittedPickupDate } from "./pickupDates";
 import { firstIssue, type Flash } from "./flash";
 import { optionError, optionExtra } from "./menuOptions";
 
@@ -15,20 +16,21 @@ const OrderInput = z.object({
  * Memproses form pemesanan publik. Mengembalikan pesan flash untuk ditampilkan setelah redirect,
  * atau null bila permintaan diabaikan diam-diam (bot yang mengisi honeypot).
  */
-export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | null> {
+export async function handleOrderForm(db: Db, form: FormData, now = new Date()): Promise<Flash | null> {
   // Honeypot: bot mengisi kolom tersembunyi ini.
   if (String(form.get("website") ?? "") !== "") return null;
 
-  // Hari yang dipesan: hari ini atau besok (bawaan besok).
-  const day: OrderDay = form.get("order_day") === "today" ? "today" : "tomorrow";
-  const dayLabel = day === "today" ? "hari ini" : "besok";
-  const saleDate = shiftDate(todayWIB(), day === "today" ? 0 : 1);
+  const today = todayWIB(now);
+  const saleDate = submittedPickupDate(form, today);
+  if (!saleDate) return { type: "error", message: `Pilih tanggal pengambilan dari hari ini sampai ${MAX_PICKUP_DAYS} hari ke depan.` };
+  const day = pickupDay(saleDate, today);
+  const dayLabel = day === "today" ? "hari ini" : day === "tomorrow" ? "besok" : shortDate(saleDate);
 
   // Semua data validasi (pengaturan jam/kuota, menu, add-on, cup terpesan) diambil dalam 1 perjalanan D1.
   const { hours, todayCutoff, orderLimit, menu, addonList, existingCups } = await getOrderSubmitContext(db, saleDate);
 
   // Di luar jam pemesanan / batas jam hari ini (diatur admin) pesanan ditolak.
-  const gate = dayState(day, hours, todayCutoff.enabled ? todayCutoff.time : null);
+  const gate = dayState(day, hours, todayCutoff.enabled ? todayCutoff.time : null, now);
   if (!gate.open) return { type: "error", message: dayClosedMessage(gate) };
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });

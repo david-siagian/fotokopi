@@ -20,6 +20,7 @@ const shortDateFmt = new Intl.DateTimeFormat("id-ID", {
   month: "short",
   year: "numeric",
 });
+const fullDateFmt = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", dateStyle: "full" });
 const timeWibFmt = new Intl.DateTimeFormat("id-ID", {
   timeZone: TIMEZONE,
   hour: "2-digit",
@@ -57,6 +58,10 @@ export function weekdayName(iso: string): string {
 /** "11 Des 2026" */
 export function shortDate(iso: string): string {
   return shortDateFmt.format(new Date(`${iso}T00:00:00Z`));
+}
+
+export function fullDate(iso: string): string {
+  return fullDateFmt.format(new Date(`${iso}T00:00:00Z`));
 }
 
 export function timeWIB(d: Date): string {

@@ -18,6 +18,7 @@ registerHooks({
 
 const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { dayState, orderState } = await import("../src/lib/orderHours.ts");
+const { isPickupDate, lastPickupDate, pickupDay, pickupUrl, submittedPickupDate } = await import("../src/lib/pickupDates.ts");
 const { defaultChoice, optionError, repriceEdit, startingPrice } = await import("../src/lib/menuOptions.ts");
 
 test("isIsoDate and shiftDate handle calendar edges accurately", () => {
@@ -27,6 +28,31 @@ test("isIsoDate and shiftDate handle calendar edges accurately", () => {
   assert.equal(isIsoDate("not-a-date"), false);
   assert.equal(shiftDate("2026-12-31", 1), "2027-01-01");
   assert.equal(shiftDate("2026-03-01", -1), "2026-02-28");
+});
+
+test("pickup dates include H+30 in WIB and reject past or invalid submitted dates", () => {
+  const today = "2026-12-16";
+  assert.equal(lastPickupDate(today), "2027-01-15");
+  for (const date of ["2026-12-16", "2026-12-26", "2027-01-15"]) assert.equal(isPickupDate(date, today), true);
+  for (const date of ["2026-12-15", "2027-01-16", "2026-12-32", ""]) assert.equal(isPickupDate(date, today), false);
+  assert.equal(pickupDay("2026-12-16", today), "today");
+  assert.equal(pickupDay("2026-12-17", today), "tomorrow");
+  assert.equal(pickupDay("2027-01-15", today), "scheduled");
+  assert.equal(pickupUrl("2027-01-15", today), "/?date=2027-01-15");
+
+  const form = new FormData();
+  form.set("order_day", "today");
+  assert.equal(submittedPickupDate(form, today), today);
+  form.set("order_day", "tomorrow");
+  assert.equal(submittedPickupDate(form, today), "2026-12-17");
+  form.set("order_day", "scheduled");
+  assert.equal(submittedPickupDate(form, today), null);
+  form.set("order_date", "2027-01-15");
+  assert.equal(submittedPickupDate(form, today), "2027-01-15");
+  form.set("order_date", "2026-12-15");
+  assert.equal(submittedPickupDate(form, today), null);
+  form.set("order_date", "2027-01-16");
+  assert.equal(submittedPickupDate(form, today), null);
 });
 
 test("orderState and dayState handle normal, overnight, and cutoff windows in WIB", () => {
@@ -52,6 +78,8 @@ test("orderState and dayState handle normal, overnight, and cutoff windows in WI
   assert.deepEqual(dayState("today", normalHours, "10:00", earlyWib), { open: true });
   assert.deepEqual(dayState("today", normalHours, "10:00", morningWib), { open: true });
   assert.equal(dayState("today", normalHours, "10:00", nightWib).open, false);
+  assert.deepEqual(dayState("scheduled", normalHours, "08:00", morningWib), { open: true });
+  assert.equal(dayState("scheduled", normalHours, null, nightWib).open, false);
   assert.deepEqual(dayState("today", normalHours, null, nightWib), { open: true });
 });
 

@@ -12,7 +12,7 @@ const SaleInput = z.object({
   menuItemId: z.coerce.number().int().positive("Pilih item"),
   qty: z.coerce.number().int().min(1, "Jumlah minimal 1").max(100),
   notes: z.string().trim().max(200).optional(),
-  saleDate: z.string().refine((s) => isIsoDate(s) && s <= shiftDate(todayWIB(), 1), "Tanggal tidak valid"),
+  saleDate: z.string().refine(isIsoDate, "Tanggal tidak valid"),
   addonIds: z.array(z.coerce.number().int().positive()).max(20),
   paid: z.boolean(),
   ready: z.boolean(),
@@ -21,8 +21,8 @@ const SaleInput = z.object({
 /** Hasil pemrosesan form: pesan flash (bila ada) dan tanggal tujuan redirect (bila berubah). */
 export type SaleResult = { flash: Flash | null; redirectDate?: string };
 
-const parseSaleForm = (form: FormData) =>
-  SaleInput.safeParse({
+const parseSaleForm = (form: FormData, maxDate = shiftDate(todayWIB(), 1)) =>
+  SaleInput.refine((s) => s.saleDate <= maxDate, { path: ["saleDate"], message: "Tanggal tidak valid" }).safeParse({
     buyerName: form.get("buyer_name"),
     menuItemId: form.get("menu_item_id"),
     qty: form.get("qty") || 1,
@@ -35,8 +35,8 @@ const parseSaleForm = (form: FormData) =>
 
 const fail = (message: string): SaleResult => ({ flash: { type: "error", message } });
 
-export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
-  const parsed = parseSaleForm(form);
+export async function createSale(db: Db, form: FormData, maxDate?: string): Promise<SaleResult> {
+  const parsed = parseSaleForm(form, maxDate);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const input = parsed.data;
   const redirectDate = input.saleDate;

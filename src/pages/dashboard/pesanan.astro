@@ -1,9 +1,11 @@
 ---
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
+import DateField from "../../components/DateField.astro";
 import { getDb } from "../../db/client";
 import { addons, menuItems, saleAddons, sales } from "../../db/schema";
-import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
+import { fullDate, isIsoDate, shiftDate, shortDate, todayWIB } from "../../lib/format";
+import { isPickupDate, lastPickupDate } from "../../lib/pickupDates";
 import { FILTERS, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
@@ -14,19 +16,25 @@ import { optionError, repriceEdit, variantParts } from "../../lib/menuOptions";
 const db = getDb();
 const today = todayWIB();
 const tomorrow = shiftDate(today, 1);
+const yesterday = shiftDate(today, -1);
+const maxDate = lastPickupDate(today);
 const qDate = Astro.url.searchParams.get("date");
-const date = isIsoDate(qDate) ? qDate : today;
+const date = isIsoDate(qDate) && qDate <= maxDate ? qDate : today;
+const historical = date < today;
+const qSchedule = Astro.url.searchParams.get("jadwal");
+const scheduleDate = historical ? (isPickupDate(qSchedule, today) ? qSchedule : today) : date;
 
 const qFilter = Astro.url.searchParams.get("f");
 const filter: Filter = FILTERS.some((f) => f.value === qFilter) ? (qFilter as Filter) : "semua";
 
-const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}${f !== "semua" ? `&f=${f}` : ""}`;
+const pageUrl = (d: string, f: Filter = filter) => `/dashboard/pesanan?date=${d}${d < today && scheduleDate !== today ? `&jadwal=${scheduleDate}` : ""}${f !== "semua" ? `&f=${f}` : ""}`;
 
 if (Astro.request.method === "POST") {
+  if (historical) return Astro.redirect(pageUrl(date));
   const form = await Astro.request.formData();
   const intent = String(form.get("intent") ?? "");
   if (intent === "create_sale") {
-    const result = await createSale(db, form);
+    const result = await createSale(db, form, maxDate);
     if (result.flash) setFlash(Astro.cookies, result.flash);
     return Astro.redirect(pageUrl(result.redirectDate ?? date, "semua"));
   }
@@ -76,7 +84,7 @@ if (Astro.request.method === "POST") {
     };
     if (!buyerName || buyerName.length > 80) return fail("Nama pemesan wajib diisi (maks. 80 huruf).");
     if (notes.length > 200) return fail("Keterangan maksimal 200 huruf.");
-    if (!isIsoDate(rawDate) || rawDate > tomorrow) return fail("Tanggal pesanan tidak valid.");
+    if (!isIsoDate(rawDate) || rawDate > maxDate) return fail("Tanggal pesanan tidak valid.");
     const newDate = rawDate;
 
     const existing = await db.select().from(sales).where(liveRows);
@@ -155,52 +163,67 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies);
-const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : weekdayName(date);
+const heading = historical ? "Riwayat pesanan" : date === today ? "Pesanan hari ini" : date === tomorrow ? "Pesanan besok" : "Pesanan terjadwal";
+const dateTabs = historical
+  ? [{ d: yesterday, label: "Kemarin" }]
+  : [{ d: today, label: "Hari ini" }, { d: tomorrow, label: "Besok" }];
 ---
 
 <Layout title="Pesanan" flash={flash}>
-  <div class="mb-3 flex items-start justify-between gap-3">
+  {historical && (
+    <a class="mb-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-maroon-700 hover:underline" href={pageUrl(scheduleDate, "semua")} data-replace>
+      <span aria-hidden="true">‹</span> Kembali ke jadwal
+    </a>
+  )}
+  <div class:list={[
+    "mb-3 flex items-start justify-between gap-3 rounded-2xl border border-black/5 px-3.5 py-3 sm:px-4",
+    historical ? "bg-white" : date === today ? "bg-maroon-50" : date === tomorrow ? "bg-stone-100" : "bg-white",
+  ]}>
     <div class="min-w-0">
-      <p class="text-sm font-medium text-maroon-700">{dayLabel}</p>
-      <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Pesanan · {shortDate(date)}</h1>
+      <h1 class="text-xl font-bold tracking-tight sm:text-2xl">{heading}</h1>
+      <p class="mt-0.5 text-sm text-stone-600">{date === yesterday ? "Kemarin · " : ""}{fullDate(date)}</p>
     </div>
-    <button type="button" class="btn-primary hidden md:inline-flex" data-sheet-open="sale-sheet">+ Tambah Pesanan</button>
+    {!historical && <button type="button" class="btn-primary hidden md:inline-flex" data-sheet-open="sale-sheet">+ Tambah Pesanan</button>}
   </div>
 
-  <div class="mb-4 flex flex-wrap items-center gap-2">
-    <div class="flex rounded-full bg-white p-1 ring-1 ring-black/10" role="tablist" aria-label="Pilih hari">
-      {
-        [
-          { d: today, label: "Hari ini" },
-          { d: tomorrow, label: "Besok" },
-        ].map((t) => (
-          <a
-            href={pageUrl(t.d)}
-            data-replace
-            role="tab"
-            aria-selected={date === t.d ? "true" : "false"}
-            class:list={[
-              "inline-flex min-h-9 items-center rounded-full px-4 text-sm font-medium transition",
-              date === t.d ? "bg-stone-900 text-white" : "text-stone-500 hover:text-stone-900",
-            ]}
-          >
-            {t.label}
-          </a>
-        ))
-      }
-    </div>
-  </div>
+  <nav class="mb-4 grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center" aria-label={historical ? "Tanggal riwayat" : "Jadwal pesanan"}>
+    {dateTabs.map((t) => (
+      <a
+        href={pageUrl(t.d)}
+        data-replace
+        aria-current={date === t.d ? "date" : undefined}
+        class:list={[
+          "flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3 text-sm font-semibold md:h-11",
+          date === t.d ? "border-maroon-700 bg-maroon-50 text-maroon-700" : "border-stone-200 bg-white text-stone-700 hover:border-stone-400",
+        ]}
+      >
+        {t.label}
+        <span class="text-xs font-normal text-stone-600">{shortDate(t.d)}</span>
+      </a>
+    ))}
+    {historical ? (
+      <DateField id="history-date" name="date" value={date} max={yesterday} triggerLabel="Pilih tanggal" confirmLabel="Lihat pesanan" />
+    ) : (
+      <>
+        <DateField class="col-span-2" id="schedule-date" name="date" value={date} min={shiftDate(today, 2)} max={maxDate} triggerLabel="Tanggal mendatang" confirmLabel="Lihat pesanan" />
+        <a class="col-span-2 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-sm font-semibold hover:border-stone-400" href={pageUrl(yesterday, "semua")} data-replace>
+          <span>Riwayat pesanan<span class="block text-xs font-normal text-stone-600">Kemarin dan sebelumnya</span></span>
+          <span aria-hidden="true">›</span>
+        </a>
+      </>
+    )}
+  </nav>
 
   <div class="stream">
     <div class="skel" aria-hidden="true">
-      <div class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+      {!historical && <div class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         {Array.from({ length: 4 }).map(() => <div class="card h-[5.25rem] animate-pulse sm:h-[6.25rem]" />)}
-      </div>
+      </div>}
       <div class="space-y-3">
         {Array.from({ length: 3 }).map(() => <div class="card h-24 animate-pulse" />)}
       </div>
     </div>
-    <PesananBody date={date} filter={filter} />
+    <PesananBody date={date} today={today} maxDate={maxDate} scheduleDate={scheduleDate} filter={filter} />
   </div>
 </Layout>
 
@@ -213,9 +236,21 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     menu: { id: number; name: string; price: number; options: Opt[]; addonIds: number[] }[];
     orders: Record<string, { ids: number[]; buyerName: string; saleDate: string; notes: string; rows: EditRow[] }>;
   };
-  let editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
-  const editSheet = document.querySelector<HTMLDialogElement>("#edit-sheet")!;
-  const editForm = document.querySelector<HTMLFormElement>("#edit-form")!;
+  const editDataNode = document.querySelector("#edit-data");
+  let editData: EditData = editDataNode
+    ? JSON.parse(editDataNode.textContent!)
+    : { addons: [], menu: [], orders: {} };
+  const editSheet = document.querySelector<HTMLDialogElement>("#edit-sheet");
+  const editForm = document.querySelector<HTMLFormElement>("#edit-form");
+  for (const input of document.querySelectorAll<HTMLInputElement>("#history-date, #schedule-date")) {
+    input.addEventListener("change", () => {
+      if (!input.value) return;
+      const params = new URLSearchParams({ date: input.value });
+      const schedule = new URLSearchParams(location.search).get("jadwal");
+      if (input.id === "history-date" && schedule) params.set("jadwal", schedule);
+      location.replace(`/dashboard/pesanan?${params}`);
+    });
+  }
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 
@@ -267,7 +302,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 
   document.addEventListener("click", (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-edit]");
-    if (!btn) return;
+    if (!btn || !editForm || !editSheet) return;
     const key = btn.dataset.edit!;
     const o = editData.orders[key];
     if (!o) return;
@@ -284,7 +319,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   });
 
   // Ganti menu: tampilkan pilihan varian milik menu baru.
-  editForm.addEventListener("change", (e) => {
+  editForm?.addEventListener("change", (e) => {
     const sel = e.target as HTMLSelectElement;
     if (!sel.matches("[data-item]")) return;
     const row = sel.closest<HTMLElement>("[data-row]")!;
@@ -440,7 +475,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   let busy = false;
   document.addEventListener("submit", () => (busy = true));
   document.addEventListener("form-submit-error", () => (busy = false));
-  setInterval(() => {
+  if (editDataNode) setInterval(() => {
     if (busy || inflight > 0 || document.visibilityState !== "visible") return;
     if (document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]')) return;
     refreshLive(true);

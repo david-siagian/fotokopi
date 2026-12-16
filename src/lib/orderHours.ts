@@ -30,8 +30,7 @@ export const closedMessage = (s: Extract<OrderState, { open: false }>) =>
 /** Batas jam pesan untuk hari ini (WIB) bila admin belum mengaturnya. */
 export const DEFAULT_TODAY_CUTOFF = "10:00";
 
-/** Hari yang dipesan: "today" = dibuat hari ini, "tomorrow" = dibuat besok. */
-export type OrderDay = "today" | "tomorrow";
+export type OrderDay = "today" | "tomorrow" | "scheduled";
 
 export type DayState = { open: true } | { open: false; title: string; detail: string };
 
@@ -41,15 +40,15 @@ function nowMinutes(now: Date) {
 }
 
 /**
- * Status pemesanan untuk satu hari. Besok mengikuti jam buka-tutup umum; hari ini
+ * Status pemesanan untuk satu hari. Tanggal mendatang mengikuti jam buka-tutup umum; hari ini
  * buka sejak 00.00 sampai batas jam pesan hari ini.
  */
 export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string | null, now = new Date()): DayState {
-  const gate = orderState(h, now);
-  if (day === "tomorrow") {
+  if (day !== "today") {
+    const gate = orderState(h, now);
     return gate.open
       ? { open: true }
-      : { open: false, title: "Pesanan untuk besok sudah ditutup", detail: `Buka lagi ${gate.reopenDay} jam ${dotTime(gate.reopenAt)} WIB ya.` };
+      : { open: false, title: day === "tomorrow" ? "Pesanan untuk besok sudah ditutup" : "Pemesanan terjadwal sedang tutup", detail: `Buka lagi ${gate.reopenDay} jam ${dotTime(gate.reopenAt)} WIB ya.` };
   }
   // Pesan hari ini selalu buka sejak 00.00 sampai batas jam pesan hari ini (tidak mengikuti jam buka umum).
   if (todayCutoff === null || nowMinutes(now) < toMin(todayCutoff)) return { open: true };
