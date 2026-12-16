@@ -7,6 +7,7 @@
   - `git config user.email "<id>+<login>@users.noreply.github.com"`
 - Jika `git config user.email` masih `noreply@anthropic.com`, atur dulu sebelum commit. Jika login GitHub tidak dikenali, tanyakan ke user.
 - Jangan menulis ulang history commit lama hanya untuk mengganti author.
+- Jangan menambahkan baris `Claude-Session: ...` (URL sesi) di pesan commit maupun deskripsi PR. Baris `Co-Authored-By` boleh tetap ada.
 
 ## Aturan alur kerja Git
 
