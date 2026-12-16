@@ -370,6 +370,12 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       const open = el.querySelector("details")?.open;
       const nextDetails = next.querySelector("details");
       if (open !== undefined && nextDetails) nextDetails.open = open;
+      if (el.dataset.live === "todo") {
+        const openReviews = new Set([...el.querySelectorAll<HTMLDetailsElement>("[data-prep-review][open]")].map((review) => review.dataset.prepReview));
+        next.querySelectorAll<HTMLDetailsElement>("[data-prep-review]").forEach((review) => {
+          review.open = openReviews.has(review.dataset.prepReview);
+        });
+      }
       el.replaceWith(document.importNode(next, true));
     });
     cards.forEach((card) => {
@@ -417,7 +423,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   document.addEventListener("submit", () => (busy = true));
   setInterval(() => {
     if (busy || inflight > 0 || document.visibilityState !== "visible") return;
-    if (document.querySelector("dialog[open], [data-datefield] [aria-expanded=true]")) return;
+    if (document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]')) return;
     location.reload();
   }, 30_000);
 </script>

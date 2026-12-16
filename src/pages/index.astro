@@ -271,22 +271,28 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
           <ol class="divide-y divide-stone-100 border-t border-black/5">
             {batchOrders.map((o, i) => (
               <li class="px-5 py-2.5 text-sm">
-                <div class="flex items-baseline gap-3">
+                <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1">
                   <span class="w-5 shrink-0 text-stone-400 tabular-nums">{i + 1}</span>
-                  <span class="min-w-0 flex-1 truncate font-medium">{o.buyerName}</span>
-                  <span class="shrink-0 text-stone-500 tabular-nums">{o.cups} cup</span>
+                  <span class="wrap-anywhere font-medium">{o.buyerName}</span>
+                  <span class:list={[
+                    "justify-self-end rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
+                    o.ready ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-stone-700",
+                  ]}>
+                    {o.ready ? <><span aria-hidden="true">✓</span> Siap diambil</> : "Diproses"}
+                  </span>
+                  <ul class="col-start-2 space-y-0.5 text-stone-600">
+                    {o.rows.map((r) => (
+                      <li class="flex items-baseline gap-2">
+                        <span class="min-w-0 flex-1 wrap-anywhere">
+                          {r.itemName}
+                          {r.variant && <span class="text-stone-500"> · {r.variant}</span>}
+                        </span>
+                        {r.qty > 1 && <span class="shrink-0 tabular-nums">×{r.qty}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  <span class="col-start-3 justify-self-end whitespace-nowrap tabular-nums text-stone-600">{o.cups} cup</span>
                 </div>
-                <ul class="mt-0.5 space-y-0.5 pl-8 text-stone-500">
-                  {o.rows.map((r) => (
-                    <li class="flex items-baseline gap-2">
-                      <span class="min-w-0 flex-1">
-                        {r.itemName}
-                        {r.variant && <span class="text-stone-400"> · {r.variant}</span>}
-                      </span>
-                      {r.qty > 1 && <span class="shrink-0 tabular-nums">×{r.qty}</span>}
-                    </li>
-                  ))}
-                </ul>
               </li>
             ))}
           </ol>
