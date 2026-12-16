@@ -32,21 +32,22 @@ npm run dev                       # http://localhost:4321 → buka /daftar untuk
 | Branch | Alamat | Database D1 |
 |---|---|---|
 | `main` (produksi) | `kedai.fotokopi.workers.dev` | `fotokopi-db` |
-| branch lain, mis. `dev` | `<nama-branch>-kedai.fotokopi.workers.dev` | `fotokopi-preview-db` (dipakai bersama semua preview) |
+| branch kerja, mis. `feature/menu-baru` | `<nama-branch>-kedai.fotokopi.workers.dev` | `fotokopi-preview-db` (dipakai bersama semua preview) |
 
 Penamaan alamat per branch diatur Cloudflare.
 Konfigurasinya di `wrangler.jsonc`: bagian utama = produksi, blok `previews` = database preview.
 
 ### CI/CD (GitHub Actions)
 
-Setiap push ke branch mana pun, `.github/workflows/build.yml` menjalankan, berurutan dalam satu job:
-type check → build → migrasi database → deploy. Migrasi yang gagal menghentikan deploy.
+Setiap push ke branch mana pun, `.github/workflows/build.yml` menjalankan type check lebih dulu.
+Untuk branch kerja (`feature/**`, `fix/**`) migrasi database preview jalan sebelum build dan deploy;
+untuk `main` backup dan migrasi produksi jalan setelah build, sebelum deploy. Migrasi yang gagal menghentikan deploy.
 
 | Branch | Migrasi | Deploy |
 |---|---|---|
 | `main` | `fotokopi-db` | `wrangler deploy` → `kedai.fotokopi.workers.dev` |
-| `dev` | `fotokopi-preview-db` | `wrangler preview` → `dev-kedai.fotokopi.workers.dev` |
-| lainnya | tidak ada (database preview dipakai bersama; gabungkan ke `dev` agar skema ikut berubah) | `wrangler preview` → `<nama-branch>-kedai.fotokopi.workers.dev` |
+| `feature/**`, `fix/**` | `fotokopi-preview-db` (diserialkan lintas branch lewat grup `preview-db`, dengan backup sebelum migrasi) | `wrangler preview` → `<nama-branch>-kedai.fotokopi.workers.dev` |
+| lainnya | tidak ada | `wrangler preview` → `<nama-branch>-kedai.fotokopi.workers.dev` |
 
 Nama branch diubah jadi huruf kecil dengan minus (`Fitur/Baru_Menu` → `fitur-baru-menu`) dan dipotong 50 karakter.
 `wrangler preview` masih open beta. Preview yang tidak dipakai lagi bisa dihapus dengan `npx wrangler preview delete --name <nama-branch>`.

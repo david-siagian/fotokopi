@@ -5,31 +5,29 @@
 - Commit harus atas nama orang yang sedang bekerja, bukan `Claude`. Sebelum commit, cek `gh api user --jq '"\(.id) \(.login) \(.name)"'`, lalu set di repo:
   - `git config user.name "<nama>"`
   - `git config user.email "<id>+<login>@users.noreply.github.com"`
-- Jika `git config user.email` masih `noreply@anthropic.com`, atur dulu sebelum commit. Jika login GitHub tidak dikenali, tanyakan ke user.
+- Jika `git config user.email` masih `noreply@anthropic.com`, atur dulu sebelum commit. Jika `gh api user` tidak mengembalikan login, tanyakan ke user.
 - Jangan menulis ulang history commit lama hanya untuk mengganti author.
 - Jangan menambahkan baris `Claude-Session: ...` (URL sesi) di pesan commit maupun deskripsi PR. Baris `Co-Authored-By` boleh tetap ada.
 
 ## Aturan alur kerja Git
 
-- Setiap orang punya branch pribadi: `dev-<user>`. Tentukan pemiliknya dari login GitHub sesi yang berjalan (`gh api user --jq .login`), bukan dari email akun Claude:
-
-  | Login GitHub | Branch pribadi |
-  |---|---|
-  | `david-siagian` | `dev-david` |
-  | `vikoabastian` | `dev-viko` |
-
-  Jika login tidak ada di tabel, hentikan dan tanyakan ke user.
-- Setiap permintaan fitur baru atau bug fix dikerjakan di branch kerja tersendiri bernama `feature/<nama>` atau `fix/<nama>` (tanpa awalan nama orang). Jangan bekerja langsung di `dev-<user>`, `dev`, atau `main`.
-- Branch kerja baru selalu ditarik dari `origin/main` (setelah `git fetch origin main`), bukan dari `dev-<user>` atau `dev`, supaya hanya berisi perubahan fitur/fix itu sendiri.
+- Setiap permintaan fitur baru atau bug fix dikerjakan di branch kerja tersendiri bernama `feature/<nama>` atau `fix/<nama>` (tanpa awalan nama orang). Jangan bekerja langsung di `main`.
+- Branch kerja baru selalu ditarik dari `origin/main` (setelah `git fetch origin main`), supaya hanya berisi perubahan fitur/fix itu sendiri.
+- Branch `dev`, `dev-david`, dan `dev-viko` tidak lagi dipakai dalam alur ini. Jangan membuat branch kerja dari sana dan jangan merge ke sana.
+- Setiap push ke branch kerja otomatis menjalankan GitHub Actions: type check, migrasi database preview (`fotokopi-preview-db`, dipakai bersama semua branch kerja), lalu deploy preview. Migrasi D1 di branch kerja langsung diterapkan ke database preview itu, jadi jangan push migrasi yang belum siap diuji.
 - Setelah pengerjaan selesai (kode sudah di-commit, build/cek berhasil, dan branch sudah di-push), berikan URL preview branch tersebut dengan format:
 
   `https://<nama-branch>.fotokopi.party`
 
   `<nama-branch>` mengikuti aturan alias di `.github/workflows/build.yml`: huruf kecil, karakter selain huruf/angka diganti `-`, tanpa `-` di awal/akhir, maksimal 50 karakter.
-- Setiap akhir pengerjaan selalu tanyakan: **"Apakah sudah sesuai dan bisa dimerge ke dev-<user>?"** (isi `<user>` sesuai pemilik sesi).
-- **Jangan merge sebelum user menyetujui.** Setelah disetujui, merge branch kerja ke `dev-<user>` milik user itu (`git merge --no-ff <branch>`) lalu push `dev-<user>` ke `origin`.
-- Merge ke `main` hanya jika user menginstruksikannya secara eksplisit (bukan otomatis setelah merge ke `dev-<user>`). Branch `dev` tidak lagi dipakai dalam alur ini.
-- Jangan force-push ke `dev-<user>`, `dev`, atau `main`.
+- Setiap akhir pengerjaan selalu tanyakan: **"Apakah sudah sesuai dan bisa dimerge ke main?"**
+- **Jangan merge sebelum user menyetujui.** Setelah disetujui:
+  1. `git fetch origin main`. Jika `main` sudah maju, merge `origin/main` ke branch kerja lebih dulu dan push, supaya konflik atau bentrok nomor migrasi muncul di branch kerja, bukan di `main`.
+  2. Pindah ke `main` (`git checkout -B main origin/main`), lalu `git merge --no-ff <branch-kerja>` dan push `main` ke `origin`.
+- Push ke `main` langsung men-deploy produksi dan memigrasi `fotokopi-db` (dengan backup otomatis sebelum migrasi). Karena itu merge ke `main` hanya dilakukan setelah user menyetujuinya secara eksplisit.
+- Branch kerja tidak dihapus setelah dimerge. Workflow `prune-merged-branches.yml` menghapusnya otomatis kalau sudah dimerge ke `main`, tidak ada commit tertinggal, dan tidak aktif 7 hari. Jangan menghapus branch kerja secara manual kecuali diminta.
+- Nomor migrasi D1 harus berurutan dan unik. Sebelum membuat migrasi baru, periksa `migrations/` di `origin/main` dan di branch kerja lain yang masih aktif agar nomornya tidak bentrok.
+- Jangan force-push ke `main`.
 - Jika terjadi konflik saat merge, hentikan dan tanyakan ke user sebelum menyelesaikannya.
 - Jangan membuat pull request kecuali diminta secara eksplisit.
 
