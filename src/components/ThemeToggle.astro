@@ -26,7 +26,6 @@
       b.setAttribute("aria-label", dark ? "Ganti ke mode terang" : "Ganti ke mode gelap");
       b.title = dark ? "Mode terang" : "Mode gelap";
     });
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1a1715" : "#5a161c");
   }
   document.addEventListener("click", (e) => {
     if (!(e.target as HTMLElement).closest("[data-theme-toggle]")) return;
