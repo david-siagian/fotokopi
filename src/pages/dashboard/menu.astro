@@ -83,14 +83,14 @@ if (Astro.request.method === "POST") {
       // Beans dan add on yang berlaku di menu ini: centang di form menggantikan daftar lama.
       const wantedBeans = new Set(form.getAll("bean_ids").map(Number));
       const beanIds = (await db.select({ id: beans.id }).from(beans)).map((b) => b.id).filter((n) => wantedBeans.has(n));
-      const clearBeans = db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId));
-      if (beanIds.length) await db.batch([clearBeans, db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))]);
-      else await clearBeans;
-      const wanted = new Set(form.getAll("addon_ids").map(Number));
-      const addonIds = (await db.select({ id: addons.id }).from(addons)).map((a) => a.id).filter((n) => wanted.has(n));
-      const clear = db.delete(menuAddons).where(eq(menuAddons.menuItemId, menuId));
-      if (addonIds.length) await db.batch([clear, db.insert(menuAddons).values(addonIds.map((addonId) => ({ menuItemId: menuId, addonId })))]);
-      else await clear;
+      const wantedAddons = new Set(form.getAll("addon_ids").map(Number));
+      const addonIds = (await db.select({ id: addons.id }).from(addons)).map((a) => a.id).filter((n) => wantedAddons.has(n));
+      await db.batch([
+        db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId)),
+        db.delete(menuAddons).where(eq(menuAddons.menuItemId, menuId)),
+        ...(beanIds.length ? [db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))] : []),
+        ...(addonIds.length ? [db.insert(menuAddons).values(addonIds.map((addonId) => ({ menuItemId: menuId, addonId })))] : []),
+      ]);
       setFlash(Astro.cookies, { type: "success", message: `Menu "${values.name}" tersimpan.` });
     }
   } else if (intent === "save_bean" || intent === "create_bean") {
