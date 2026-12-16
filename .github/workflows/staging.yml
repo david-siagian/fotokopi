@@ -5,8 +5,6 @@ name: Staging
 # Jalankan dari dev sebelum merge ke main: Actions → Staging → Run workflow.
 on:
   workflow_dispatch:
-  push:
-    branches: [staging-env]
 
 permissions:
   contents: read
@@ -21,7 +19,7 @@ env:
 
 jobs:
   staging:
-    if: github.ref_name == 'dev' || github.ref_name == 'staging-env'
+    if: github.ref_name == 'dev'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
