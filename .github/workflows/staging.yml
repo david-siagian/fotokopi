@@ -53,7 +53,10 @@ jobs:
 
       - name: Salin database produksi
         run: |
-          npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --output prod.sql
+          # Struktur dan isi diekspor terpisah: satu file ekspor gagal diimpor ke database kosong
+          # karena isi sale_addons ditulis sebelum tabel sales dibuat.
+          npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-data --output schema.sql
+          npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-schema --output data.sql
           # Hapus semua tabel dan view staging (kecuali tabel internal), lalu isi dengan salinan produksi.
           npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --json \
             --command "SELECT type, name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'" \
@@ -62,10 +65,9 @@ jobs:
           if grep -q DROP reset.sql; then
             npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file reset.sql
           fi
-          # Ekspor berurutan per nama tabel (sale_addons sebelum sales), jadi cek foreign key ditunda sampai impor selesai.
-          { echo "PRAGMA defer_foreign_keys = on;"; cat prod.sql; } > import.sql
-          npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file import.sql
-          rm -f prod.sql import.sql reset.sql
+          npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file schema.sql
+          npx wrangler d1 execute "$STAGING_DB" --config wrangler.jsonc --env staging --remote --yes --file data.sql
+          rm -f schema.sql data.sql reset.sql
 
       - name: Migrasi staging
         run: npx wrangler d1 migrations apply "$STAGING_DB" --config wrangler.jsonc --env staging --remote
