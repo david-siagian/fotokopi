@@ -28,7 +28,7 @@
     ]
   },
 
-  // Alamat preview per branch: <nama-branch>-kedai.fotokopi.workers.dev
+  // Alamat preview per branch: <nama-branch>.fotokopi.party
   "preview_urls": true,
 
   "env": {
