@@ -3,9 +3,10 @@
 ## Aturan alur kerja Git
 
 - Setiap permintaan fitur baru atau bug fix dikerjakan di branch kerja tersendiri (bukan langsung di `dev` atau `main`).
+- Branch kerja baru selalu ditarik dari `origin/main` (setelah `git fetch origin main`), bukan dari `origin/dev`, supaya hanya berisi perubahan fitur/fix itu sendiri dan tidak membawa commit lain yang belum dirilis ke `main`.
 - Setelah pengerjaan selesai (kode sudah di-commit, build/cek berhasil, dan branch sudah di-push), berikan URL preview branch tersebut dengan format:
 
-  `https://<nama-branch>-kedai.fotokopi.workers.dev`
+  `https://<nama-branch>.fotokopi.party`
 
   `<nama-branch>` mengikuti aturan alias di `.github/workflows/build.yml`: huruf kecil, karakter selain huruf/angka diganti `-`, tanpa `-` di awal/akhir, maksimal 50 karakter.
 - Setiap akhir pengerjaan selalu tanyakan: **"Apakah sudah sesuai dan bisa dimerge ke dev?"**

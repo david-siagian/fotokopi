@@ -7,11 +7,13 @@ import { rupiah } from "../../lib/format";
 interface Props {
   date: string;
   maxDate: string;
-  menu: { id: number; name: string; price: number; options: { name: string; choices: string[] }[] }[];
+  menu: { id: number; name: string; price: number; options: { name: string; choices: string[] }[]; addonIds: number[] }[];
   addonList: { id: number; name: string; price: number }[];
   title?: string;
 }
 const { date, maxDate, menu, addonList, title = "Tambah Penjualan" } = Astro.props;
+// Add on hanya tampil untuk menu yang dipilihkan: data-menus berisi id menu yang memakainya.
+const menusOf = (addonId: number) => menu.filter((m) => m.addonIds.includes(addonId)).map((m) => m.id).join(",");
 ---
 
   <Sheet id="sale-sheet" title={title}>
@@ -56,11 +58,11 @@ const { date, maxDate, menu, addonList, title = "Tambah Penjualan" } = Astro.pro
       }
       {
         addonList.length > 0 && (
-          <fieldset>
+          <fieldset data-addons hidden>
             <legend class="label">Add on</legend>
             <div class="grid gap-2">
               {addonList.map((a) => (
-                <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3.5 ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900 has-focus-visible:ring-2 has-focus-visible:ring-maroon-500/50">
+                <label data-menus={menusOf(a.id)} class="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3.5 ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900 has-focus-visible:ring-2 has-focus-visible:ring-maroon-500/50">
                   <input type="checkbox" name="addon_ids" value={a.id} data-price={a.price} class="sr-only" />
                   <span class="flex-1">{a.name}</span>
                   <span class="opacity-60 tabular-nums">+{rupiah(a.price)}</span>
@@ -121,8 +123,20 @@ const { date, maxDate, menu, addonList, title = "Tambah Penjualan" } = Astro.pro
         fs.hidden = !active;
         fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
       });
+      // Add on: hanya yang berlaku untuk menu terpilih; sisanya disembunyikan, dilepas centangnya, dan tidak terkirim.
+      let anyAddon = false;
+      form.querySelectorAll<HTMLElement>("[data-menus]").forEach((l) => {
+        const ok = !!item.value && l.dataset.menus!.split(",").includes(item.value);
+        const box = l.querySelector<HTMLInputElement>("input")!;
+        l.hidden = !ok;
+        box.disabled = !ok;
+        if (!ok) box.checked = false;
+        anyAddon ||= ok;
+      });
+      const addonSet = form.querySelector<HTMLElement>("[data-addons]");
+      if (addonSet) addonSet.hidden = !anyAddon;
       const base = Number(item.selectedOptions[0]?.dataset.price ?? 0);
-      const extra = [...form.querySelectorAll<HTMLInputElement>("input[name=addon_ids]:checked")].reduce(
+      const extra = [...form.querySelectorAll<HTMLInputElement>("input[name=addon_ids]:checked:not(:disabled)")].reduce(
         (n, c) => n + Number(c.dataset.price ?? 0),
         0,
       );

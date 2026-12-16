@@ -55,11 +55,17 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
       break;
     }
     const ids = new Set(form.getAll(`addon_${n}`).map(String));
+    const chosenAddons = addonList.filter((a) => ids.has(String(a.id)));
+    const badAddon = chosenAddons.find((a) => !item.addonIds.includes(a.id));
+    if (badAddon) {
+      error = `Add on "${badAddon.name}" tidak tersedia untuk ${item.name}.`;
+      break;
+    }
     lines.push({
       item,
       qty,
       variant: chosen.length ? chosen.join(" · ") : null,
-      addons: addonList.filter((a) => ids.has(String(a.id))),
+      addons: chosenAddons,
     });
   }
   if (!error && lines.length === 0) error = "Tambahkan minimal satu menu.";

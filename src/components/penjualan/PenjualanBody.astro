@@ -23,6 +23,7 @@ const [rows, menu, addonList, capitalToday] = await Promise.all([
   getActiveAddons(db),
   getExpenseTotalByDate(db, date),
 ]);
+const menusOf = (addonId: number) => menu.filter((m) => m.addonIds.includes(addonId)).map((m) => m.id).join(",");
 const distribution = itemDistribution(rows);
 const addonDist = addonDistribution(rows);
 const revenue = rows.reduce((n, r) => n + r.total, 0);
@@ -338,11 +339,11 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
       }
       {
         addonList.length > 0 && (
-          <fieldset>
+          <fieldset data-addons hidden>
             <legend class="label">Add on</legend>
             <div class="grid gap-2">
               {addonList.map((a) => (
-                <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3.5 ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900 has-focus-visible:ring-2 has-focus-visible:ring-maroon-500/50">
+                <label data-menus={menusOf(a.id)} class="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3.5 ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900 has-focus-visible:ring-2 has-focus-visible:ring-maroon-500/50">
                   <input type="checkbox" name="addon_ids" value={a.id} class="sr-only" />
                   <span class="flex-1">{a.name}</span>
                   <span class="opacity-60 tabular-nums">+{rupiah(a.price)}</span>
