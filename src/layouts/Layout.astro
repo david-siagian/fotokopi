@@ -23,10 +23,10 @@ const nav = [
   { href: "/dashboard/modal", label: "Modal", icon: "M3 7v11a2 2 0 0 0 2 2h14V9H5a2 2 0 0 1-2-2zm0 0a2 2 0 0 1 2-2h12v4 M16 14.5h2" },
   { href: "/dashboard/rekap", label: "Rekap", icon: "M5 20v-9 M12 20V4 M19 20v-6" },
 ];
-// Menu "Lainnya" (paling kanan): membuka lembar berisi pengaturan.
+// Menu tambahan: di mobile masuk lembar "Lainnya", di desktop diuraikan di header.
 const moreIcon = "M5 12h.01 M12 12h.01 M19 12h.01";
 const more = [
-  { href: "/dashboard/menu", label: "Daftar Menu", icon: "M5 7h14 M5 12h14 M5 17h9" },
+  { href: "/dashboard/menu", label: "Menu", icon: "M5 7h14 M5 12h14 M5 17h9" },
   { href: "/dashboard/resep", label: "Resep", icon: "M6 3h9l3 3v15H6z M9 10h6 M9 14h6 M9 18h4" },
   { href: "/dashboard/pengaturan", label: "Pengaturan", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z" },
 ];
@@ -65,19 +65,19 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       !bare && (
         <>
           <header class="sticky top-0 z-20 border-b border-black/5 bg-paper/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-            <div class="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4 sm:px-6">
-              <a href="/dashboard/pesanan" class="flex items-center gap-2 text-lg font-bold tracking-tight text-maroon-700" aria-label="Fotokopi">
+            <div class="mx-auto flex h-14 max-w-7xl items-center gap-4 px-4 sm:px-6 xl:gap-6">
+              <a href="/dashboard/pesanan" class="flex shrink-0 items-center gap-2 text-lg font-bold tracking-tight text-maroon-700" aria-label="Fotokopi">
                 <img src="/logo-mark.png" alt="" width="38" height="32" class="h-8 w-auto" />
                 <span class="leading-none">Fotokopi</span>
               </a>
-              <nav class="hidden gap-1 md:flex" aria-label="Menu utama">
+              <nav class="hidden items-center gap-1 lg:flex" aria-label="Menu utama">
                 {nav.map((n) => (
                   <a
                     href={n.href}
                     data-replace
                     data-live={n.href === "/dashboard/pesanan" ? "nav-desktop" : undefined}
                     class:list={[
-                      "rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition",
+                      "rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap transition xl:px-3.5",
                       isActive(n.href) ? "bg-stone-900 text-white" : "text-stone-500 hover:bg-black/5 hover:text-stone-900",
                     ]}
                     aria-current={isActive(n.href) ? "page" : undefined}
@@ -90,24 +90,27 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                     )}
                   </a>
                 ))}
-                <button
-                  type="button"
-                  data-sheet-open="more-sheet"
-                  class:list={[
-                    "rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition",
-                    moreActive ? "bg-stone-900 text-white" : "text-stone-500 hover:bg-black/5 hover:text-stone-900",
-                  ]}
-                  aria-haspopup="dialog"
-                >
-                  Lainnya
-                </button>
+                <span class="mx-1 h-4 w-px bg-black/10" aria-hidden="true"></span>
+                {more.map((m) => (
+                  <a
+                    href={m.href}
+                    data-replace
+                    class:list={[
+                      "rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap transition xl:px-3.5",
+                      isActive(m.href) ? "bg-stone-900 text-white" : "text-stone-500 hover:bg-black/5 hover:text-stone-900",
+                    ]}
+                    aria-current={isActive(m.href) ? "page" : undefined}
+                  >
+                    {m.label}
+                  </a>
+                ))}
               </nav>
-              <div class="ml-auto flex items-center gap-1">
-                <a href="/" class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900">
+              <div class="ml-auto flex shrink-0 items-center gap-1">
+                <a href="/" class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-stone-500 transition hover:bg-black/5 hover:text-stone-900">
                   Halaman pesan
                 </a>
                 <form method="post" action="/logout" class="flex items-center">
-                  <button class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium text-stone-500 transition hover:bg-black/5 hover:text-stone-900" title={Astro.locals.user?.username}>
+                  <button class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-stone-500 transition hover:bg-black/5 hover:text-stone-900" title={Astro.locals.user?.username}>
                     Keluar
                   </button>
                 </form>
@@ -116,7 +119,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
           </header>
 
           <nav
-            class="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-black/5 bg-white/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+            class="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-black/5 bg-white/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
             aria-label="Menu utama"
           >
             {nav.map((n) => (
@@ -178,7 +181,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       )
     }
     <div id="nav-progress" aria-hidden="true" class="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 origin-left scale-x-0 bg-maroon-700 opacity-0"></div>
-    <main class:list={[!bare && "mx-auto max-w-7xl px-4 py-5 pb-28 sm:px-6 md:py-8 md:pb-10"]}>
+    <main class:list={[!bare && "mx-auto max-w-7xl px-4 py-5 pb-28 sm:px-6 md:py-8 lg:pb-10"]}>
       {
         flash && (
           <div
@@ -225,7 +228,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
           if (nav) {
             nav.querySelectorAll("[aria-current]").forEach((el) => el.removeAttribute("aria-current"));
             a.setAttribute("aria-current", "page");
-            if (nav.classList.contains("md:hidden")) {
+            if (nav.classList.contains("lg:hidden")) {
               nav.querySelectorAll("a").forEach((el) => el.classList.toggle("text-stone-900", el === a));
               nav.querySelectorAll("a").forEach((el) => el.classList.toggle("text-stone-400", el !== a));
             } else {
