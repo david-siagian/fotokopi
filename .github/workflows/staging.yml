@@ -1,0 +1,72 @@
+name: Staging
+
+# Menyalin database produksi ke fotokopi-staging-db, menjalankan migrasi yang belum ada di produksi
+# pada salinan itu, lalu men-deploy kode ke https://kedai-staging.fotokopi.workers.dev.
+# Jalankan dari dev sebelum merge ke main: Actions → Staging → Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  STAGING_DB: fotokopi-staging-db
+
+jobs:
+  staging:
+    if: github.ref_name == 'dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Buat ulang database staging
+        run: |
+          find_id() { npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s.slice(s.indexOf("["))).find(x=>x.name===process.argv[1]);process.stdout.write(d?(d.uuid||d.id):"")})' "$STAGING_DB"; }
+          # Staging selalu mulai dari database kosong, jadi tidak perlu menghapus tabel satu per satu.
+          if [ -n "$(find_id)" ]; then npx wrangler d1 delete "$STAGING_DB" --skip-confirmation; fi
+          npx wrangler d1 create "$STAGING_DB" --location apac
+          ID=$(find_id)
+          [ -n "$ID" ] || { echo "::error::ID $STAGING_DB tidak ditemukan."; exit 1; }
+          # Hanya di salinan checkout CI; wrangler.jsonc di repo tetap berisi penanda.
+          sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.jsonc
+          grep -q "$ID" wrangler.jsonc
+
+      - name: Salin database produksi
+        run: |
+          STG="npx wrangler d1 execute $STAGING_DB --config wrangler.jsonc --env staging --remote --yes"
+          npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-data --output schema.sql
+          $STG --file schema.sql
+          # Isi diimpor per tabel, induk sebelum anak, supaya foreign key tidak menolak urutan impor.
+          for TABLE in $(node scripts/table-order.mjs schema.sql); do
+            echo "Menyalin $TABLE"
+            npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-schema --table "$TABLE" --output table.sql
+            if grep -q "^INSERT" table.sql; then $STG --file table.sql; fi
+          done
+          rm -f schema.sql table.sql
+
+      - name: Migrasi staging
+        run: npx wrangler d1 migrations apply "$STAGING_DB" --config wrangler.jsonc --env staging --remote
+
+      - name: Build dan deploy staging
+        env:
+          CLOUDFLARE_ENV: staging
+        run: |
+          npm run build
+          npx wrangler deploy
+          echo "::notice::Staging: https://kedai-staging.fotokopi.workers.dev"
