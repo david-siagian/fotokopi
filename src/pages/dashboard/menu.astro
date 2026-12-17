@@ -5,38 +5,23 @@ import Layout from "../../layouts/Layout.astro";
 import Sheet from "../../components/Sheet.astro";
 import DeleteButton from "../../components/DeleteButton.astro";
 import BeanPicker from "../../components/menu/BeanPicker.astro";
+import VariantEditor from "../../components/menu/VariantEditor.astro";
 import BeanFields from "../../components/menu/BeanFields.astro";
 import AddonPicker from "../../components/menu/AddonPicker.astro";
 import { rupiah } from "../../lib/format";
 import { getDb } from "../../db/client";
-import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes, type MenuOptionGroup } from "../../db/schema";
+import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes } from "../../db/schema";
 import { BEANS_GROUP } from "../../lib/menuOptions";
+import { readMenuVariantForm } from "../../lib/menuVariantForm";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 
 const db = getDb();
-
-/** "Penyajian: Hot, Iced" per baris → [{ name: "Penyajian", choices: ["Hot", "Iced"] }] */
-function parseOptions(text: string): MenuOptionGroup[] | string {
-  const groups: MenuOptionGroup[] = [];
-  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
-    const idx = line.indexOf(":");
-    if (idx < 1) return `Format pilihan salah: "${line}". Gunakan "Nama: pilihan1, pilihan2".`;
-    const name = line.slice(0, idx).trim();
-    if (name.toLowerCase() === BEANS_GROUP.toLowerCase()) return "Hapus baris Beans dari pilihan varian. Beans sekarang dicentang di bawahnya.";
-    const choices = line.slice(idx + 1).split(",").map((c) => c.trim()).filter(Boolean);
-    if (!choices.length) return `Pilihan untuk "${name}" kosong.`;
-    groups.push({ name, choices: [...new Set(choices)] });
-  }
-  return groups;
-}
-const optionsToText = (g: MenuOptionGroup[]) => g.map((o) => `${o.name}: ${o.choices.join(", ")}`).join("\n");
 
 const MenuInput = z.object({
   name: z.string().trim().min(1, "Nama menu wajib diisi").max(80),
   description: z.string().trim().max(200).optional(),
   price: z.coerce.number().int("Harga harus bilangan bulat").min(0, "Harga tidak boleh negatif").max(10_000_000),
   sortOrder: z.coerce.number().int().min(0).max(999),
-  options: z.string().max(1000),
   isActive: z.boolean(),
 });
 const BeanInput = z.object({
@@ -61,10 +46,9 @@ if (Astro.request.method === "POST") {
       description: form.get("description") || undefined,
       price: form.get("price"),
       sortOrder: form.get("sort_order") || 0,
-      options: form.get("options") ?? "",
       isActive: intent === "create_menu" || form.get("is_active") === "on",
     });
-    const options = parsed.success ? parseOptions(parsed.data.options) : [];
+    const options = parsed.success ? readMenuVariantForm(form) : [];
     if (!parsed.success) {
       setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
     } else if (typeof options === "string") {
@@ -129,6 +113,10 @@ if (Astro.request.method === "POST") {
       else await db.update(addons).set(parsed.data).where(eq(addons.id, id));
       setFlash(Astro.cookies, { type: "success", message: `Add on "${parsed.data.name}" tersimpan.` });
     }
+  } else if (intent === "delete_addon") {
+    await db.delete(menuAddons).where(eq(menuAddons.addonId, id));
+    const [gone] = await db.delete(addons).where(eq(addons.id, id)).returning({ name: addons.name });
+    if (gone) setFlash(Astro.cookies, { type: "success", message: `Add on "${gone.name}" dihapus. Penjualan lama tetap mencatat namanya.` });
   }
   return Astro.redirect("/dashboard/menu");
 }
@@ -280,10 +268,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
         <label class="label" for="new-desc">Deskripsi</label>
         <input class="input" id="new-desc" name="description" maxlength="200" value={rilis?.description?.slice(0, 200) ?? ""} />
       </div>
-      <div>
-        <label class="label" for="new-opt">Pilihan varian <span class="font-normal text-stone-400">(opsional, satu grup per baris)</span></label>
-        <textarea class="input font-mono text-xs" id="new-opt" name="options" rows="2" placeholder="Penyajian: Hot, Iced"></textarea>
-      </div>
+      <VariantEditor />
       <BeanPicker beans={beanList} picked={new Set()} />
       <AddonPicker addons={addonList} picked={new Set(addonList.filter((a) => a.isActive).map((a) => a.id))} />
       <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
@@ -333,12 +318,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
             <label class="label" for={`m-desc-${m.id}`}>Deskripsi</label>
             <input class="input" id={`m-desc-${m.id}`} name="description" value={m.description ?? ""} maxlength="200" />
           </div>
-          <div>
-            <label class="label" for={`m-opt-${m.id}`}>
-              Pilihan varian <span class="font-normal text-stone-400">(satu grup per baris)</span>
-            </label>
-            <textarea class="input font-mono text-xs" id={`m-opt-${m.id}`} name="options" rows="2" placeholder="Penyajian: Hot, Iced">{optionsToText(m.options)}</textarea>
-          </div>
+          <VariantEditor groups={m.options} />
           <BeanPicker beans={beanList} picked={beansOf(m.id)} />
           <AddonPicker addons={addonList} picked={addonsOfMenu(m.id)} />
           <label class="flex items-center gap-2 text-sm">
@@ -402,6 +382,10 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
             <button class="btn-primary w-full">Simpan</button>
           </div>
         </form>
+        <div class="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-stone-50 px-4 py-2">
+          <p class="text-sm text-stone-600">Hapus dari daftar dan dari semua menu.</p>
+          <DeleteButton intent="delete_addon" id={a.id} title="Hapus add on?" detail={a.name} icon />
+        </div>
       </Sheet>
     ))
   }

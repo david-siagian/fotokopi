@@ -1,8 +1,9 @@
 ---
+import ThemeToggle from "../components/ThemeToggle.astro";
 import Layout from "../layouts/Layout.astro";
 import Sheet from "../components/Sheet.astro";
 import { getDb } from "../db/client";
-import { getActiveAddons, getActiveMenu, countCups, getOrderHours, getOrderLimit, getSalesByDate, getTodayCutoff, groupOrders } from "../db/queries";
+import { getPublicOrderPageData, groupOrders } from "../db/queries";
 import { handleOrderForm } from "../lib/orders";
 import { dayState, type OrderDay } from "../lib/orderHours";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
@@ -32,23 +33,19 @@ try {
 }
 const todayDate = todayWIB();
 const tomorrow = shiftDate(todayDate, 1);
-// Semua query saling bebas, jadi dijalankan bersamaan (satu putaran ke D1, bukan tiga berurutan).
-// Hitungan cup dibaca selalu; nilainya hanya dipakai bila ada batas pesanan.
-const [hours, todayCutoff, orderLimit, countToday, countTomorrow, menu, addonList, rowsToday, rowsTomorrow] = await Promise.all([
-  getOrderHours(db),
-  getTodayCutoff(db),
-  getOrderLimit(db),
-  countCups(db, todayDate),
-  countCups(db, tomorrow),
-  getActiveMenu(db, "public"),
-  getActiveAddons(db),
-  getSalesByDate(db, todayDate),
-  getSalesByDate(db, tomorrow),
-]);
-const dayStates = { today: dayState("today", hours, todayCutoff), tomorrow: dayState("tomorrow", hours, todayCutoff) };
-const [cupsToday, cupsTomorrow] = orderLimit === null ? [0, 0] : [countToday, countTomorrow];
+// Semua data halaman pesan diambil dalam satu perjalanan D1 (db.batch).
+const { hours, todayCutoff: cutoffSetting, orderLimit, openDays, menu, addonList, rowsToday, rowsTomorrow } = await getPublicOrderPageData(db, todayDate, tomorrow);
+const todayCutoff = cutoffSetting.enabled ? cutoffSetting.time : null;
+const dayStates = { today: dayState("today", hours, todayCutoff, new Date(), openDays), tomorrow: dayState("tomorrow", hours, todayCutoff, new Date(), openDays) };
+// Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
+const batchByDay = Object.fromEntries(
+  (["today", "tomorrow"] as const).map((d) => {
+    const orders = groupOrders(d === "today" ? rowsToday : rowsTomorrow).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
+    return [d, { orders, cups: orders.reduce((n, o) => n + o.cups, 0) }];
+  }),
+) as Record<OrderDay, { orders: ReturnType<typeof groupOrders>; cups: number }>;
 const isFull = (cups: number) => orderLimit !== null && cups >= orderLimit;
-const fullByDay = { today: isFull(cupsToday), tomorrow: isFull(cupsTomorrow) };
+const fullByDay = { today: isFull(batchByDay.today.cups), tomorrow: isFull(batchByDay.tomorrow.cups) };
 // Data kedua hari dikirim sekaligus; tab Hari ini / Besok hanya menukar tampilan di browser (tanpa ke server).
 const closedByDay = { today: !dayStates.today.open || fullByDay.today, tomorrow: !dayStates.tomorrow.open || fullByDay.tomorrow };
 // Pembeli bisa memesan untuk hari ini (?hari=ini) atau besok (?hari=besok). Tanpa pilihan,
@@ -61,17 +58,10 @@ const tabs: { key: OrderDay; label: string; date: string; href: string }[] = [
   { key: "tomorrow", label: "Besok", date: tomorrow, href: "/?hari=besok" },
 ];
 const tabNote = (k: OrderDay) => (!dayStates[k].open ? "Tutup" : fullByDay[k] ? "Penuh" : null);
-// Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
-const batchByDay = Object.fromEntries(
-  (["today", "tomorrow"] as const).map((d) => {
-    const orders = groupOrders(d === "today" ? rowsToday : rowsTomorrow).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
-    return [d, { orders, cups: orders.reduce((n, o) => n + o.cups, 0) }];
-  }),
-) as Record<OrderDay, { orders: ReturnType<typeof groupOrders>; cups: number }>;
 const isAdmin = !!Astro.locals.user;
 // Modal login: dibuka otomatis lewat /login atau saat login gagal (?masuk=1[&gagal=1]).
 const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard/pesanan";
-const loginNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard/pesanan";
+const loginNext = /^\/(?!\/|\\)/.test(rawNext) ? rawNext : "/dashboard/pesanan";
 const openLogin = !isAdmin && Astro.url.searchParams.has("masuk");
 const loginFailed = openLogin && Astro.url.searchParams.has("gagal");
 
@@ -105,6 +95,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         <span class="leading-none">Fotokopi</span>
       </a>
       <div class="-mr-2 flex items-center">
+      <ThemeToggle />
       {/* Our Team disembunyikan sementara (lihat SHOW_TEAM di struktur.astro)
       <a
         href="/struktur"
@@ -207,7 +198,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                 <div
                   data-menu={m.id}
                   data-soldout={isSoldOut(m) ? "" : undefined}
-                  class="relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] group-data-[closed=true]/main:opacity-70 group-data-[closed=false]/main:cursor-pointer group-data-[closed=false]/main:transition group-data-[closed=false]/main:hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] group-data-[closed=false]/main:active:scale-[0.985]"
+                  class="relative flex items-center gap-4 rounded-3xl bg-white p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)] group-data-[closed=true]/main:opacity-70 group-data-[closed=true]/main:grayscale group-data-[closed=false]/main:cursor-pointer group-data-[closed=false]/main:transition group-data-[closed=false]/main:hover:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-10px_rgb(0_0_0/0.14)] group-data-[closed=false]/main:active:scale-[0.985]"
                 >
                   {photoOf(m.name) ? (
                     <img src={photoOf(m.name)} alt="" width="80" height="80" loading="lazy" decoding="async" class:list={["size-20 shrink-0 rounded-2xl bg-cream-100 object-cover", isSoldOut(m) && "opacity-50 grayscale"]} />
@@ -236,7 +227,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                     <button
                       type="button"
                       data-quick
-                      class="grid size-11 place-items-center rounded-full bg-stone-900 text-white transition hover:bg-maroon-700 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none active:scale-90"
+                      class="grid size-11 place-items-center rounded-full bg-stone-900 text-white transition hover:bg-maroon-700 hover:text-snow focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none active:scale-90"
                       aria-label={`Pilih ${m.name}`}
                     >
                       <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
@@ -268,12 +259,30 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
               {batchOrders.length} pemesan · {batchCups} cup ▾
             </span>
           </summary>
-          <ol class="divide-y divide-stone-100 border-t border-black/5">
+          <div role="search" aria-label={`Cari pemesan ${dayWords[d]}`} data-buyer-search hidden class="px-5 pb-3">
+            <div class="relative">
+              <input
+                type="text"
+                inputmode="search"
+                autocomplete="off"
+                maxlength="80"
+                class="input min-h-11 pr-[5rem]"
+                placeholder="Cari nama pemesan"
+                aria-label="Cari nama pemesan"
+                aria-controls={`public-orders-${d}`}
+                data-buyer-query
+              />
+              <button type="button" data-clear-buyer-query hidden class="absolute inset-y-0 right-0 cursor-pointer rounded-xl px-3 text-sm font-medium text-maroon-700 hover:bg-stone-50 focus-visible:outline-2" aria-label="Hapus pencarian nama">Hapus</button>
+            </div>
+            <p data-buyer-empty hidden class="mt-3 text-sm text-stone-600">Nama pemesan tidak ditemukan.</p>
+            <p data-buyer-result-count role="status" class="sr-only"></p>
+          </div>
+          <ol id={`public-orders-${d}`} class="divide-y divide-stone-100 border-t border-black/5">
             {batchOrders.map((o, i) => (
               <li class="px-5 py-2.5 text-sm">
                 <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1">
                   <span class="w-5 shrink-0 text-stone-400 tabular-nums">{i + 1}</span>
-                  <span class="wrap-anywhere font-medium">{o.buyerName}</span>
+                  <span data-public-buyer class="wrap-anywhere font-medium">{o.buyerName}</span>
                   <span class:list={[
                     "justify-self-end rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
                     o.ready ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-stone-700",
@@ -322,28 +331,33 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   <!-- Lembar pilih varian / add on -->
   <dialog id="item-sheet" class="sheet" aria-labelledby="is-title">
     <form id="item-form" class="flex flex-col">
-      <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
-      <img id="is-photo" alt="" width="320" height="320" hidden class="mx-auto mt-5 size-56 rounded-3xl bg-cream-100 object-contain" />
-      <div class="flex items-start gap-3 px-5 pt-4">
-        <div class="min-w-0 flex-1">
-          <h2 id="is-title" class="text-xl font-semibold tracking-tight"></h2>
-          <p id="is-desc" class="mt-1 text-sm text-stone-500"></p>
+      <header class="px-4 pt-5">
+        <img id="is-photo" alt="" width="320" height="320" hidden class="mx-auto mb-3 aspect-square w-full max-w-56 rounded-3xl bg-cream-100 object-contain" />
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0 self-center">
+            <h2 id="is-title" class="text-xl font-semibold leading-tight tracking-tight"></h2>
+            <p id="is-desc" class="mt-1 text-sm text-stone-600"></p>
+          </div>
+          <button type="button" data-close class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-stone-100 text-stone-600 hover:bg-stone-200 focus-visible:outline-2 focus-visible:outline-maroon-700 dark:focus-visible:outline-maroon-200" aria-label="Tutup">
+            <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
+          </button>
         </div>
-        <button type="button" data-close class="grid size-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
-          <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
-        </button>
-      </div>
-      <div id="is-body" class="space-y-6 px-5 py-6"></div>
-      <div class="sticky bottom-0 flex items-center gap-3 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
-        <div class="flex items-center rounded-full bg-stone-100 p-1">
-          <button type="button" data-step="-1" class="grid size-10 place-items-center rounded-full text-xl transition hover:bg-white active:scale-90" aria-label="Kurangi">−</button>
-          <span id="is-qty" class="w-8 text-center font-semibold tabular-nums" aria-live="polite">1</span>
-          <button type="button" data-step="1" class="grid size-10 place-items-center rounded-full text-xl transition hover:bg-white active:scale-90" aria-label="Tambah">+</button>
+      </header>
+      <div id="is-body" class="space-y-4 px-4 py-4"></div>
+      <footer class="sticky bottom-0 z-20 border-t border-stone-200 bg-white px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <p id="is-required" class="mb-1.5 text-xs text-stone-600 empty:hidden" role="status"></p>
+        <div class="flex items-center gap-2">
+          <div class="flex shrink-0 items-center rounded-full bg-stone-100" role="group" aria-label="Jumlah gelas">
+            <button type="button" data-step="-1" class="grid size-11 cursor-pointer place-items-center rounded-full text-xl hover:bg-white focus-visible:outline-2 disabled:cursor-default disabled:text-stone-400" aria-label="Kurangi jumlah">−</button>
+            <span id="is-qty" class="w-5 text-center text-sm font-semibold tabular-nums" aria-live="polite">1</span>
+            <button type="button" data-step="1" class="grid size-11 cursor-pointer place-items-center rounded-full text-xl hover:bg-white focus-visible:outline-2 disabled:cursor-default disabled:text-stone-400" aria-label="Tambah jumlah">+</button>
+          </div>
+          <button id="is-submit" type="submit" disabled aria-describedby="is-required" class="btn-primary min-h-12 min-w-0 flex-1 cursor-pointer flex-wrap gap-x-1.5 gap-y-0 rounded-full px-2 text-center text-sm leading-4 disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-600 disabled:opacity-100">
+            <span id="is-cta">Tambah</span><span aria-hidden="true">·</span>
+            <span class="whitespace-nowrap tabular-nums"><span id="is-from" hidden>Mulai </span><span id="is-price" aria-live="polite"></span></span>
+          </button>
         </div>
-        <button class="btn-primary h-12 flex-1 rounded-full text-base md:text-base">
-          <span id="is-cta">Tambah</span><span aria-hidden="true">·</span><span id="is-price" class="tabular-nums"></span>
-        </button>
-      </div>
+      </footer>
     </form>
   </dialog>
 
@@ -483,9 +497,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       </div>
       <div class="flex flex-col items-center px-5 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
         <img src="/qris.jpg" alt="QRIS Kedai Fotokopi" width="1135" height="1600" loading="lazy" decoding="async" class="w-full max-w-72 rounded-3xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.15)]" />
-        <a href="/qris.jpg" download="QRIS-Kedai-Fotokopi.jpg" class="btn-secondary mt-4 h-11 px-6">
+        <a href="/qris.jpg" download="QRIS-Kedai-Fotokopi.jpg" class="btn-primary mt-4 h-11 px-6">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /></svg>
-          Unduh QRIS
+          Simpan QRIS
         </a>
       </div>
     </div>
@@ -526,7 +540,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 </script>
 
 <script>
-  import { defaultChoice, optionExtra } from "../lib/menuOptions";
+  import { alignOptionChoices, defaultChoice, optionError, optionExtra } from "../lib/menuOptions";
 
   type Opt = { name: string; choices: string[]; extra?: Record<string, number>; soldOut?: string[] };
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
@@ -535,7 +549,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as { menu: Item[]; addons: Addon[]; closed: Record<string, boolean> };
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-  const short = (n: number) => (n % 1000 === 0 ? `${n / 1000}rb` : rp.format(n));
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const TRASH = '<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -567,8 +580,79 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (!g.choices.length) return `${m.name} sedang habis. Hapus dari pesanan.`;
     return `${c} ${g.soldOut?.includes(c) ? "sedang habis" : "sudah tidak tersedia"}. Ketuk untuk ganti.`;
   };
+  const migratedAddons: Record<string, [string, string]> = {
+    "almond milk": ["Milk Option", "Almond Milk"],
+    "oat milk": ["Milk Option", "Oat Milk"],
+    "extra shot": ["Espresso", "+1 Shot"],
+  };
+
+  function restoreLine(line: Line): Line | null {
+    const item = itemById(line.id);
+    if (!item) return null;
+    const opts = [...alignOptionChoices(item.options, line.opts)];
+    const addons: number[] = [];
+    const migrated = new Map<number, string[]>();
+    for (const id of line.addons) {
+      const addon = addonById(id);
+      if (!addon) return null;
+      if (item.addonIds.includes(id)) {
+        addons.push(id);
+        continue;
+      }
+      const replacement = migratedAddons[addon.name.trim().toLowerCase()];
+      if (!replacement) return null;
+      const groupIndex = item.options.findIndex((group) => group.name === replacement[0] && group.choices.includes(replacement[1]));
+      if (groupIndex < 0) return null;
+      const choices = migrated.get(groupIndex) ?? [];
+      choices.push(replacement[1]);
+      migrated.set(groupIndex, choices);
+    }
+    for (const [i, choices] of migrated) opts[i] = choices.length === 1 && !opts[i] ? choices[0]! : "";
+    return { ...line, opts, addons };
+  }
+
   const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
   const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
+
+  // Pencarian nama hanya menyaring daftar publik yang sudah ditampilkan.
+  const normalizeName = (value: string) => value.normalize().trim().replace(/\s+/g, " ").toLowerCase();
+  const publicSearches = [...document.querySelectorAll<HTMLElement>("[data-buyer-search]")].map((panel) => {
+    const input = panel.querySelector<HTMLInputElement>("[data-buyer-query]")!;
+    const clear = panel.querySelector<HTMLButtonElement>("[data-clear-buyer-query]")!;
+    const empty = panel.querySelector<HTMLElement>("[data-buyer-empty]")!;
+    const status = panel.querySelector<HTMLElement>("[data-buyer-result-count]")!;
+    const orderList = document.getElementById(input.getAttribute("aria-controls")!)!;
+    const orders = [...orderList.querySelectorAll<HTMLElement>("[data-public-buyer]")].map((label) => ({
+      name: normalizeName(label.textContent ?? ""),
+      row: label.closest("li")!,
+    }));
+    return { panel, input, clear, empty, status, orders };
+  });
+
+  function filterPublicOrders(value: string) {
+    const query = normalizeName(value);
+    for (const { input, clear, empty, status, orders } of publicSearches) {
+      if (input.value !== value) input.value = value;
+      let visible = 0;
+      for (const order of orders) {
+        const match = order.name.includes(query);
+        order.row.hidden = !match;
+        if (match) visible++;
+      }
+      clear.hidden = !value;
+      empty.hidden = !query || visible > 0;
+      status.textContent = query ? (visible ? visible + " pemesan ditemukan." : "Nama pemesan tidak ditemukan.") : "";
+    }
+  }
+
+  for (const { panel, input, clear } of publicSearches) {
+    panel.hidden = false;
+    input.addEventListener("input", () => filterPublicOrders(input.value));
+    clear.addEventListener("click", () => {
+      filterPublicOrders("");
+      input.focus();
+    });
+  }
 
   // ---------- Keranjang (disimpan di sessionStorage agar tidak hilang saat validasi gagal) ----------
   let cart: Line[] = [];
@@ -578,7 +662,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   try {
     const raw = JSON.parse(sessionStorage.getItem(CART_KEY) ?? "[]") as Line[];
     // Buang menu dan add on yang sudah tidak dijual. Pilihan yang habis tetap disimpan dan ditandai supaya pembeli tahu.
-    cart = raw.filter((l) => itemById(l.id) && l.addons.every((a) => addonById(a) && itemById(l.id)!.addonIds.includes(a)));
+    cart = raw.map(restoreLine).filter((line): line is Line => line !== null);
   } catch {}
   const save = () => {
     sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
@@ -757,9 +841,53 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       addons: fd.getAll("a").map(Number),
     };
   }
+  const optionOrder = ["sugar level", "gula", "beans", "milk option", "ice level", "espresso"];
+  const optionRank = (group: Opt) => {
+    const index = optionOrder.indexOf(group.name.trim().toLowerCase());
+    return index < 0 ? optionOrder.length : index;
+  };
+  const list = new Intl.ListFormat("id-ID");
+  const legend = (name: string) => '<legend class="mb-1 text-sm font-semibold">' + esc(name) + '</legend>';
+  const priceTag = (price: number | undefined) => price
+    ? '<span class="shrink-0 whitespace-nowrap text-xs tabular-nums">+' + (price % 1000 === 0 ? price / 1000 + "rb" : rp.format(price)) + '</span>'
+    : "";
+  const optionChip = "chip min-w-0 max-w-full px-2.5 text-[0.8125rem]";
+
   function refreshItemPrice() {
-    $("is-qty").textContent = String(editing.qty);
-    $("is-price").textContent = rp.format(unit(readItemForm()) * editing.qty);
+    const line = readItemForm();
+    const item = itemById(line.id)!;
+    const missing = item.options.filter((_, i) => !line.opts[i]);
+    $("is-qty").textContent = String(line.qty);
+    $("is-required").textContent = missing.length > 2
+      ? "Lengkapi pilihan racikan."
+      : missing.length ? "Pilih " + list.format(missing.map((g) => g.name)) + "." : "";
+    $("is-from").hidden = missing.length === 0;
+    const estimate = { ...line, opts: line.opts.map((choice, i) => choice || defaultChoice(item.options[i]!)) };
+    $("is-price").textContent = rp.format(unit(estimate) * line.qty);
+    $<HTMLButtonElement>("is-submit").disabled = optionError(item, line.opts) !== null;
+    itemForm.querySelector<HTMLButtonElement>('[data-step="-1"]')!.disabled = line.qty <= 1;
+    itemForm.querySelector<HTMLButtonElement>('[data-step="1"]')!.disabled = line.qty >= MAX_QTY;
+  }
+
+  function renderGroup(group: Opt, index: number, saved: string | undefined) {
+    if (group.choices.length === 1) {
+      const choice = group.choices[0]!;
+      const price = group.extra?.[choice];
+      const hidden = `<input type="hidden" name="o${index}" value="${esc(choice)}">`;
+      if (!price) return hidden;
+      return `<fieldset>${legend(group.name)}${hidden}
+        <p class="flex min-h-11 items-center justify-between gap-2 border-b border-stone-200 px-1.5 text-sm">
+          <span>${esc(choice)}</span>${priceTag(price)}
+        </p></fieldset>`;
+    }
+
+    const orderedChoices = [...group.choices].sort((a, b) => (group.extra?.[a] ?? 0) - (group.extra?.[b] ?? 0));
+    const choices = orderedChoices.map((choice) => `<label class="${optionChip}">
+      <input type="radio" class="sr-only" name="o${index}" value="${esc(choice)}" required ${choice === saved ? "checked" : ""}>
+      <span class="min-w-0 wrap-anywhere">${esc(choice)}</span>
+      ${priceTag(group.extra?.[choice])}
+    </label>`).join("");
+    return `<fieldset>${legend(group.name)}<div class="flex flex-wrap gap-1.5">${choices}</div></fieldset>`;
   }
 
   function openItem(id: number, index: number | null = null) {
@@ -776,32 +904,22 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     $("is-desc").hidden = !m.description;
     $("is-cta").textContent = line ? "Simpan" : "Tambah";
     const groups = m.options
-      .map(
-        (g, gi) => `<fieldset>
-          <legend class="mb-2.5 text-sm font-semibold">${esc(g.name)}</legend>
-          <div class="flex flex-wrap gap-2">${g.choices
-            .map(
-              (c) =>
-                `<label class="chip"><input type="radio" class="sr-only" name="o${gi}" value="${esc(c)}" required ${c === (line && g.choices.includes(line.opts[gi]) ? line.opts[gi] : defaultChoice(g)) ? "checked" : ""}>${esc(c)}${g.extra?.[c] ? `<span class="opacity-60">+${short(g.extra[c])}</span>` : ""}</label>`,
-            )
-            .join("")}</div>
-        </fieldset>`,
-      )
+      .map((group, index) => ({ group, index }))
+      .sort((a, b) => optionRank(a.group) - optionRank(b.group))
+      .map(({ group, index }) => renderGroup(group, index, line?.opts[index]))
       .join("");
     const menuAddons = addonsOf(m);
     const extras = menuAddons.length
       ? `<fieldset>
-          <legend class="mb-2.5 text-sm font-semibold">Add on <span class="font-normal text-stone-400">· opsional</span></legend>
-          <div class="flex flex-wrap gap-2">${menuAddons
-            .map(
-              (a) =>
-                `<label class="chip"><input type="checkbox" class="sr-only" name="a" value="${a.id}" ${line?.addons.includes(a.id) ? "checked" : ""}>${esc(a.name)}<span class="opacity-60">+${short(a.price)}</span></label>`,
-            )
-            .join("")}</div>
+          <legend class="mb-1 text-sm font-semibold">Tambahan <span class="ml-1 text-xs font-normal text-stone-600">Opsional</span></legend>
+          <div class="flex flex-wrap gap-1.5">${menuAddons.map((a) => `<label class="${optionChip}">
+            <input type="checkbox" class="sr-only" name="a" value="${a.id}" ${line?.addons.includes(a.id) ? "checked" : ""}>
+            <span class="min-w-0 wrap-anywhere">${esc(a.name)}</span>${priceTag(a.price)}
+          </label>`).join("")}</div>
         </fieldset>`
       : "";
     $("is-body").innerHTML = groups + extras;
-    $("is-body").hidden = !(groups + extras);
+    $("is-body").hidden = !$("is-body").querySelector("fieldset");
     refreshItemPrice();
     itemSheet.showModal();
     itemSheet.scrollTop = 0;
@@ -817,6 +935,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   itemForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const line = readItemForm();
+    if (optionError(itemById(line.id)!, line.opts)) return;
     const fromCart = editing.index !== null;
     if (fromCart) cart.splice(editing.index!, 1);
     addLine(line);
@@ -950,13 +1069,14 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     };
     success.querySelectorAll("[data-success-close]").forEach((b) => b.addEventListener("click", closeSuccess));
     // Simpan QR sebagai PNG (dengan nominal di bawahnya) supaya bisa dibayar lewat galeri dari HP yang sama.
-    // PNG dibuat saat layar tampil, jadi saat diketuk share/unduh langsung jalan selagi gestur ketuk masih berlaku.
+    // PNG dibuat saat layar tampil, jadi saat diketuk unduh langsung jalan selagi gestur ketuk masih berlaku.
     const saveBtn = document.getElementById("pay-save") as HTMLButtonElement | null;
     const svg = document.querySelector<SVGSVGElement>("#pay-qr svg");
     if (saveBtn && svg) {
       const amount = Number(saveBtn.dataset.amount);
       const name = `QRIS-Kedai-Fotokopi-${amount}.png`;
-      let png: File | null = null;
+      let png: Blob | null = null;
+      let canvas: HTMLCanvasElement | null = null;
       try {
         const modules = svg.viewBox.baseVal.width;
         const size = 1080;
@@ -974,24 +1094,23 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         g.textAlign = "center";
         g.font = "600 56px system-ui, sans-serif";
         g.fillText(`Kedai Fotokopi · ${rp.format(amount)}`, size / 2, size + 70);
-        c.toBlob((b) => b && (png = new File([b], name, { type: "image/png" })), "image/png");
+        canvas = c;
+        c.toBlob((b) => b && (png = b), "image/png");
       } catch {}
       const hint = document.getElementById("pay-hint");
       saveBtn.addEventListener("click", () => {
-        if (!png) {
+        const url = png ? URL.createObjectURL(png) : canvas ? canvas.toDataURL("image/png") : "";
+        if (!url) {
           if (hint) hint.hidden = false;
           return;
         }
-        // HP: lembar share bawaan punya pilihan "Simpan gambar" ke galeri.
-        if (navigator.canShare?.({ files: [png] })) {
-          navigator.share({ files: [png] }).catch((e) => e?.name !== "AbortError" && hint && (hint.hidden = false));
-          return;
-        }
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(png);
+        a.href = url;
         a.download = name;
+        document.body.append(a);
         a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        a.remove();
+        if (url.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(url), 1000);
         // Browser dalam aplikasi (WhatsApp, Instagram) bisa diam-diam mengabaikan unduhan, jadi beri jalan lain.
         if (hint) hint.hidden = false;
       });

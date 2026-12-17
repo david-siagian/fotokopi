@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-maroon-50: #fbf3f1;
   --color-maroon-100: #f5e1dc;
@@ -13,6 +15,8 @@
   --color-cream-100: #f7eee2;
   --color-cream-200: #eedcc5;
   --color-paper: #f8f6f3;
+  /* Putih tetap (tidak ikut dibalik di mode gelap): untuk teks di atas warna solid seperti maroon/hijau/merah. */
+  --color-snow: #fff;
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -20,7 +24,7 @@
   @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-base font-medium transition select-none focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none active:scale-[0.98] disabled:opacity-50 md:min-h-0 md:px-3.5 md:text-sm;
 }
 @utility btn-primary {
-  @apply btn bg-maroon-700 text-white hover:bg-maroon-800;
+  @apply btn bg-maroon-700 text-snow hover:bg-maroon-800;
 }
 @utility btn-secondary {
   @apply btn bg-white text-stone-800 ring-1 ring-black/10 hover:bg-stone-50;
@@ -60,9 +64,65 @@
 }
 
 @utility fab {
-  @apply fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-stone-900 text-3xl leading-none text-white shadow-xl shadow-black/25 transition hover:bg-maroon-700 active:scale-90;
+  @apply fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-stone-900 text-3xl leading-none text-white shadow-xl shadow-black/25 transition hover:bg-maroon-700 hover:text-snow active:scale-90;
   bottom: calc(4.75rem + env(safe-area-inset-bottom));
 }
+
+/* Mode gelap: palet stone dibalik, putih jadi warna permukaan, hitam jadi putih (untuk garis/tinta transparan).
+   Semua kelas bg-white, text-stone-*, border-black/* dll. otomatis mengikuti tanpa diubah satu per satu. */
+.dark {
+  color-scheme: dark;
+  --color-paper: #171412;
+  --color-white: #231f1c;
+  --color-black: #fff;
+  --color-stone-50: #2a2522;
+  --color-stone-100: #302b27;
+  --color-stone-200: #433d38;
+  --color-stone-300: #5c554f;
+  --color-stone-400: #a39c95;
+  --color-stone-500: #a8a29b;
+  --color-stone-600: #c2bcb5;
+  --color-stone-700: #d6d1cb;
+  --color-stone-800: #e7e3de;
+  --color-stone-900: #f5f2ee;
+  --color-stone-950: #fbf9f6;
+  --color-cream-50: #2a2522;
+  --color-cream-100: #302b27;
+  --color-cream-200: #433d38;
+  --color-maroon-50: #3a1a1c;
+  --color-maroon-100: #4a2022;
+  --color-red-50: #3a1a1b;
+  --color-red-100: #4a2023;
+  --color-red-200: #7f1d1d;
+  --color-amber-50: #3a2a12;
+  --color-amber-100: #4a3513;
+  --color-amber-200: #6b4a12;
+  --color-amber-300: #8a5f12;
+  --color-emerald-50: #11301f;
+  --color-emerald-200: #166534;
+  --color-green-50: #11301f;
+  --color-green-200: #166534;
+  --color-sky-50: #10293a;
+  --color-violet-50: #2a1b4a;
+}
+/* Teks berwarna status: dibuat lebih terang agar terbaca di latar gelap (warna solidnya dibiarkan). */
+.dark .text-maroon-700,
+.dark .text-maroon-800 { color: #e9a3a0; }
+.dark .text-red-600,
+.dark .text-red-700,
+.dark .text-red-800 { color: #fca5a5; }
+.dark .text-amber-600,
+.dark .text-amber-700,
+.dark .text-amber-800,
+.dark .text-amber-900 { color: #fcd34d; }
+.dark .text-emerald-600,
+.dark .text-emerald-700,
+.dark .text-emerald-800,
+.dark .text-green-700 { color: #6ee7b7; }
+.dark .text-sky-800 { color: #7dd3fc; }
+.dark .text-violet-800 { color: #c4b5fd; }
+.dark dialog.sheet { background: var(--color-white); }
+.dark dialog.sheet::backdrop { background: rgb(0 0 0 / 0.6); }
 
 @layer base {
   html {
@@ -96,7 +156,7 @@ dialog.sheet {
   padding: 0;
   border: 0;
   border-radius: 1.75rem 1.75rem 0 0;
-  background: white;
+  background: var(--color-white);
   color: inherit;
   overflow-y: auto;
   overscroll-behavior: contain;

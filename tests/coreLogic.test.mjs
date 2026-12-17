@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import test from "node:test";
+
+// Izinkan file .ts di src/lib yang mengimpor modul relatif tanpa ekstensi (mis. "./format").
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    try {
+      return nextResolve(specifier, context);
+    } catch (err) {
+      if (specifier.startsWith(".") && !specifier.endsWith(".ts")) {
+        return nextResolve(`${specifier}.ts`, context);
+      }
+      throw err;
+    }
+  },
+});
+
+const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
+const { dayState, orderState } = await import("../src/lib/orderHours.ts");
+const { defaultChoice, editedVariant, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
+
+test("isIsoDate and shiftDate handle calendar edges accurately", () => {
+  assert.equal(isIsoDate("2026-12-16"), true);
+  assert.equal(isIsoDate("2026-02-29"), false);
+  assert.equal(isIsoDate("2024-02-29"), true);
+  assert.equal(isIsoDate("not-a-date"), false);
+  assert.equal(shiftDate("2026-12-31", 1), "2027-01-01");
+  assert.equal(shiftDate("2026-03-01", -1), "2026-02-28");
+});
+
+test("orderState and dayState handle tomorrow and today cutoff windows in WIB", () => {
+  // 2026-12-16T02:30:00Z == 09:30 WIB
+  const morningWib = new Date("2026-12-16T02:30:00Z");
+  // 2026-12-16T15:30:00Z == 22:30 WIB
+  const nightWib = new Date("2026-12-16T15:30:00Z");
+  // 2026-12-15T18:30:00Z == 01:30 WIB
+  const earlyWib = new Date("2026-12-15T18:30:00Z");
+
+  // Besok buka sejak 00.00 sampai batas jam akhir (21:00 WIB)
+  const tomorrowLimit = { enabled: true, close: "21:00" };
+  assert.deepEqual(orderState(tomorrowLimit, earlyWib), { open: true });
+  assert.deepEqual(orderState(tomorrowLimit, morningWib), { open: true });
+  assert.deepEqual(orderState(tomorrowLimit, nightWib), { open: false, reopenDay: "besok", reopenAt: "00:00" });
+  assert.deepEqual(dayState("tomorrow", tomorrowLimit, "10:00", earlyWib), { open: true });
+  assert.deepEqual(dayState("tomorrow", tomorrowLimit, "10:00", morningWib), { open: true });
+  assert.equal(dayState("tomorrow", tomorrowLimit, "10:00", nightWib).open, false);
+  assert.deepEqual(dayState("tomorrow", { enabled: false, close: "21:00" }, "10:00", nightWib), { open: true });
+
+  // Hari ini buka sejak 00.00 sampai batas jam pesan hari ini (10:00 WIB)
+  assert.deepEqual(dayState("today", tomorrowLimit, "10:00", earlyWib), { open: true });
+  assert.deepEqual(dayState("today", tomorrowLimit, "10:00", morningWib), { open: true });
+  assert.equal(dayState("today", tomorrowLimit, "10:00", nightWib).open, false);
+  assert.deepEqual(dayState("today", tomorrowLimit, null, nightWib), { open: true });
+  const noToday = [0, 1, 2, 3, 4, 5, 6].filter((d) => d !== new Date(morningWib.getTime() + 7 * 3600e3).getUTCDay());
+  assert.equal(dayState("today", tomorrowLimit, null, morningWib, noToday).open, false);
+  assert.equal(dayState("tomorrow", tomorrowLimit, null, morningWib, noToday).open, true);
+});
+
+test("menuOptions picks cheapest default, validates sold-out choices, and preserves base price on edit", () => {
+  const beansGroup = {
+    name: "Beans",
+    choices: ["Premium", "House Blend"],
+    extra: { Premium: 5000 },
+    soldOut: ["Ethiopia"],
+  };
+  assert.equal(defaultChoice(beansGroup), "House Blend");
+  assert.equal(startingPrice({ price: 20000, options: [beansGroup] }), 20000);
+  assert.match(optionError({ name: "Latte", options: [beansGroup] }, ["Ethiopia"]) ?? "", /sedang habis/);
+  assert.equal(optionError({ name: "Latte", options: [beansGroup] }, ["Ethiopia"], ["Ethiopia"]), null);
+
+  // Edit varian yang sama tidak mengubah harga lama meskipun harga katalog sudah naik
+  const oldRow = { menuItemId: 1, variant: "House Blend", itemPrice: 17000, optionExtra: 0 };
+  const catalogItem = { id: 1, price: 20000, options: [beansGroup] };
+  assert.equal(repriceEdit(oldRow, catalogItem, ["House Blend"]), null);
+  assert.deepEqual(repriceEdit(oldRow, catalogItem, ["Premium"]), { itemPrice: 22000, optionExtra: 5000 });
+});
+
+test("menu variant fields preserve group order and optional surcharges", async () => {
+  const { readMenuVariantForm } = await import("../src/lib/menuVariantForm.ts");
+  const form = new FormData();
+  form.set("variant_editor_ready", "1");
+  form.append("variant_group", "4");
+  form.append("variant_group", "1");
+  form.set("variant_group_name_4", " Espresso ");
+  form.set("variant_group_name_1", "Gula");
+  for (const [name, price] of [["Normal Shot", ""], ["+1 Shot", "7000"], ["+2 Shot", "14000"]]) {
+    form.append("variant_choice_name_4", name);
+    form.append("variant_choice_price_4", price);
+  }
+  form.append("variant_choice_name_1", "Kurang gula");
+  form.append("variant_choice_price_1", "0");
+
+  assert.deepEqual(readMenuVariantForm(form), [
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot", "+2 Shot"], extra: { "+1 Shot": 7000, "+2 Shot": 14000 } },
+    { name: "Gula", choices: ["Kurang gula"] },
+  ]);
+  form.set("variant_group_name_1", "Beans");
+  assert.match(readMenuVariantForm(form), /bagian Beans/);
+  form.set("variant_group_name_1", "Gula");
+  form.set("variant_choice_price_1", "-1");
+  assert.match(readMenuVariantForm(form), /Rp0/);
+  form.delete("variant_group");
+  assert.deepEqual(readMenuVariantForm(form), []);
+  form.delete("variant_editor_ready");
+  assert.match(readMenuVariantForm(form), /Muat ulang/);
+});
+
+test("adding recipe groups preserves missing historical selections and prices", () => {
+  const options = [
+    { name: "Sugars", choices: ["Normal Sugar", "No Sugar"] },
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } },
+    { name: "Beans", choices: ["Standar", "Blueberry Waves"], extra: { "Blueberry Waves": 12000 } },
+  ];
+  const item = { id: 2, name: "Es Kopi Josjis", price: 20000, options };
+  const old = { menuItemId: 2, variant: "Blueberry Waves", itemPrice: 30000, optionExtra: 10000 };
+  const saved = savedVariantChoices(old.variant, options);
+  assert.deepEqual(saved, ["", "", "Blueberry Waves"]);
+  assert.match(optionError(item, saved), /Pilih/);
+  assert.equal(optionError(item, saved, saved), null);
+  assert.equal(editedVariant(old.variant, saved, saved), old.variant);
+  assert.equal(repriceEdit(old, item, saved), null);
+  assert.equal(repriceEdit(old, item, ["No Sugar", "Normal Shot", "Blueberry Waves"]), null);
+});
+
+test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {
+  let qris;
+  try {
+    qris = await import("../src/lib/qris.ts");
+  } catch (err) {
+    if (err?.code === "ERR_MODULE_NOT_FOUND") {
+      t.skip("uqr dependency not installed locally");
+      return;
+    }
+    throw err;
+  }
+  const payload = qris.qrisWithAmount(qris.QRIS_STATIC, 25000);
+  assert.ok(payload.includes("010212"), "should switch point of initiation to dynamic (12)");
+  assert.ok(payload.includes("540525000"), "should include tag 54 with exact amount");
+  const body = payload.slice(0, -4);
+  assert.equal(payload.slice(-4), qris.crc16(body), "CRC-16 must match payload body");
+
+  const svg = qris.qrisSvg(25000, 'QRIS "Kedai" <Test>');
+  assert.ok(svg.includes('aria-label="QRIS &quot;Kedai&quot; &lt;Test&gt;"'), "SVG aria-label must be escaped");
+});

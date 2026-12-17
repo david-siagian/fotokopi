@@ -5,7 +5,7 @@ import { addons, menuItems, saleAddons, sales } from "../db/schema";
 import { isIsoDate, shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { getMenuAddonMap, withBeans } from "../db/queries";
-import { optionError, optionExtra, repriceEdit, variantParts } from "./menuOptions";
+import { editedVariant, optionError, optionExtra, repriceEdit, savedVariantChoices } from "./menuOptions";
 
 const SaleInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pembeli wajib diisi").max(80),
@@ -109,8 +109,9 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   } else if (item.options.length && (changed || form.has(`opt_${item.id}_0`))) {
     const chosen = item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? ""));
     // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
-    error = optionError(item, chosen, changed ? undefined : variantParts(current.variant, item.options.length));
-    variant = chosen.join(" · ");
+    const saved = changed ? [] : savedVariantChoices(current.variant, item.options);
+    error = optionError(item, chosen, changed ? undefined : saved);
+    variant = editedVariant(current.variant, chosen, saved);
     price = repriceEdit(current, item, chosen);
   } else if (changed) {
     variant = null;
@@ -137,7 +138,7 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   // Add on hanya yang berlaku untuk menu ini. Add on lama yang tidak berlaku dibiarkan, kecuali menunya diganti.
   const allowed = (await getMenuAddonMap(db)).get(input.menuItemId) ?? new Set<number>();
   const activeAddons = allActive.filter((a) => allowed.has(a.id));
-  const activeIds = new Set(activeAddons.map((a) => a.id));
+  const activeIds = new Set(allActive.map((a) => a.id));
   const wanted = new Set(input.addonIds);
   const have = await db.select().from(saleAddons).where(eq(saleAddons.saleId, id));
   const haveIds = new Set(have.map((a) => a.addonId));

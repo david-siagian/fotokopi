@@ -71,7 +71,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
             <li>
               <a href={`/dashboard?date=${r.date}`} class="block px-4 py-3 active:bg-stone-50">
                 <div class="flex items-baseline justify-between gap-3">
-                  <p class="font-semibold text-maroon-700">{shortDate(r.date)}</p>
+                  <p class="font-semibold text-stone-500">{shortDate(r.date)}</p>
                   <p class:list={["font-semibold tabular-nums", signed(diff)]}>{rupiah(diff)}</p>
                 </div>
                 <dl class="mt-1.5 grid grid-cols-3 gap-2 text-xs">
@@ -133,7 +133,7 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
                 return (
                   <tr class="hover:bg-stone-50">
                     <td class="whitespace-nowrap">
-                      <a class="font-medium text-maroon-700 hover:underline" href={`/dashboard?date=${r.date}`}>
+                      <a class="font-medium hover:underline" href={`/dashboard?date=${r.date}`}>
                         {shortDate(r.date)}
                       </a>
                     </td>

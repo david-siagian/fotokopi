@@ -3,20 +3,17 @@ import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderHours, getOrderLimit, getTodayCutoffSetting, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
+import { countCups, getOrderSettings, saveOpenDays, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
-import { closedMessage, dayClosedMessage, dayState, dotTime, isHHMM, orderState } from "../../lib/orderHours";
+import { DAY_NAMES, DAY_ORDER, dayClosedMessage, dayState, dotTime, isHHMM } from "../../lib/orderHours";
 import { shiftDate, todayWIB, weekdayName } from "../../lib/format";
 
 const db = getDb();
 
-const HoursInput = z
-  .object({
-    open: z.string().refine(isHHMM, "Jam buka tidak valid"),
-    close: z.string().refine(isHHMM, "Jam tutup tidak valid"),
-    cutoff: z.string().refine(isHHMM, "Batas jam pesan hari ini tidak valid"),
-  })
-  .refine((v) => v.open !== v.close, { message: "Jam buka dan jam tutup tidak boleh sama", path: ["close"] });
+const HoursInput = z.object({
+  close: z.string().refine(isHHMM, "Batas jam pesan besok tidak valid"),
+  cutoff: z.string().refine(isHHMM, "Batas jam pesan hari ini tidak valid"),
+});
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -35,10 +32,23 @@ if (Astro.request.method === "POST") {
     }
     return Astro.redirect("/dashboard/pengaturan");
   }
+  if (form.get("intent") === "days") {
+    const days = DAY_ORDER.filter((d) => form.get(`day_${d}`) === "on");
+    if (!days.length) {
+      setFlash(Astro.cookies, { type: "error", message: "Pilih minimal satu hari buka." });
+    } else {
+      try {
+        await saveOpenDays(db, days);
+        setFlash(Astro.cookies, { type: "success", message: "Hari buka tersimpan." });
+      } catch {
+        setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan hari buka." });
+      }
+    }
+    return Astro.redirect("/dashboard/pengaturan");
+  }
   const noHourLimit = form.get("no_hour_limit") === "on";
   const noCutoff = form.get("no_cutoff") === "on";
   const parsed = HoursInput.safeParse({
-    open: form.get("open"),
     close: form.get("close"),
     cutoff: form.get("cutoff"),
   });
@@ -46,9 +56,8 @@ if (Astro.request.method === "POST") {
     setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
   } else {
     try {
-      const { cutoff: c, ...h } = parsed.data;
-      await saveOrderHours(db, { ...h, enabled: !noHourLimit });
-      await saveTodayCutoff(db, c, !noCutoff);
+      await saveOrderHours(db, { close: parsed.data.close, enabled: !noHourLimit });
+      await saveTodayCutoff(db, parsed.data.cutoff, !noCutoff);
       setFlash(Astro.cookies, { type: "success", message: "Pengaturan jam pemesanan tersimpan." });
     } catch {
       setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan. Pastikan migrasi database sudah dijalankan." });
@@ -60,16 +69,14 @@ if (Astro.request.method === "POST") {
 const flash = takeFlash(Astro.cookies);
 const today = todayWIB();
 const tomorrow = shiftDate(today, 1);
-// Semua query dijalankan paralel (satu putaran ke D1), bukan satu per satu.
-const [hours, cutoff, limit, booked, bookedToday] = await Promise.all([
-  getOrderHours(db),
-  getTodayCutoffSetting(db),
-  getOrderLimit(db),
+// Semua pengaturan dibaca dalam 1 query, paralel dengan hitungan cup hari ini & besok.
+const [{ hours, todayCutoff: cutoff, orderLimit: limit, openDays }, booked, bookedToday] = await Promise.all([
+  getOrderSettings(db),
   countCups(db, tomorrow),
   countCups(db, today),
 ]);
-const state = orderState(hours);
-const todayState = dayState("today", hours, cutoff.enabled ? cutoff.time : null);
+const state = dayState("tomorrow", hours, null, new Date(), openDays);
+const todayState = dayState("today", hours, cutoff.enabled ? cutoff.time : null, new Date(), openDays);
 const quotaText = (n: number) =>
   `${n} cup` + (limit !== null ? ` dari ${limit} · ${Math.max(0, limit - n) === 0 ? "sudah penuh" : `sisa ${limit - n} cup`}` : "");
 ---
@@ -80,32 +87,51 @@ const quotaText = (n: number) =>
     <h1 class="text-xl font-bold tracking-tight sm:text-2xl">Pengaturan</h1>
   </div>
 
-  <section class="max-w-xl">
+  <div class="space-y-6 lg:columns-2 lg:gap-6 lg:space-y-0">
+  <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
+    <h2 class="mb-2 text-lg font-semibold">Hari buka</h2>
+    <form method="post" class="card space-y-4 p-4">
+      <input type="hidden" name="intent" value="days" />
+      <p class="text-sm text-stone-500">
+        Pilih hari dalam seminggu toko menerima pesanan. Pada hari yang tidak dicentang, halaman pesan untuk hari itu menjadi abu-abu dan pembeli tidak bisa memesan.
+        Pesanan yang dicatat admin di dashboard tidak dibatasi.
+      </p>
+      <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {
+          DAY_ORDER.map((d) => (
+            <label class="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" name={`day_${d}`} checked={openDays.includes(d)} class="h-5 w-5 accent-maroon-700" /> {DAY_NAMES[d]}
+            </label>
+          ))
+        }
+      </div>
+      <button class="btn-primary w-full sm:w-auto">Simpan</button>
+    </form>
+  </section>
+
+  <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
     <h2 class="mb-2 text-lg font-semibold">Jam pemesanan</h2>
     <form method="post" class="card space-y-4 p-4">
       <p class="text-sm text-stone-500">
-        Pembeli hanya bisa memesan di halaman pesan pada rentang jam ini (WIB). Di luar jam tersebut, muncul keterangan bahwa pemesanan sudah tutup beserta jam
-        buka berikutnya. Pesanan untuk hari ini dibuka sejak 00.00 sampai batas pesan hari ini (tidak mengikuti jam buka); setelah lewat, hanya pesanan untuk besok yang bisa dibuat.
+        Pesanan untuk hari ini dan besok dibuka sejak 00.00 sampai batas jam masing-masing (WIB). Setelah lewat batas jam, pembeli tidak bisa memesan di halaman pesan.
         Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
       <div>
-        <p class="label !text-base !font-semibold !text-stone-800">Batas Pesan Besok</p>
-        <label class="mb-2 flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Tanpa batas jam
-        </label>
-        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3" data-hours-fields>
-          <TimeField id="open" name="open" value={hours.open} disabled={!hours.enabled} />
-          <span class="text-stone-400" aria-hidden="true">-</span>
-          <TimeField id="close" name="close" value={hours.close} disabled={!hours.enabled} />
+        <label class="label !text-base !font-semibold !text-stone-800" for="cutoff">Batas Pesan Hari Ini</label>
+        <div class="flex items-center gap-3" data-cutoff-field>
+          <TimeField id="cutoff" name="cutoff" value={cutoff.time} disabled={!cutoff.enabled} class="flex-1" />
+          <label class="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="no_cutoff" checked={!cutoff.enabled} class="h-5 w-5 accent-maroon-700" /> Tidak ada batas
+          </label>
         </div>
       </div>
       <div>
-        <p class="label !text-base !font-semibold !text-stone-800">Batas Pesan Hari Ini</p>
-        <label class="mb-2 flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" name="no_cutoff" checked={!cutoff.enabled} class="h-5 w-5 accent-maroon-700" /> Tanpa batas jam
-        </label>
-        <div data-cutoff-field>
-          <TimeField id="cutoff" name="cutoff" value={cutoff.time} disabled={!cutoff.enabled} />
+        <label class="label !text-base !font-semibold !text-stone-800" for="close">Batas Pesan Besok</label>
+        <div class="flex items-center gap-3" data-hours-fields>
+          <TimeField id="close" name="close" value={hours.close} disabled={!hours.enabled} class="flex-1" />
+          <label class="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="no_hour_limit" checked={!hours.enabled} class="h-5 w-5 accent-maroon-700" /> Tidak ada batas
+          </label>
         </div>
       </div>
       <div class="space-y-2">
@@ -122,9 +148,9 @@ const quotaText = (n: number) =>
           {
             state.open
               ? hours.enabled
-                ? `Pesan besok: dibuka (${dotTime(hours.open)}–${dotTime(hours.close)} WIB).`
+                ? `Pesan besok: dibuka (00.00–${dotTime(hours.close)} WIB).`
                 : "Pesan besok: selalu dibuka (tanpa batas jam)."
-              : `Pesan besok: ${closedMessage(state)}`
+              : `Pesan besok: ${dayClosedMessage(state)}`
           }
         </p>
       </div>
@@ -132,7 +158,7 @@ const quotaText = (n: number) =>
     </form>
   </section>
 
-  <section class="mt-6 max-w-xl">
+  <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
     <h2 class="mb-2 text-lg font-semibold">Limit pemesanan</h2>
     <form method="post" class="card space-y-4 p-4" data-limit-form>
       <input type="hidden" name="intent" value="limit" />
@@ -153,14 +179,16 @@ const quotaText = (n: number) =>
       <button class="btn-primary w-full sm:w-auto">Simpan</button>
     </form>
   </section>
+  </div>
 
   <script>
     const hf = document.querySelector<HTMLElement>("[data-hours-fields]")!;
-    const nl = hf.closest("form")!.querySelector<HTMLInputElement>("[name=no_hour_limit]")!;
+    const nl = hf.querySelector<HTMLInputElement>("[name=no_hour_limit]")!;
     nl.addEventListener("change", () => hf.querySelectorAll<HTMLButtonElement>("[data-trigger]").forEach((b) => (b.disabled = nl.checked)));
 
-    const nc = document.querySelector<HTMLInputElement>("[name=no_cutoff]")!;
-    nc.addEventListener("change", () => document.querySelectorAll<HTMLButtonElement>("[data-cutoff-field] [data-trigger]").forEach((b) => (b.disabled = nc.checked)));
+    const cf = document.querySelector<HTMLElement>("[data-cutoff-field]")!;
+    const nc = cf.querySelector<HTMLInputElement>("[name=no_cutoff]")!;
+    nc.addEventListener("change", () => cf.querySelectorAll<HTMLButtonElement>("[data-trigger]").forEach((b) => (b.disabled = nc.checked)));
 
     const f = document.querySelector<HTMLFormElement>("[data-limit-form]")!;
     const box = f.querySelector<HTMLInputElement>("[name=unlimited]")!;

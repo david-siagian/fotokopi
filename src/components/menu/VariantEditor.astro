@@ -1,0 +1,129 @@
+---
+import type { MenuOptionGroup } from "../../db/schema";
+
+interface Props {
+  groups?: MenuOptionGroup[];
+}
+const { groups = [] } = Astro.props;
+---
+
+<section data-variant-editor data-variant-groups={JSON.stringify(groups)} aria-label="Pilihan varian" class="space-y-2.5">
+  <div class="flex items-center justify-between gap-2">
+    <h3 class="text-sm font-semibold">Pilihan varian</h3>
+    <button type="button" data-add-variant-group class="btn-secondary min-h-11 px-3 text-sm">+ Tambah grup</button>
+  </div>
+  <input type="hidden" name="variant_editor_ready" value="1" data-variant-ready disabled />
+  <div data-variant-group-list class="space-y-3"></div>
+
+  <template data-variant-group-template>
+    <fieldset data-variant-group class="min-w-0 space-y-3 rounded-2xl border border-stone-200 p-3">
+      <legend class="sr-only">Grup varian</legend>
+      <input type="hidden" name="variant_group" data-variant-group-key />
+      <div class="flex items-end gap-2">
+        <label class="min-w-0 flex-1">
+          <span class="label">Nama grup</span>
+          <input data-variant-group-name class="input" type="text" placeholder="Mis. Gula" required />
+        </label>
+        <button type="button" data-remove-variant-group class="btn-danger cursor-pointer text-sm dark:text-red-300">Hapus grup</button>
+      </div>
+
+      <div>
+        <div class="mb-1.5 grid grid-cols-[minmax(0,1fr)_minmax(5rem,0.7fr)_2.75rem] items-end gap-1.5 text-xs font-medium text-stone-600" aria-hidden="true">
+          <span>Nama pilihan</span>
+          <span>Tambahan (Rp)</span>
+        </div>
+        <div data-variant-choice-list class="space-y-2"></div>
+      </div>
+
+      <button type="button" data-add-variant-choice class="btn-secondary min-h-11 px-3 text-sm">+ Tambah pilihan</button>
+    </fieldset>
+  </template>
+
+  <template data-variant-choice-template>
+    <div data-variant-choice class="grid grid-cols-[minmax(0,1fr)_minmax(5rem,0.7fr)_2.75rem] items-center gap-1.5">
+      <label class="min-w-0">
+        <span class="sr-only">Nama pilihan</span>
+        <input data-variant-choice-name class="input px-2.5" type="text" required />
+      </label>
+      <label class="min-w-0">
+        <span class="sr-only">Tambahan harga dalam rupiah</span>
+        <input data-variant-choice-price class="input px-2.5 text-right tabular-nums" type="text" inputmode="numeric" data-rupiah placeholder="0" />
+      </label>
+      <button type="button" data-remove-variant-choice class="btn-danger size-11 cursor-pointer p-0 text-xl disabled:cursor-default disabled:opacity-35 dark:text-red-300" aria-label="Hapus pilihan">×</button>
+    </div>
+  </template>
+</section>
+
+<script>
+  import type { MenuOptionGroup } from "../../db/schema";
+  const priceFormat = new Intl.NumberFormat("id-ID");
+
+  for (const editor of document.querySelectorAll<HTMLElement>("[data-variant-editor]")) {
+    const groupList = editor.querySelector<HTMLElement>("[data-variant-group-list]")!;
+    const groupTemplate = editor.querySelector<HTMLTemplateElement>("[data-variant-group-template]")!;
+    const choiceTemplate = editor.querySelector<HTMLTemplateElement>("[data-variant-choice-template]")!;
+    const addGroupButton = editor.querySelector<HTMLButtonElement>("[data-add-variant-group]")!;
+    let nextGroupKey = 0;
+
+    function syncChoiceButtons(group: HTMLElement) {
+      const remove = group.querySelectorAll<HTMLButtonElement>("[data-remove-variant-choice]");
+      remove.forEach((button) => { button.disabled = remove.length === 1; });
+    }
+
+    function addChoice(group: HTMLElement, name = "", price = 0) {
+      const row = choiceTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
+      const key = group.dataset.variantGroup!;
+      const nameInput = row.querySelector<HTMLInputElement>("[data-variant-choice-name]")!;
+      const priceInput = row.querySelector<HTMLInputElement>("[data-variant-choice-price]")!;
+      nameInput.name = "variant_choice_name_" + key;
+      nameInput.value = name;
+      priceInput.name = "variant_choice_price_" + key;
+      priceInput.value = price ? priceFormat.format(price) : "";
+      group.querySelector("[data-variant-choice-list]")!.append(row);
+      syncChoiceButtons(group);
+      return nameInput;
+    }
+
+    function addGroup(initial?: MenuOptionGroup) {
+      const group = groupTemplate.content.firstElementChild!.cloneNode(true) as HTMLFieldSetElement;
+      const key = String(nextGroupKey++);
+      group.dataset.variantGroup = key;
+      group.querySelector<HTMLInputElement>("[data-variant-group-key]")!.value = key;
+      const nameInput = group.querySelector<HTMLInputElement>("[data-variant-group-name]")!;
+      nameInput.name = "variant_group_name_" + key;
+      nameInput.value = initial?.name ?? "";
+      groupList.append(group);
+
+      if (initial?.choices.length) {
+        initial.choices.forEach((name) => addChoice(group, name, initial.extra?.[name]));
+      } else {
+        addChoice(group);
+      }
+      return nameInput;
+    }
+
+    const groups: MenuOptionGroup[] = JSON.parse(editor.dataset.variantGroups ?? "[]");
+    groups.forEach(addGroup);
+    editor.querySelector<HTMLInputElement>("[data-variant-ready]")!.disabled = false;
+
+    addGroupButton.addEventListener("click", () => addGroup().focus());
+    groupList.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return;
+      const target = event.target;
+      const group = target.closest<HTMLElement>("[data-variant-group]");
+      if (!group) return;
+      if (target.closest("[data-remove-variant-group]")) {
+        group.remove();
+        addGroupButton.focus();
+      } else if (target.closest("[data-add-variant-choice]")) {
+        addChoice(group).focus();
+      } else if (target.closest("[data-remove-variant-choice]")) {
+        const row = target.closest("[data-variant-choice]")!;
+        const neighbor = row.nextElementSibling ?? row.previousElementSibling;
+        row.remove();
+        syncChoiceButtons(group);
+        neighbor?.querySelector<HTMLInputElement>("[data-variant-choice-name]")?.focus();
+      }
+    });
+  }
+</script>

@@ -2,7 +2,7 @@ name: Staging
 
 # Menyalin database produksi ke fotokopi-staging-db, menjalankan migrasi yang belum ada di produksi
 # pada salinan itu, lalu men-deploy kode ke https://kedai-staging.fotokopi.workers.dev.
-# Jalankan dari dev sebelum merge ke main: Actions → Staging → Run workflow.
+# Jalankan dari branch kerja (bukan main) sebelum merge ke main: Actions → Staging → Run workflow.
 on:
   workflow_dispatch:
 
@@ -19,7 +19,7 @@ env:
 
 jobs:
   staging:
-    if: github.ref_name == 'dev'
+    if: github.ref_name != 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

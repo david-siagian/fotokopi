@@ -1,11 +1,12 @@
 ---
-import Layout from "../layouts/Layout.astro";
 import { getDb } from "../db/client";
 import { authenticate, countUsers, createSession } from "../lib/auth";
 
-const rawNext = (Astro.request.method === "POST" ? String((await Astro.request.clone().formData()).get("next") ?? "") : Astro.url.searchParams.get("next")) || "/dashboard/pesanan";
-// Hanya izinkan redirect ke path internal.
-const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard/pesanan";
+const isPost = Astro.request.method === "POST";
+const form = isPost ? await Astro.request.formData() : null;
+const rawNext = (form ? String(form.get("next") ?? "") : Astro.url.searchParams.get("next")) || "/dashboard/pesanan";
+// Hanya izinkan redirect ke path internal (tolak // dan /\).
+const next = /^\/(?!\/|\\)/.test(rawNext) ? rawNext : "/dashboard/pesanan";
 const back = (failed: boolean) => `/?masuk=1${failed ? "&gagal=1" : ""}&next=${encodeURIComponent(next)}`;
 
 if (Astro.locals.user) return Astro.redirect(next);
@@ -13,12 +14,11 @@ if (Astro.locals.user) return Astro.redirect(next);
 if ((await countUsers(getDb())) === 0) return Astro.redirect("/daftar");
 
 // Login tampil sebagai modal di halaman pesanan.
-if (Astro.request.method !== "POST") return Astro.redirect(back(false));
-const form = await Astro.request.formData();
+if (!form) return Astro.redirect(back(false));
 const username = String(form.get("username") ?? "").trim();
 const password = String(form.get("password") ?? "");
 const db = getDb();
-const user = username && password ? await authenticate(db, username, password) : null;
+const user = username && password && password.length <= 200 ? await authenticate(db, username, password) : null;
 if (!user) return Astro.redirect(back(true));
 await createSession(db, Astro.cookies, user.id);
 return Astro.redirect(next);
