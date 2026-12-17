@@ -1,0 +1,34 @@
+---
+import OrderCardItem from "./OrderCardItem.astro";
+import type { OrderGroup } from "../../db/queries";
+import { groupOrderCardItems } from "../../lib/orderCardItems";
+
+interface Props {
+  cardId: string;
+  rows: OrderGroup["rows"];
+  checklist?: boolean;
+}
+const { cardId, rows, checklist = false } = Astro.props;
+const items = groupOrderCardItems(rows);
+const previewLimit = 3;
+---
+
+<div data-checklist class="mt-2 text-sm">
+  <ul aria-label="Item pesanan">
+    {items.slice(0, previewLimit).map((item) => <OrderCardItem item={item} checklist={checklist} />)}
+  </ul>
+  {items.length > previewLimit && (
+    <details data-card-disclosure={cardId} class="group/items mt-1">
+      <summary class="-mx-2 flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-xl px-2 font-medium text-maroon-700 hover:bg-stone-50 focus-visible:ring-2 focus-visible:ring-maroon-200 [&::-webkit-details-marker]:hidden">
+        <span class="group-open/items:hidden">Lihat semua item</span>
+        <span class="hidden group-open/items:inline">Ringkas</span>
+        <svg viewBox="0 0 24 24" class="size-4 shrink-0 transition group-open/items:rotate-180" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+      <ul aria-label="Item pesanan lainnya">
+        {items.slice(previewLimit).map((item) => <OrderCardItem item={item} checklist={checklist} />)}
+      </ul>
+    </details>
+  )}
+</div>
