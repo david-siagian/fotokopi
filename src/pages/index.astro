@@ -314,25 +314,28 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   <dialog id="item-sheet" class="sheet" aria-labelledby="is-title">
     <form id="item-form" class="flex flex-col">
       <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
-      <img id="is-photo" alt="" width="320" height="320" hidden class="mx-auto mt-5 size-56 rounded-3xl bg-cream-100 object-contain" />
-      <div class="flex items-start gap-3 px-5 pt-4">
+      <div class="flex items-center gap-3 border-b border-stone-200 px-4 py-3">
         <div class="min-w-0 flex-1">
           <h2 id="is-title" class="text-xl font-semibold tracking-tight"></h2>
-          <p id="is-desc" class="mt-1 text-sm text-stone-500"></p>
+          <p id="is-desc" class="mt-0.5 text-sm text-stone-600"></p>
         </div>
-        <button type="button" data-close class="grid size-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition hover:bg-stone-200" aria-label="Tutup">
+        <img id="is-photo" alt="" width="320" height="320" hidden class="size-14 shrink-0 rounded-lg object-cover" />
+        <button type="button" data-close class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-stone-600 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-maroon-700 dark:focus-visible:outline-maroon-200" aria-label="Tutup">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
         </button>
       </div>
-      <div id="is-body" class="space-y-6 px-5 py-6"></div>
-      <div class="sticky bottom-0 flex items-center gap-3 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
-        <div class="flex items-center rounded-full bg-stone-100 p-1">
-          <button type="button" data-step="-1" class="grid size-10 place-items-center rounded-full text-xl transition hover:bg-white active:scale-90" aria-label="Kurangi">−</button>
-          <span id="is-qty" class="w-8 text-center font-semibold tabular-nums" aria-live="polite">1</span>
-          <button type="button" data-step="1" class="grid size-10 place-items-center rounded-full text-xl transition hover:bg-white active:scale-90" aria-label="Tambah">+</button>
+      <div id="is-body" class="space-y-3.5 px-4 py-4"></div>
+      <div class="sticky bottom-0 space-y-2 border-t border-stone-200 bg-white px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div class="flex items-center justify-between gap-2">
+          <p id="is-required" class="min-w-0 text-xs text-stone-600" role="status"></p>
+          <div class="flex shrink-0 items-center rounded-full bg-stone-100" role="group" aria-label="Jumlah gelas">
+            <button type="button" data-step="-1" class="grid size-11 cursor-pointer place-items-center rounded-full text-xl hover:bg-stone-200 disabled:cursor-default disabled:text-stone-400" aria-label="Kurangi jumlah">−</button>
+            <span id="is-qty" class="w-6 text-center text-sm font-semibold tabular-nums" aria-live="polite">1</span>
+            <button type="button" data-step="1" class="grid size-11 cursor-pointer place-items-center rounded-full text-xl hover:bg-stone-200 disabled:cursor-default disabled:text-stone-400" aria-label="Tambah jumlah">+</button>
+          </div>
         </div>
-        <button class="btn-primary h-12 flex-1 rounded-full text-base md:text-base">
-          <span id="is-cta">Tambah</span><span aria-hidden="true">·</span><span id="is-price" class="tabular-nums"></span>
+        <button id="is-submit" type="submit" disabled aria-describedby="is-required" class="btn-primary min-h-12 w-full cursor-pointer flex-wrap justify-between rounded-xl px-3.5 text-sm disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-600 disabled:opacity-100">
+          <span id="is-cta">Tambah ke keranjang</span><span class="whitespace-nowrap tabular-nums"><span id="is-from" hidden>Mulai </span><span id="is-price" aria-live="polite"></span></span>
         </button>
       </div>
     </form>
@@ -517,7 +520,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 </script>
 
 <script>
-  import { defaultChoice, optionExtra } from "../lib/menuOptions";
+  import { alignOptionChoices, defaultChoice, optionError, optionExtra } from "../lib/menuOptions";
 
   type Opt = { name: string; choices: string[]; extra?: Record<string, number>; soldOut?: string[] };
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
@@ -526,7 +529,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as { menu: Item[]; addons: Addon[]; closed: Record<string, boolean> };
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
-  const short = (n: number) => (n % 1000 === 0 ? `${n / 1000}rb` : rp.format(n));
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const TRASH = '<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -558,6 +560,37 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (!g.choices.length) return `${m.name} sedang habis. Hapus dari pesanan.`;
     return `${c} ${g.soldOut?.includes(c) ? "sedang habis" : "sudah tidak tersedia"}. Ketuk untuk ganti.`;
   };
+  const migratedAddons: Record<string, [string, string]> = {
+    "almond milk": ["Milk Option", "Almond Milk"],
+    "oat milk": ["Milk Option", "Oat Milk"],
+    "extra shot": ["Espresso", "+1 Shot"],
+  };
+
+  function restoreLine(line: Line): Line | null {
+    const item = itemById(line.id);
+    if (!item) return null;
+    const opts = [...alignOptionChoices(item.options, line.opts)];
+    const addons: number[] = [];
+    const migrated = new Map<number, string[]>();
+    for (const id of line.addons) {
+      const addon = addonById(id);
+      if (!addon) return null;
+      if (item.addonIds.includes(id)) {
+        addons.push(id);
+        continue;
+      }
+      const replacement = migratedAddons[addon.name.trim().toLowerCase()];
+      if (!replacement) return null;
+      const groupIndex = item.options.findIndex((group) => group.name === replacement[0] && group.choices.includes(replacement[1]));
+      if (groupIndex < 0) return null;
+      const choices = migrated.get(groupIndex) ?? [];
+      choices.push(replacement[1]);
+      migrated.set(groupIndex, choices);
+    }
+    for (const [i, choices] of migrated) opts[i] = choices.length === 1 && !opts[i] ? choices[0]! : "";
+    return { ...line, opts, addons };
+  }
+
   const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
   const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
 
@@ -569,7 +602,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   try {
     const raw = JSON.parse(sessionStorage.getItem(CART_KEY) ?? "[]") as Line[];
     // Buang menu dan add on yang sudah tidak dijual. Pilihan yang habis tetap disimpan dan ditandai supaya pembeli tahu.
-    cart = raw.filter((l) => itemById(l.id) && l.addons.every((a) => addonById(a) && itemById(l.id)!.addonIds.includes(a)));
+    cart = raw.map(restoreLine).filter((line): line is Line => line !== null);
   } catch {}
   const save = () => {
     sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
@@ -748,9 +781,53 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       addons: fd.getAll("a").map(Number),
     };
   }
+  const optionOrder = ["sugar level", "gula", "beans", "milk option", "ice level", "espresso"];
+  const optionRank = (group: Opt) => {
+    const index = optionOrder.indexOf(group.name.trim().toLowerCase());
+    return index < 0 ? optionOrder.length : index;
+  };
+  const list = new Intl.ListFormat("id-ID");
+  const legend = (name: string) => '<legend class="mb-1 text-sm font-semibold">' + esc(name) + '</legend>';
+  const priceTag = (price: number | undefined) => price
+    ? '<span class="ml-auto whitespace-nowrap text-xs text-stone-600 tabular-nums">+' + rp.format(price) + '</span>'
+    : "";
+
   function refreshItemPrice() {
-    $("is-qty").textContent = String(editing.qty);
-    $("is-price").textContent = rp.format(unit(readItemForm()) * editing.qty);
+    const line = readItemForm();
+    const item = itemById(line.id)!;
+    const missing = item.options.filter((_, i) => !line.opts[i]);
+    $("is-qty").textContent = String(line.qty);
+    $("is-required").textContent = missing.length ? "Pilih " + list.format(missing.map((g) => g.name)) + "." : "";
+    $("is-from").hidden = missing.length === 0;
+    const estimate = { ...line, opts: line.opts.map((choice, i) => choice || defaultChoice(item.options[i]!)) };
+    $("is-price").textContent = rp.format(unit(estimate) * line.qty);
+    $<HTMLButtonElement>("is-submit").disabled = optionError(item, line.opts) !== null;
+    itemForm.querySelector<HTMLButtonElement>('[data-step="-1"]')!.disabled = line.qty <= 1;
+    itemForm.querySelector<HTMLButtonElement>('[data-step="1"]')!.disabled = line.qty >= MAX_QTY;
+  }
+
+  function renderGroup(group: Opt, index: number, saved: string | undefined) {
+    if (group.choices.length === 1) {
+      const choice = group.choices[0]!;
+      const price = group.extra?.[choice];
+      const hidden = `<input type="hidden" name="o${index}" value="${esc(choice)}">`;
+      if (!price) return hidden;
+      return `<fieldset>${legend(group.name)}${hidden}
+        <p class="flex min-h-11 items-center justify-between gap-2 border-b border-stone-200 px-1.5 text-sm">
+          <span>${esc(choice)}</span>${priceTag(price)}
+        </p></fieldset>`;
+    }
+
+    const segmented = ["sugar level", "gula", "ice level"].includes(group.name.toLowerCase())
+      && group.choices.length <= 3 && !group.extra;
+    const layout = segmented ? "racikan-segments" : "racikan-list";
+    const choices = group.choices.map((choice) => `<label class="racikan-option">
+      <input type="radio" class="sr-only" name="o${index}" value="${esc(choice)}" required ${choice === saved ? "checked" : ""}>
+      <span class="racikan-mark" aria-hidden="true"></span>
+      <span class="min-w-0 wrap-anywhere">${esc(choice)}</span>
+      ${priceTag(group.extra?.[choice])}
+    </label>`).join("");
+    return `<fieldset>${legend(group.name)}<div class="${layout}">${choices}</div></fieldset>`;
   }
 
   function openItem(id: number, index: number | null = null) {
@@ -765,34 +842,25 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     $("is-title").textContent = m.name;
     $("is-desc").textContent = m.description ?? "";
     $("is-desc").hidden = !m.description;
-    $("is-cta").textContent = line ? "Simpan" : "Tambah";
+    $("is-cta").textContent = line ? "Simpan perubahan" : "Tambah ke keranjang";
     const groups = m.options
-      .map(
-        (g, gi) => `<fieldset>
-          <legend class="mb-2.5 text-sm font-semibold">${esc(g.name)}</legend>
-          <div class="flex flex-wrap gap-2">${g.choices
-            .map(
-              (c) =>
-                `<label class="chip"><input type="radio" class="sr-only" name="o${gi}" value="${esc(c)}" required ${c === (line && g.choices.includes(line.opts[gi]) ? line.opts[gi] : defaultChoice(g)) ? "checked" : ""}>${esc(c)}${g.extra?.[c] ? `<span class="opacity-60">+${short(g.extra[c])}</span>` : ""}</label>`,
-            )
-            .join("")}</div>
-        </fieldset>`,
-      )
+      .map((group, index) => ({ group, index }))
+      .sort((a, b) => optionRank(a.group) - optionRank(b.group))
+      .map(({ group, index }) => renderGroup(group, index, line?.opts[index]))
       .join("");
     const menuAddons = addonsOf(m);
     const extras = menuAddons.length
       ? `<fieldset>
-          <legend class="mb-2.5 text-sm font-semibold">Add on <span class="font-normal text-stone-400">· opsional</span></legend>
-          <div class="flex flex-wrap gap-2">${menuAddons
-            .map(
-              (a) =>
-                `<label class="chip"><input type="checkbox" class="sr-only" name="a" value="${a.id}" ${line?.addons.includes(a.id) ? "checked" : ""}>${esc(a.name)}<span class="opacity-60">+${short(a.price)}</span></label>`,
-            )
-            .join("")}</div>
+          <legend class="mb-1 text-sm font-semibold">Tambahan <span class="ml-1 text-xs font-normal text-stone-600">Opsional</span></legend>
+          <div class="racikan-list">${menuAddons.map((a) => `<label class="racikan-option">
+            <input type="checkbox" class="sr-only" name="a" value="${a.id}" ${line?.addons.includes(a.id) ? "checked" : ""}>
+            <span class="racikan-mark" aria-hidden="true"></span>
+            <span class="min-w-0 wrap-anywhere">${esc(a.name)}</span>${priceTag(a.price)}
+          </label>`).join("")}</div>
         </fieldset>`
       : "";
     $("is-body").innerHTML = groups + extras;
-    $("is-body").hidden = !(groups + extras);
+    $("is-body").hidden = !$("is-body").querySelector("fieldset");
     refreshItemPrice();
     itemSheet.showModal();
     itemSheet.scrollTop = 0;
@@ -808,6 +876,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   itemForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const line = readItemForm();
+    if (optionError(itemById(line.id)!, line.opts)) return;
     const fromCart = editing.index !== null;
     if (fromCart) cart.splice(editing.index!, 1);
     addLine(line);

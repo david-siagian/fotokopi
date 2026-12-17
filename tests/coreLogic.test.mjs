@@ -18,7 +18,7 @@ registerHooks({
 
 const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { dayState, orderState } = await import("../src/lib/orderHours.ts");
-const { defaultChoice, optionError, repriceEdit, startingPrice } = await import("../src/lib/menuOptions.ts");
+const { defaultChoice, editedVariant, optionError, optionExtra, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
 
 test("isIsoDate and shiftDate handle calendar edges accurately", () => {
   assert.equal(isIsoDate("2026-12-16"), true);
@@ -74,6 +74,33 @@ test("menuOptions picks cheapest default, validates sold-out choices, and preser
   const catalogItem = { id: 1, price: 20000, options: [beansGroup] };
   assert.equal(repriceEdit(oldRow, catalogItem, ["House Blend"]), null);
   assert.deepEqual(repriceEdit(oldRow, catalogItem, ["Premium"]), { itemPrice: 22000, optionExtra: 5000 });
+});
+
+test("paid menu options retain their price when staff saves the menu", async () => {
+  const { parseOptions, optionsToText } = await import("../src/lib/menuOptionText.ts");
+  const input = "Espresso: Normal Shot, +1 Shot (+7000), +2 Shot (+14000)\nMilk Option: Regular Milk, Almond Milk (+7000)";
+  const groups = parseOptions(input);
+  assert.equal(optionsToText(groups), input);
+  assert.equal(optionExtra(groups, ["+2 Shot", "Almond Milk"]), 21_000);
+  assert.match(parseOptions("Espresso: +1 Shot (+7.000)"), /rupiah/);
+  assert.match(parseOptions("Espresso: +1 Shot (+7000), +1 Shot (+5000)"), /dua kali/);
+});
+
+test("adding recipe groups preserves missing historical selections and prices", () => {
+  const options = [
+    { name: "Sugars", choices: ["Normal Sugar", "No Sugar"] },
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } },
+    { name: "Beans", choices: ["Standar", "Blueberry Waves"], extra: { "Blueberry Waves": 12000 } },
+  ];
+  const item = { id: 2, name: "Es Kopi Josjis", price: 20000, options };
+  const old = { menuItemId: 2, variant: "Blueberry Waves", itemPrice: 30000, optionExtra: 10000 };
+  const saved = savedVariantChoices(old.variant, options);
+  assert.deepEqual(saved, ["", "", "Blueberry Waves"]);
+  assert.match(optionError(item, saved), /Pilih/);
+  assert.equal(optionError(item, saved, saved), null);
+  assert.equal(editedVariant(old.variant, saved, saved), old.variant);
+  assert.equal(repriceEdit(old, item, saved), null);
+  assert.equal(repriceEdit(old, item, ["No Sugar", "Normal Shot", "Blueberry Waves"]), null);
 });
 
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {
