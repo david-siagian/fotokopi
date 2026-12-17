@@ -18,7 +18,7 @@ registerHooks({
 
 const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { dayState, orderState } = await import("../src/lib/orderHours.ts");
-const { defaultChoice, optionError, repriceEdit, startingPrice } = await import("../src/lib/menuOptions.ts");
+const { defaultChoice, editedVariant, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
 
 test("isIsoDate and shiftDate handle calendar edges accurately", () => {
   assert.equal(isIsoDate("2026-12-16"), true);
@@ -104,6 +104,23 @@ test("menu variant fields preserve group order and optional surcharges", async (
   assert.deepEqual(readMenuVariantForm(form), []);
   form.delete("variant_editor_ready");
   assert.match(readMenuVariantForm(form), /Muat ulang/);
+});
+
+test("adding recipe groups preserves missing historical selections and prices", () => {
+  const options = [
+    { name: "Sugars", choices: ["Normal Sugar", "No Sugar"] },
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } },
+    { name: "Beans", choices: ["Standar", "Blueberry Waves"], extra: { "Blueberry Waves": 12000 } },
+  ];
+  const item = { id: 2, name: "Es Kopi Josjis", price: 20000, options };
+  const old = { menuItemId: 2, variant: "Blueberry Waves", itemPrice: 30000, optionExtra: 10000 };
+  const saved = savedVariantChoices(old.variant, options);
+  assert.deepEqual(saved, ["", "", "Blueberry Waves"]);
+  assert.match(optionError(item, saved), /Pilih/);
+  assert.equal(optionError(item, saved, saved), null);
+  assert.equal(editedVariant(old.variant, saved, saved), old.variant);
+  assert.equal(repriceEdit(old, item, saved), null);
+  assert.equal(repriceEdit(old, item, ["No Sugar", "Normal Shot", "Blueberry Waves"]), null);
 });
 
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {
