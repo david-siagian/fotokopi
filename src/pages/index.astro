@@ -313,13 +313,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   <!-- Lembar pilih varian / add on -->
   <dialog id="item-sheet" class="sheet" aria-labelledby="is-title">
     <form id="item-form" class="flex flex-col">
-      <header class="sticky top-0 z-20 flex items-center gap-3 border-b border-stone-200 bg-white py-2 pr-2 pl-4">
-        <img id="is-photo" alt="" width="320" height="320" hidden class="size-11 shrink-0 rounded-lg object-cover" />
-        <div class="min-w-0 flex-1">
-          <h2 id="is-title" class="text-lg font-semibold leading-tight tracking-tight"></h2>
-          <p id="is-desc" class="mt-0.5 text-xs/4 text-stone-600"></p>
+      <header class="relative border-b border-stone-200 px-4 pt-4 pb-3">
+        <img id="is-photo" alt="" width="320" height="320" hidden class="mx-auto mb-3 aspect-square w-[min(14rem,calc(100%_-_5rem))] rounded-2xl object-contain" />
+        <div class="pr-10">
+          <h2 id="is-title" class="text-xl font-semibold leading-tight tracking-tight"></h2>
+          <p id="is-desc" class="mt-1 text-sm text-stone-600"></p>
         </div>
-        <button type="button" data-close class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-stone-600 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-maroon-700 dark:focus-visible:outline-maroon-200" aria-label="Tutup">
+        <button type="button" data-close class="absolute top-2 right-2 grid size-11 cursor-pointer place-items-center rounded-full text-stone-600 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-maroon-700 dark:focus-visible:outline-maroon-200" aria-label="Tutup">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
         </button>
       </header>
