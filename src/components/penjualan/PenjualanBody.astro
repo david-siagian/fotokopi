@@ -11,6 +11,8 @@ import { getDb } from "../../db/client";
 import { addonDistribution, getActiveAddons, getActiveMenu, getExpenseTotalByDate, getSalesByDate, itemDistribution } from "../../db/queries";
 import { number, percent, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
 
+import { savedVariantChoices } from "../../lib/menuOptions";
+
 interface Props {
   date: string;
 }
@@ -41,7 +43,7 @@ const editData = Object.fromEntries(
       buyerName: r.buyerName,
       menuItemId: r.menuItemId,
       itemName: r.itemName,
-      variant: r.variant,
+      options: savedVariantChoices(r.variant, menu.find((m) => m.id === r.menuItemId)?.options ?? []),
       qty: r.qty,
       notes: r.notes ?? "",
       saleDate: r.saleDate,

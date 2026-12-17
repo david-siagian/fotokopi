@@ -18,7 +18,7 @@ registerHooks({
 
 const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { dayState, orderState } = await import("../src/lib/orderHours.ts");
-const { defaultChoice, optionError, repriceEdit, startingPrice } = await import("../src/lib/menuOptions.ts");
+const { defaultChoice, editedVariant, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
 
 test("isIsoDate and shiftDate handle calendar edges accurately", () => {
   assert.equal(isIsoDate("2026-12-16"), true);
@@ -74,6 +74,53 @@ test("menuOptions picks cheapest default, validates sold-out choices, and preser
   const catalogItem = { id: 1, price: 20000, options: [beansGroup] };
   assert.equal(repriceEdit(oldRow, catalogItem, ["House Blend"]), null);
   assert.deepEqual(repriceEdit(oldRow, catalogItem, ["Premium"]), { itemPrice: 22000, optionExtra: 5000 });
+});
+
+test("menu variant fields preserve group order and optional surcharges", async () => {
+  const { readMenuVariantForm } = await import("../src/lib/menuVariantForm.ts");
+  const form = new FormData();
+  form.set("variant_editor_ready", "1");
+  form.append("variant_group", "4");
+  form.append("variant_group", "1");
+  form.set("variant_group_name_4", " Espresso ");
+  form.set("variant_group_name_1", "Gula");
+  for (const [name, price] of [["Normal Shot", ""], ["+1 Shot", "7000"], ["+2 Shot", "14000"]]) {
+    form.append("variant_choice_name_4", name);
+    form.append("variant_choice_price_4", price);
+  }
+  form.append("variant_choice_name_1", "Kurang gula");
+  form.append("variant_choice_price_1", "0");
+
+  assert.deepEqual(readMenuVariantForm(form), [
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot", "+2 Shot"], extra: { "+1 Shot": 7000, "+2 Shot": 14000 } },
+    { name: "Gula", choices: ["Kurang gula"] },
+  ]);
+  form.set("variant_group_name_1", "Beans");
+  assert.match(readMenuVariantForm(form), /bagian Beans/);
+  form.set("variant_group_name_1", "Gula");
+  form.set("variant_choice_price_1", "-1");
+  assert.match(readMenuVariantForm(form), /Rp0/);
+  form.delete("variant_group");
+  assert.deepEqual(readMenuVariantForm(form), []);
+  form.delete("variant_editor_ready");
+  assert.match(readMenuVariantForm(form), /Muat ulang/);
+});
+
+test("adding recipe groups preserves missing historical selections and prices", () => {
+  const options = [
+    { name: "Sugars", choices: ["Normal Sugar", "No Sugar"] },
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } },
+    { name: "Beans", choices: ["Standar", "Blueberry Waves"], extra: { "Blueberry Waves": 12000 } },
+  ];
+  const item = { id: 2, name: "Es Kopi Josjis", price: 20000, options };
+  const old = { menuItemId: 2, variant: "Blueberry Waves", itemPrice: 30000, optionExtra: 10000 };
+  const saved = savedVariantChoices(old.variant, options);
+  assert.deepEqual(saved, ["", "", "Blueberry Waves"]);
+  assert.match(optionError(item, saved), /Pilih/);
+  assert.equal(optionError(item, saved, saved), null);
+  assert.equal(editedVariant(old.variant, saved, saved), old.variant);
+  assert.equal(repriceEdit(old, item, saved), null);
+  assert.equal(repriceEdit(old, item, ["No Sugar", "Normal Shot", "Blueberry Waves"]), null);
 });
 
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {

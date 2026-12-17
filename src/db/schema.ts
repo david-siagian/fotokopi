@@ -5,7 +5,7 @@ import { integer, primaryKey, real, sqliteTable, text, index } from "drizzle-orm
 export type MenuOptionGroup = {
   name: string;
   choices: string[];
-  /** Tambahan harga per pilihan (hanya grup Beans dari daftar beans). */
+  /** Tambahan harga per pilihan dalam rupiah. */
   extra?: Record<string, number>;
   /** Pilihan yang tersambung ke menu tapi sedang habis. */
   soldOut?: string[];
