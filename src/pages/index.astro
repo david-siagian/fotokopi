@@ -313,31 +313,31 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   <!-- Lembar pilih varian / add on -->
   <dialog id="item-sheet" class="sheet" aria-labelledby="is-title">
     <form id="item-form" class="flex flex-col">
-      <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
-      <div class="flex items-center gap-3 border-b border-stone-200 px-4 py-3">
+      <header class="sticky top-0 z-20 flex items-center gap-3 border-b border-stone-200 bg-white py-2 pr-2 pl-4">
+        <img id="is-photo" alt="" width="320" height="320" hidden class="size-11 shrink-0 rounded-lg object-cover" />
         <div class="min-w-0 flex-1">
-          <h2 id="is-title" class="text-xl font-semibold tracking-tight"></h2>
-          <p id="is-desc" class="mt-0.5 text-sm text-stone-600"></p>
+          <h2 id="is-title" class="text-lg font-semibold leading-tight tracking-tight"></h2>
+          <p id="is-desc" class="mt-0.5 text-xs/4 text-stone-600"></p>
         </div>
-        <img id="is-photo" alt="" width="320" height="320" hidden class="size-14 shrink-0 rounded-lg object-cover" />
         <button type="button" data-close class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-stone-600 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-maroon-700 dark:focus-visible:outline-maroon-200" aria-label="Tutup">
           <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d={closeIcon} /></svg>
         </button>
-      </div>
-      <div id="is-body" class="space-y-3.5 px-4 py-4"></div>
-      <div class="sticky bottom-0 space-y-2 border-t border-stone-200 bg-white px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div class="flex items-center justify-between gap-2">
-          <p id="is-required" class="min-w-0 text-xs text-stone-600" role="status"></p>
-          <div class="flex shrink-0 items-center rounded-full bg-stone-100" role="group" aria-label="Jumlah gelas">
-            <button type="button" data-step="-1" class="grid size-11 cursor-pointer place-items-center rounded-full text-xl hover:bg-stone-200 disabled:cursor-default disabled:text-stone-400" aria-label="Kurangi jumlah">−</button>
-            <span id="is-qty" class="w-6 text-center text-sm font-semibold tabular-nums" aria-live="polite">1</span>
-            <button type="button" data-step="1" class="grid size-11 cursor-pointer place-items-center rounded-full text-xl hover:bg-stone-200 disabled:cursor-default disabled:text-stone-400" aria-label="Tambah jumlah">+</button>
+      </header>
+      <div id="is-body" class="space-y-3 px-4 py-3.5"></div>
+      <footer class="sticky bottom-0 z-20 border-t border-stone-200 bg-white px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <p id="is-required" class="mb-1.5 text-xs text-stone-600 empty:hidden" role="status"></p>
+        <div class="flex items-stretch gap-2">
+          <div class="flex shrink-0 items-center rounded-xl bg-stone-100" role="group" aria-label="Jumlah gelas">
+            <button type="button" data-step="-1" class="grid size-11 cursor-pointer place-items-center rounded-xl text-xl hover:bg-stone-200 focus-visible:outline-2 disabled:cursor-default disabled:text-stone-400" aria-label="Kurangi jumlah">−</button>
+            <span id="is-qty" class="w-5 text-center text-sm font-semibold tabular-nums" aria-live="polite">1</span>
+            <button type="button" data-step="1" class="grid size-11 cursor-pointer place-items-center rounded-xl text-xl hover:bg-stone-200 focus-visible:outline-2 disabled:cursor-default disabled:text-stone-400" aria-label="Tambah jumlah">+</button>
           </div>
+          <button id="is-submit" type="submit" disabled aria-describedby="is-required" class="btn-primary flex min-h-12 min-w-0 flex-1 cursor-pointer flex-col gap-0 rounded-xl px-2 py-1.5 text-center text-[0.8125rem] leading-4 disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-600 disabled:opacity-100">
+            <span id="is-cta">Tambah ke keranjang</span>
+            <span class="text-xs leading-4 tabular-nums"><span id="is-from" hidden>Mulai </span><span id="is-price" aria-live="polite"></span></span>
+          </button>
         </div>
-        <button id="is-submit" type="submit" disabled aria-describedby="is-required" class="btn-primary min-h-12 w-full cursor-pointer flex-wrap justify-between rounded-xl px-3.5 text-sm disabled:cursor-default disabled:bg-stone-100 disabled:text-stone-600 disabled:opacity-100">
-          <span id="is-cta">Tambah ke keranjang</span><span class="whitespace-nowrap tabular-nums"><span id="is-from" hidden>Mulai </span><span id="is-price" aria-live="polite"></span></span>
-        </button>
-      </div>
+      </footer>
     </form>
   </dialog>
 
@@ -789,7 +789,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   const list = new Intl.ListFormat("id-ID");
   const legend = (name: string) => '<legend class="mb-1 text-sm font-semibold">' + esc(name) + '</legend>';
   const priceTag = (price: number | undefined) => price
-    ? '<span class="ml-auto whitespace-nowrap text-xs text-stone-600 tabular-nums">+' + rp.format(price) + '</span>'
+    ? '<span class="racikan-price text-xs text-stone-600 tabular-nums">+' + rp.format(price) + '</span>'
     : "";
 
   function refreshItemPrice() {
@@ -797,7 +797,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     const item = itemById(line.id)!;
     const missing = item.options.filter((_, i) => !line.opts[i]);
     $("is-qty").textContent = String(line.qty);
-    $("is-required").textContent = missing.length ? "Pilih " + list.format(missing.map((g) => g.name)) + "." : "";
+    $("is-required").textContent = missing.length > 2
+      ? "Lengkapi pilihan racikan."
+      : missing.length ? "Pilih " + list.format(missing.map((g) => g.name)) + "." : "";
     $("is-from").hidden = missing.length === 0;
     const estimate = { ...line, opts: line.opts.map((choice, i) => choice || defaultChoice(item.options[i]!)) };
     $("is-price").textContent = rp.format(unit(estimate) * line.qty);
@@ -818,12 +820,11 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </p></fieldset>`;
     }
 
-    const segmented = ["sugar level", "gula", "ice level"].includes(group.name.toLowerCase())
-      && group.choices.length <= 3 && !group.extra;
-    const layout = segmented ? "racikan-segments" : "racikan-list";
-    const choices = group.choices.map((choice) => `<label class="racikan-option">
+    const compact = group.choices.length <= 3 && group.choices.every((choice) => choice.length <= 20);
+    const layout = compact ? (group.choices.length === 2 ? "racikan-two" : "racikan-three") : "racikan-list";
+    const orderedChoices = [...group.choices].sort((a, b) => (group.extra?.[a] ?? 0) - (group.extra?.[b] ?? 0));
+    const choices = orderedChoices.map((choice) => `<label class="racikan-option">
       <input type="radio" class="sr-only" name="o${index}" value="${esc(choice)}" required ${choice === saved ? "checked" : ""}>
-      <span class="racikan-mark" aria-hidden="true"></span>
       <span class="min-w-0 wrap-anywhere">${esc(choice)}</span>
       ${priceTag(group.extra?.[choice])}
     </label>`).join("");
