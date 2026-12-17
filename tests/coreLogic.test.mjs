@@ -76,6 +76,36 @@ test("menuOptions picks cheapest default, validates sold-out choices, and preser
   assert.deepEqual(repriceEdit(oldRow, catalogItem, ["Premium"]), { itemPrice: 22000, optionExtra: 5000 });
 });
 
+test("menu variant fields preserve group order and optional surcharges", async () => {
+  const { readMenuVariantForm } = await import("../src/lib/menuVariantForm.ts");
+  const form = new FormData();
+  form.set("variant_editor_ready", "1");
+  form.append("variant_group", "4");
+  form.append("variant_group", "1");
+  form.set("variant_group_name_4", " Espresso ");
+  form.set("variant_group_name_1", "Gula");
+  for (const [name, price] of [["Normal Shot", ""], ["+1 Shot", "7000"], ["+2 Shot", "14000"]]) {
+    form.append("variant_choice_name_4", name);
+    form.append("variant_choice_price_4", price);
+  }
+  form.append("variant_choice_name_1", "Kurang gula");
+  form.append("variant_choice_price_1", "0");
+
+  assert.deepEqual(readMenuVariantForm(form), [
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot", "+2 Shot"], extra: { "+1 Shot": 7000, "+2 Shot": 14000 } },
+    { name: "Gula", choices: ["Kurang gula"] },
+  ]);
+  form.set("variant_group_name_1", "Beans");
+  assert.match(readMenuVariantForm(form), /bagian Beans/);
+  form.set("variant_group_name_1", "Gula");
+  form.set("variant_choice_price_1", "-1");
+  assert.match(readMenuVariantForm(form), /Rp0/);
+  form.delete("variant_group");
+  assert.deepEqual(readMenuVariantForm(form), []);
+  form.delete("variant_editor_ready");
+  assert.match(readMenuVariantForm(form), /Muat ulang/);
+});
+
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {
   let qris;
   try {
