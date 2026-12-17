@@ -259,12 +259,30 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
               {batchOrders.length} pemesan · {batchCups} cup ▾
             </span>
           </summary>
-          <ol class="divide-y divide-stone-100 border-t border-black/5">
+          <div role="search" aria-label={`Cari pemesan ${dayWords[d]}`} data-buyer-search hidden class="px-5 pb-3">
+            <div class="relative">
+              <input
+                type="text"
+                inputmode="search"
+                autocomplete="off"
+                maxlength="80"
+                class="input min-h-11 pr-[5rem]"
+                placeholder="Cari nama pemesan"
+                aria-label="Cari nama pemesan"
+                aria-controls={`public-orders-${d}`}
+                data-buyer-query
+              />
+              <button type="button" data-clear-buyer-query hidden class="absolute inset-y-0 right-0 cursor-pointer rounded-xl px-3 text-sm font-medium text-maroon-700 hover:bg-stone-50 focus-visible:outline-2" aria-label="Hapus pencarian nama">Hapus</button>
+            </div>
+            <p data-buyer-empty hidden class="mt-3 text-sm text-stone-600">Nama pemesan tidak ditemukan.</p>
+            <p data-buyer-result-count role="status" class="sr-only"></p>
+          </div>
+          <ol id={`public-orders-${d}`} class="divide-y divide-stone-100 border-t border-black/5">
             {batchOrders.map((o, i) => (
               <li class="px-5 py-2.5 text-sm">
                 <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1">
                   <span class="w-5 shrink-0 text-stone-400 tabular-nums">{i + 1}</span>
-                  <span class="wrap-anywhere font-medium">{o.buyerName}</span>
+                  <span data-public-buyer class="wrap-anywhere font-medium">{o.buyerName}</span>
                   <span class:list={[
                     "justify-self-end rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
                     o.ready ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-stone-700",
@@ -560,6 +578,46 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   };
   const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
   const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
+
+  // Pencarian nama hanya menyaring daftar publik yang sudah ditampilkan.
+  const normalizeName = (value: string) => value.normalize().trim().replace(/\s+/g, " ").toLowerCase();
+  const publicSearches = [...document.querySelectorAll<HTMLElement>("[data-buyer-search]")].map((panel) => {
+    const input = panel.querySelector<HTMLInputElement>("[data-buyer-query]")!;
+    const clear = panel.querySelector<HTMLButtonElement>("[data-clear-buyer-query]")!;
+    const empty = panel.querySelector<HTMLElement>("[data-buyer-empty]")!;
+    const status = panel.querySelector<HTMLElement>("[data-buyer-result-count]")!;
+    const orderList = document.getElementById(input.getAttribute("aria-controls")!)!;
+    const orders = [...orderList.querySelectorAll<HTMLElement>("[data-public-buyer]")].map((label) => ({
+      name: normalizeName(label.textContent ?? ""),
+      row: label.closest("li")!,
+    }));
+    return { panel, input, clear, empty, status, orders };
+  });
+
+  function filterPublicOrders(value: string) {
+    const query = normalizeName(value);
+    for (const { input, clear, empty, status, orders } of publicSearches) {
+      if (input.value !== value) input.value = value;
+      let visible = 0;
+      for (const order of orders) {
+        const match = order.name.includes(query);
+        order.row.hidden = !match;
+        if (match) visible++;
+      }
+      clear.hidden = !value;
+      empty.hidden = !query || visible > 0;
+      status.textContent = query ? (visible ? visible + " pemesan ditemukan." : "Nama pemesan tidak ditemukan.") : "";
+    }
+  }
+
+  for (const { panel, input, clear } of publicSearches) {
+    panel.hidden = false;
+    input.addEventListener("input", () => filterPublicOrders(input.value));
+    clear.addEventListener("click", () => {
+      filterPublicOrders("");
+      input.focus();
+    });
+  }
 
   // ---------- Keranjang (disimpan di sessionStorage agar tidak hilang saat validasi gagal) ----------
   let cart: Line[] = [];
