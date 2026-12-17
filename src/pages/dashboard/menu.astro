@@ -9,27 +9,12 @@ import BeanFields from "../../components/menu/BeanFields.astro";
 import AddonPicker from "../../components/menu/AddonPicker.astro";
 import { rupiah } from "../../lib/format";
 import { getDb } from "../../db/client";
-import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes, type MenuOptionGroup } from "../../db/schema";
+import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes } from "../../db/schema";
 import { BEANS_GROUP } from "../../lib/menuOptions";
+import { optionsToText, parseOptions } from "../../lib/menuOptionText";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 
 const db = getDb();
-
-/** "Penyajian: Hot, Iced" per baris → [{ name: "Penyajian", choices: ["Hot", "Iced"] }] */
-function parseOptions(text: string): MenuOptionGroup[] | string {
-  const groups: MenuOptionGroup[] = [];
-  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
-    const idx = line.indexOf(":");
-    if (idx < 1) return `Format pilihan salah: "${line}". Gunakan "Nama: pilihan1, pilihan2".`;
-    const name = line.slice(0, idx).trim();
-    if (name.toLowerCase() === BEANS_GROUP.toLowerCase()) return "Hapus baris Beans dari pilihan varian. Beans sekarang dicentang di bawahnya.";
-    const choices = line.slice(idx + 1).split(",").map((c) => c.trim()).filter(Boolean);
-    if (!choices.length) return `Pilihan untuk "${name}" kosong.`;
-    groups.push({ name, choices: [...new Set(choices)] });
-  }
-  return groups;
-}
-const optionsToText = (g: MenuOptionGroup[]) => g.map((o) => `${o.name}: ${o.choices.join(", ")}`).join("\n");
 
 const MenuInput = z.object({
   name: z.string().trim().min(1, "Nama menu wajib diisi").max(80),
@@ -286,7 +271,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
       </div>
       <div>
         <label class="label" for="new-opt">Pilihan varian <span class="font-normal text-stone-400">(opsional, satu grup per baris)</span></label>
-        <textarea class="input font-mono text-xs" id="new-opt" name="options" rows="2" placeholder="Penyajian: Hot, Iced"></textarea>
+        <textarea class="input font-mono text-xs" id="new-opt" name="options" rows="2" placeholder="Espresso: Normal Shot, +1 Shot (+7000)"></textarea>
       </div>
       <BeanPicker beans={beanList} picked={new Set()} />
       <AddonPicker addons={addonList} picked={new Set(addonList.filter((a) => a.isActive).map((a) => a.id))} />
@@ -341,7 +326,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
             <label class="label" for={`m-opt-${m.id}`}>
               Pilihan varian <span class="font-normal text-stone-400">(satu grup per baris)</span>
             </label>
-            <textarea class="input font-mono text-xs" id={`m-opt-${m.id}`} name="options" rows="2" placeholder="Penyajian: Hot, Iced">{optionsToText(m.options)}</textarea>
+            <textarea class="input font-mono text-xs" id={`m-opt-${m.id}`} name="options" rows="2" placeholder="Espresso: Normal Shot, +1 Shot (+7000)">{optionsToText(m.options)}</textarea>
           </div>
           <BeanPicker beans={beanList} picked={beansOf(m.id)} />
           <AddonPicker addons={addonList} picked={addonsOfMenu(m.id)} />

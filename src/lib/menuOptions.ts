@@ -24,7 +24,7 @@ export const isSoldOut = (item: { options: MenuOptionGroup[] }) => item.options.
  * `keep`: varian lama yang boleh dipertahankan saat edit walau pilihannya sudah tidak ada.
  */
 export function optionError(item: { name: string; options: MenuOptionGroup[] }, chosen: string[], keep?: string[]): string | null {
-  const i = item.options.findIndex((g, gi) => !g.choices.includes(chosen[gi]) && !(keep && keep[gi] && keep[gi] === chosen[gi]));
+  const i = item.options.findIndex((g, gi) => !g.choices.includes(chosen[gi]) && !(keep && keep[gi] === chosen[gi]));
   if (i < 0) return null;
   const g = item.options[i];
   const c = chosen[i];
@@ -34,10 +34,24 @@ export function optionError(item: { name: string; options: MenuOptionGroup[] }, 
   return `${c} ${why}. Pilih ${g.name.toLowerCase()} lain untuk ${item.name}.`;
 }
 
-/** Bagian varian lama per grup pilihan, atau [] bila jumlah grupnya sudah tidak sama. */
-export function variantParts(variant: string | null, groups: number): string[] {
-  const parts = (variant ?? "").split(" · ");
-  return variant && parts.length === groups ? parts : [];
+/** Cocokkan pilihan tersimpan saat grup baru ditambahkan. Pilihan ambigu tetap perlu diperiksa. */
+export function alignOptionChoices(groups: MenuOptionGroup[], choices: string[]): string[] {
+  if (groups.length === choices.length) return choices;
+  const has = (group: MenuOptionGroup, choice: string) =>
+    group.choices.includes(choice) || group.soldOut?.includes(choice);
+  return groups.map((group) => {
+    const matches = choices.filter((choice) => has(group, choice) && groups.filter((g) => has(g, choice)).length === 1);
+    return matches.length === 1 ? matches[0]! : "";
+  });
+}
+
+export const savedVariantChoices = (variant: string | null, groups: MenuOptionGroup[]) =>
+  alignOptionChoices(groups, variant ? variant.split(" · ") : []);
+
+/** Simpan bentuk lama bila staf hanya mengubah data lain pada pesanan. */
+export function editedVariant(variant: string | null, chosen: string[], saved: string[]): string | null {
+  if (chosen.every((value, i) => value === saved[i])) return variant;
+  return chosen.filter(Boolean).join(" · ") || null;
 }
 
 type PricedRow = { menuItemId: number | null; variant: string | null; itemPrice: number; optionExtra: number };
@@ -49,8 +63,15 @@ type PricedRow = { menuItemId: number | null; variant: string | null; itemPrice:
 export function repriceEdit(row: PricedRow, item: { id: number; price: number; options: MenuOptionGroup[] }, chosen: string[]) {
   const extra = optionExtra(item.options, chosen);
   if (item.id !== row.menuItemId) return { itemPrice: item.price + extra, optionExtra: extra };
-  const old = variantParts(row.variant, item.options.length);
-  if (!item.options.some((g, i) => g.extra && chosen[i] !== old[i])) return null;
+  const old = savedVariantChoices(row.variant, item.options);
+  const changedPrice = item.options.some((group, i) => {
+    const before = old[i];
+    const after = chosen[i];
+    if (!group.extra || before === after) return false;
+    // Mengisi varian gratis yang sebelumnya kosong tidak mengubah biaya beans lama.
+    return !!group.extra[after] || !!group.extra[before] || (!!before && !group.choices.includes(before));
+  });
+  if (!changedPrice) return null;
   return { itemPrice: row.itemPrice - row.optionExtra + extra, optionExtra: extra };
 }
 
