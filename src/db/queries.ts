@@ -468,3 +468,29 @@ export async function countCups(db: Db, date: string): Promise<number> {
   const [row] = await db.select({ n: sql<number>`coalesce(sum(${sales.qty}), 0)` }).from(sales).where(and(eq(sales.saleDate, date), isNull(sales.cancelledAt)));
   return Number(row?.n ?? 0);
 }
+
+/**
+ * Pesanan online (dari halaman publik) yang masuk setelah baris `sinceId`, untuk notifikasi admin.
+ * Satu entri = satu pembeli (nama sama dalam satu kali kirim digabung); `maxId` adalah baris
+ * terbaru yang pernah ada, dipakai sebagai patokan polling berikutnya.
+ */
+export async function getNewOnlineOrders(db: Db, sinceId: number) {
+  const [[mx], rows] = await db.batch([
+    db.select({ id: sql<number>`coalesce(max(${sales.id}), 0)` }).from(sales).where(eq(sales.source, "order")),
+    db
+      .select({ id: sales.id, buyerName: sales.buyerName, itemName: sales.itemName, qty: sales.qty, saleDate: sales.saleDate, createdAt: sales.createdAt })
+      .from(sales)
+      .where(and(eq(sales.source, "order"), sql`${sales.id} > ${sinceId}`, isNull(sales.cancelledAt)))
+      .orderBy(asc(sales.id))
+      .limit(200),
+  ]);
+  const byBuyer = new Map<string, { buyer: string; cups: number; items: string[]; saleDate: string; firstAt: number }>();
+  for (const r of rows) {
+    const key = `${r.saleDate}|${r.buyerName.trim().toLowerCase()}|${Math.floor(r.createdAt.getTime() / 60_000)}`;
+    const g = byBuyer.get(key) ?? { buyer: r.buyerName, cups: 0, items: [], saleDate: r.saleDate, firstAt: r.createdAt.getTime() };
+    g.cups += r.qty;
+    g.items.push(r.qty > 1 ? `${r.qty}× ${r.itemName}` : r.itemName);
+    byBuyer.set(key, g);
+  }
+  return { maxId: mx?.id ?? 0, orders: [...byBuyer.values()] };
+}

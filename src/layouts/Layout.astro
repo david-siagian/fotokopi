@@ -8,6 +8,7 @@ import { todayWIB } from "../lib/format";
 import RupiahInput from "../components/RupiahInput.astro";
 import Sheet from "../components/Sheet.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
+import OrderNotify from "../components/OrderNotify.astro";
 
 interface Props {
   title: string;
@@ -55,6 +56,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon-64.png" type="image/png" sizes="64x64" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>{title} · Fotokopi</title>
     <meta name="description" content={ogDesc} />
     <meta property="og:type" content="website" />
@@ -114,9 +116,18 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                 ))}
               </nav>
               <div class="ml-auto flex shrink-0 items-center gap-1">
+                <OrderNotify />
                 <ThemeToggle />
-                <a href="/" class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-stone-500 transition hover:bg-black/5 hover:text-stone-900">
-                  Halaman pesan
+                <a
+                  href="/"
+                  aria-label="Halaman pesan"
+                  title="Halaman pesan"
+                  class="inline-flex size-10 items-center justify-center rounded-full text-sm font-medium whitespace-nowrap text-stone-500 transition hover:bg-black/5 hover:text-stone-900 xl:size-auto xl:h-10 xl:px-3"
+                >
+                  <svg viewBox="0 0 24 24" class="size-5 xl:hidden" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 9l1.5-5h13L20 9 M4 9v11h16V9 M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9 M10 20v-5h4v5"></path>
+                  </svg>
+                  <span class="hidden xl:inline">Halaman pesan</span>
                 </a>
                 <form method="post" action="/logout" class="flex items-center">
                   <button class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-stone-500 transition hover:bg-black/5 hover:text-stone-900" title={Astro.locals.user?.username}>
