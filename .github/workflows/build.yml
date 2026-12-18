@@ -1,171 +1,115 @@
-name: Build & Deploy
+name: Backup dan koreksi transaksi 124
 
-# main  → produksi: fotokopi.party (database fotokopi-db)
-# lain  → preview : <nama-branch>.fotokopi.party (database fotokopi-preview-db)
-#
-# Alur: check → (migrate-preview, semua branch kerja = semua branch selain main) → deploy
 on:
   push:
-    branches: ["**"]
-  workflow_dispatch:
-
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false
+    branches: [chore/koreksi-transaksi-124]
+    paths: [.github/workflows/build.yml]
 
 permissions:
   contents: read
 
-env:
-  ASTRO_TELEMETRY_DISABLED: "1"
-  WRANGLER_SEND_METRICS: "false"
+concurrency:
+  group: koreksi-transaksi-124
+  cancel-in-progress: false
 
 jobs:
-  check:
+  koreksi:
+    if: github.actor == 'vianbas' && github.ref_name == 'chore/koreksi-transaksi-124'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - name: Type check
-        run: npm run check
-
-      - name: Unit tests
-        run: npm test
-
-  # Database preview dipakai bersama semua branch, jadi migrasinya diserialkan lintas branch
-  # lewat grup concurrency `preview-db`: dua branch kerja tidak boleh migrasi bersamaan.
-  # Grup ini hanya mengunci job migrasi (bukan seluruh build), jadi antriannya singkat.
-  # Backup sebelum migrasi; kalau backup gagal, migrasi dan deploy tidak dijalankan.
-  migrate-preview:
-    needs: check
-    if: github.ref_name != 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: preview-db
-      cancel-in-progress: false
+    timeout-minutes: 8
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
     steps:
-      - name: Migrate skipped
-        if: env.CLOUDFLARE_API_TOKEN == ''
-        run: echo "::notice::Secret CLOUDFLARE_API_TOKEN belum diisi, migrasi preview dilewati."
-
       - uses: actions/checkout@v4
-        if: env.CLOUDFLARE_API_TOKEN != ''
-
       - uses: actions/setup-node@v4
-        if: env.CLOUDFLARE_API_TOKEN != ''
         with:
           node-version: 22
           cache: npm
-
       - run: npm ci
-        if: env.CLOUDFLARE_API_TOKEN != ''
 
-      - name: Backup database (fotokopi-preview-db)
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - name: Backup database produksi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           mkdir -p backup
-          npx wrangler d1 time-travel info fotokopi-preview-db --config wrangler.jsonc --env preview || echo "::notice::Info Time Travel tidak terbaca."
-          npx wrangler d1 export fotokopi-preview-db --config wrangler.jsonc --env preview --remote --output "backup/fotokopi-preview-db-$(date -u +%Y%m%dT%H%MZ)-${GITHUB_SHA::7}.sql"
+          npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --output backup/fotokopi-db-sebelum-koreksi-124.sql
+          test -s backup/fotokopi-db-sebelum-koreksi-124.sql
 
-      - name: Upload backup (fotokopi-preview-db)
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - name: Simpan artefak backup
         uses: actions/upload-artifact@v4
         with:
-          name: backup-fotokopi-preview-db-${{ github.sha }}
-          path: backup
-          retention-days: 14
-          if-no-files-found: error
-
-      - name: Migrate database (fotokopi-preview-db)
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npm run db:migrate:preview
-
-  deploy:
-    needs: [check, migrate-preview]
-    # migrate-preview boleh dilewati (branch lain / main), tapi tidak boleh gagal atau dibatalkan.
-    if: >-
-      always() &&
-      needs.check.result == 'success' &&
-      (needs.migrate-preview.result == 'success' || needs.migrate-preview.result == 'skipped')
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      # Jika secret belum diisi, workflow tetap build saja dan melewati deploy.
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      BRANCH: ${{ github.ref_name }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Upload build output
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ github.sha }}
-          path: dist
-          retention-days: 7
-
-      - name: Deploy skipped
-        if: env.CLOUDFLARE_API_TOKEN == ''
-        run: echo "::notice::Secret CLOUDFLARE_API_TOKEN belum diisi, deploy dilewati (build saja)."
-
-      # ---------- main → produksi ----------
-      # Backup sebelum migrasi; kalau backup gagal, migrasi dan deploy tidak dijalankan.
-      - name: Backup database (fotokopi-db)
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name == 'main'
-        run: |
-          mkdir -p backup
-          npx wrangler d1 time-travel info fotokopi-db --config wrangler.jsonc || echo "::notice::Info Time Travel tidak terbaca."
-          npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --output "backup/fotokopi-db-$(date -u +%Y%m%dT%H%MZ)-${GITHUB_SHA::7}.sql"
-
-      - name: Upload backup (fotokopi-db)
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name == 'main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: backup-fotokopi-db-${{ github.sha }}
-          path: backup
+          name: backup-fotokopi-db-sebelum-koreksi-124
+          path: backup/fotokopi-db-sebelum-koreksi-124.sql
           retention-days: 90
           if-no-files-found: error
 
-      - name: Migrate database (fotokopi-db)
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name == 'main'
-        run: npm run db:migrate:remote
-
-      - name: Deploy production
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name == 'main'
+      - name: Pindahkan Blueberry Waves dan verifikasi transaksi 124
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          echo "Production: https://fotokopi.party"
-          npx wrangler deploy
+          set -euo pipefail
+          query() {
+            npx wrangler d1 execute fotokopi-db --config wrangler.jsonc --remote --json --command "$1"
+          }
 
-      # ---------- branch lain → preview ----------
-      # Migrasi database preview ada di job migrate-preview (semua branch selain main).
-      - name: Deploy preview
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name != 'main'
-        run: |
-          # Alias hanya boleh huruf kecil, angka, dan minus; dibatasi 50 karakter agar muat dalam batas 63 karakter label DNS.
-          NAME=$(echo "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-50 | sed -E 's/-+$//')
-          echo "Preview: https://${NAME}.fotokopi.party"
-          # Keterangan deployment = baris pertama pesan commit (maks. 100 karakter).
-          MSG=$(git log -1 --format=%s | cut -c1-100)
-          npx wrangler preview --name "$NAME" --message "$MSG"
+          cat > verify.sql <<'SQL'
+          SELECT s.*, COALESCE((
+            SELECT json_group_array(json_object('id', a.id, 'name', a.addon_name, 'price', a.addon_price))
+            FROM sale_addons AS a WHERE a.sale_id = s.id
+          ), '[]') AS addons_snapshot
+          FROM sales AS s WHERE s.id = 124;
+          SQL
+          query "$(cat verify.sql)" > before.json
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          const row = JSON.parse(readFileSync("before.json", "utf8"))[0]?.results[0];
+          const addons = JSON.parse(row?.addons_snapshot ?? "[]");
+          if (row?.id !== 124 || row.buyer_name !== "Putra" || row.sale_date !== "2026-12-16"
+            || row.item_name !== "Es Kopi Josjis" || row.cancelled_at !== null || row.qty !== 1
+            || (row.variant ?? "").trim() !== "" || row.item_price !== 20000 || row.option_extra !== 0
+            || addons.length !== 1 || addons[0].name !== "Blueberry Waves (untuk Americano & Es Kopi Josjis)"
+            || addons[0].price !== 10000) {
+            throw new Error("Kondisi awal transaksi 124 tidak sesuai. Koreksi dihentikan.");
+          }
+          console.log("Kondisi awal transaksi 124 cocok dengan total Rp30.000.");
+          JS
+
+          cat > apply.sql <<'SQL'
+          UPDATE sales
+          SET variant = 'Blueberry Waves', item_price = 30000, option_extra = 10000
+          WHERE id = 124 AND buyer_name = 'Putra' AND sale_date = '2026-12-16'
+            AND item_name = 'Es Kopi Josjis' AND cancelled_at IS NULL AND qty = 1
+            AND trim(coalesce(variant, '')) = '' AND item_price = 20000 AND option_extra = 0
+            AND (SELECT count(*) FROM sale_addons WHERE sale_id = 124) = 1
+            AND EXISTS (
+              SELECT 1 FROM sale_addons WHERE sale_id = 124 AND addon_price = 10000
+                AND addon_name = 'Blueberry Waves (untuk Americano & Es Kopi Josjis)'
+            );
+
+          DELETE FROM sale_addons
+          WHERE sale_id = 124 AND addon_price = 10000
+            AND addon_name = 'Blueberry Waves (untuk Americano & Es Kopi Josjis)'
+            AND (SELECT count(*) FROM sale_addons WHERE sale_id = 124) = 1
+            AND EXISTS (
+              SELECT 1 FROM sales
+              WHERE id = 124 AND buyer_name = 'Putra' AND sale_date = '2026-12-16'
+                AND item_name = 'Es Kopi Josjis' AND cancelled_at IS NULL AND qty = 1
+                AND variant = 'Blueberry Waves' AND item_price = 30000 AND option_extra = 10000
+            );
+          SQL
+
+          query "$(cat apply.sql verify.sql)" > after.json
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import { isDeepStrictEqual } from "node:util";
+          const [update, remove, verify] = JSON.parse(readFileSync("after.json", "utf8"));
+          const before = JSON.parse(readFileSync("before.json", "utf8"))[0].results[0];
+          const expected = { ...before, variant: "Blueberry Waves", item_price: 30000, option_extra: 10000, addons_snapshot: "[]" };
+          if (!update?.success || !remove?.success || update.meta.changes !== 1 || remove.meta.changes !== 1
+            || !verify?.success || !isDeepStrictEqual(verify.results, [expected])) {
+            throw new Error("Koreksi transaksi 124 belum terverifikasi. Periksa hasil secara baca saja sebelum mencoba lagi.");
+          }
+          console.log("Transaksi 124: varian Blueberry Waves, add-on kosong, total Rp30.000. Kolom transaksi lain tetap sama.");
+          JS
