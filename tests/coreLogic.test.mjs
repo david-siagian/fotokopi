@@ -143,3 +143,36 @@ test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes ar
   const svg = qris.qrisSvg(25000, 'QRIS "Kedai" <Test>');
   assert.ok(svg.includes('aria-label="QRIS &quot;Kedai&quot; &lt;Test&gt;"'), "SVG aria-label must be escaped");
 });
+
+test("shared recipes inherit prices and keep menu options and legacy recipes distinct", async () => {
+  const { getSharedAssignment, parseSharedVariants, preserveSharedSources, seedSharedVariants, sharedOptions } =
+    await import("../src/lib/sharedVariants.ts");
+  const espresso = {
+    name: "Espresso",
+    choices: ["Normal Shot", "+1 Shot", "+2 Shot"],
+    extra: { "+1 Shot": 7000, "+2 Shot": 14000 },
+  };
+  const ice = { name: "Ice Level", choices: ["Normal Ice", "No Ice"] };
+  const legacyMilk = { name: "Susu", choices: ["Regular Milk", "Oat Milk"], extra: { "Oat Milk": 9000 } };
+  const milk = { name: "Milk Option", choices: ["Regular Milk", "Oat Milk"], extra: { "Oat Milk": 5000 } };
+  const josjis = { id: 2, name: "Es Kopi Josjis", options: [ice, espresso, milk] };
+  const americano = { id: 3, name: "Americano", options: [espresso, legacyMilk] };
+  const dirtyLatte = { id: 1, name: "Dirty Latte", options: [] };
+  const config = seedSharedVariants([dirtyLatte, josjis, americano]);
+
+  assert.deepEqual(parseSharedVariants(JSON.stringify(config)), config);
+  assert.deepEqual(sharedOptions(josjis, config), josjis.options);
+  assert.deepEqual(sharedOptions(americano, config)[0].choices, ["Normal Shot", "+1 Shot"]);
+
+  config.groups.espresso[1].price = 8000;
+  config.groups.espresso[2].name = "Double Shot";
+  assert.deepEqual(getSharedAssignment(config, dirtyLatte, "espresso"), { enabled: false, choices: [0, 1] });
+  assert.equal(sharedOptions(americano, config)[0].extra["+1 Shot"], 8000);
+  assert.equal(sharedOptions(josjis, config)[1].extra["Double Shot"], 14000);
+  assert.deepEqual(sharedOptions(americano, config)[1], legacyMilk);
+
+  config.menus[josjis.id].espresso.enabled = false;
+  assert.deepEqual(sharedOptions(josjis, config), [ice, milk]);
+  assert.deepEqual(preserveSharedSources(josjis, [ice], config), [ice, espresso, milk]);
+  assert.deepEqual(sharedOptions(josjis), [ice, espresso, milk]);
+});
