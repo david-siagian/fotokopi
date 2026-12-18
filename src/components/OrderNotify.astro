@@ -134,6 +134,24 @@
     }
   });
 
+  // Keluar dari dasbor = hentikan notifikasi di perangkat ini (langganan dicabut sebelum sesi dihapus),
+  // supaya perangkat bersama tidak terus menerima pesanan setelah admin keluar.
+  let leaving = false;
+  document.addEventListener(
+    "submit",
+    async (e) => {
+      const f = e.target as HTMLFormElement;
+      if (leaving || !f.matches('form[action="/logout"]')) return;
+      e.preventDefault();
+      leaving = true;
+      write(KEY, "0");
+      pushOn = false;
+      if (pushOk) await Promise.race([unsubscribe().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+      f.requestSubmit();
+    },
+    true,
+  );
+
   // Pulihkan status: aktif hanya bila izin masih diberikan dan langganan benar-benar ada.
   async function restore() {
     if (pushOk && read(KEY) === "1" && Notification.permission === "granted") {
