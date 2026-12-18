@@ -15,7 +15,10 @@ const OrderInput = z.object({
  * Memproses form pemesanan publik. Mengembalikan pesan flash untuk ditampilkan setelah redirect,
  * atau null bila permintaan diabaikan diam-diam (bot yang mengisi honeypot).
  */
-export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | null> {
+/** Hasil pemesanan; `lines` (ringkasan menu per baris) hanya untuk notifikasi admin, tidak ikut ke cookie flash. */
+export type OrderResult = Flash & { lines?: string[] };
+
+export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResult | null> {
   // Honeypot: bot mengisi kolom tersembunyi ini.
   if (String(form.get("website") ?? "") !== "") return null;
 
@@ -135,5 +138,8 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<Flash | n
   }
 
   const amount = lines.reduce((s, l) => s + (l.item.price + l.extra + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
-  return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.`, amount };
+  const summary = lines.map(
+    (l) => `${l.qty}× ${l.item.name}${l.variant ? ` (${l.variant})` : ""}${l.addons.length ? ` + ${l.addons.map((a) => a.name).join(", ")}` : ""}`,
+  );
+  return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.`, amount, lines: summary };
 }
