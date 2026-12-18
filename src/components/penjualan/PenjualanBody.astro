@@ -370,8 +370,8 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
       <fieldset>
         <legend class="label">Status</legend>
         <div class="flex flex-wrap gap-2">
-          <label class="chip"><input type="checkbox" name="paid" value="1" class="sr-only" /> Sudah bayar</label>
-          <label class="chip"><input type="checkbox" name="ready" value="1" class="sr-only" /> Sudah siap</label>
+          <label class="chip-ok"><input type="checkbox" name="paid" value="1" class="sr-only" /> Lunas</label>
+          <label class="chip-ok"><input type="checkbox" name="ready" value="1" class="sr-only" /> Siap</label>
         </div>
       </fieldset>
       <div class="sticky bottom-0 -mx-4 flex items-center justify-end border-t border-black/5 bg-white/90 px-4 backdrop-blur pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">

@@ -146,6 +146,11 @@
   @apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-stone-200 bg-white px-4 text-sm font-medium text-stone-700 transition select-none hover:border-stone-300 active:scale-95 has-checked:border-stone-900 has-checked:bg-stone-900 has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-maroon-200;
 }
 
+/* Chip status (Lunas/Siap): hijau saat dicentang, seperti tombol di tab Pesanan. */
+@utility chip-ok {
+  @apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-stone-200 bg-white px-4 text-sm font-medium text-stone-700 transition select-none hover:border-stone-300 active:scale-95 has-checked:border-emerald-700 has-checked:bg-emerald-700 has-checked:text-snow has-focus-visible:ring-2 has-focus-visible:ring-emerald-200;
+}
+
 dialog.sheet {
   position: fixed;
   inset: auto 0 0 0;
