@@ -1,0 +1,262 @@
+---
+import { asc, eq } from "drizzle-orm";
+import Layout from "../../layouts/Layout.astro";
+import { getDb } from "../../db/client";
+import { addons, menuAddons, menuItems } from "../../db/schema";
+import { loadSharedVariants, saveSharedVariants } from "../../db/sharedVariants";
+import { setFlash, takeFlash } from "../../lib/flash";
+import { rupiah } from "../../lib/format";
+import {
+  getSharedAssignment, seedSharedVariants, sharedChoiceAddon, sharedChoiceSchema, SHARED_GROUP_NAMES, SHARED_GROUPS,
+  type SharedAssignment, type SharedGroupKey,
+} from "../../lib/sharedVariants";
+
+const db = getDb();
+const [menus, stored] = await Promise.all([
+  db.select({ id: menuItems.id, name: menuItems.name, options: menuItems.options, isActive: menuItems.isActive })
+    .from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
+  loadSharedVariants(db),
+]);
+const config = stored.config ?? seedSharedVariants(menus);
+const key = SHARED_GROUPS.find((group) => group === Astro.url.searchParams.get("grup")) ?? "espresso";
+const selectedMenu = menus.find((menu) => String(menu.id) === Astro.url.searchParams.get("menu"));
+const priceView = !selectedMenu && Astro.url.searchParams.get("tampilan") === "harga";
+const groupName = SHARED_GROUP_NAMES[key];
+const choices = config.groups[key];
+const pathFor = (group: SharedGroupKey, viewPrices = priceView, showMenu = !!selectedMenu) =>
+  "/dashboard/varian?" + new URLSearchParams({
+    grup: group,
+    ...(showMenu && selectedMenu ? { menu: String(selectedMenu.id) } : viewPrices ? { tampilan: "harga" } : {}),
+  });
+const targets = (selectedMenu ? [selectedMenu] : menus).map((menu) => ({ menu, assignment: getSharedAssignment(config, menu, key) }));
+const editable = targets.flatMap(({ menu, assignment }) => assignment ? [{ menu, assignment }] : []);
+const chosenId = (menuId: number) => "pilihan-" + menuId;
+const description = selectedMenu ? "Pilih racikan yang tersedia untuk minuman ini." : "Atur pilihan racikan untuk beberapa menu sekaligus.";
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const fail = (message: string) => {
+    setFlash(Astro.cookies, { type: "error", message });
+    return Astro.redirect(pathFor(key));
+  };
+  if (form.get("revision") !== String(config.revision)) {
+    return fail("Varian sudah diperbarui. Periksa pilihan terbaru sebelum menyimpan ulang.");
+  }
+
+  if (priceView) {
+    const names = form.getAll("choice_name");
+    const prices = form.getAll("choice_price");
+    if (names.length !== choices.length || prices.length !== choices.length) return fail("Lengkapi nama dan harga setiap pilihan.");
+    const next = [];
+    for (const [index, name] of names.entries()) {
+      const price = prices[index];
+      if (typeof price !== "string" || !/^\d+$/.test(price)) return fail("Isi tambahan harga dalam rupiah. Gunakan 0 jika sudah termasuk.");
+      const checked = sharedChoiceSchema.safeParse({ name, price: Number(price) });
+      if (!checked.success) return fail("Gunakan nama pilihan yang singkat dan harga antara Rp0 dan Rp10.000.000.");
+      next.push(checked.data);
+    }
+    if (new Set(next.map((choice) => choice.name.toLowerCase())).size !== next.length) {
+      return fail("Setiap pilihan dalam grup perlu nama yang berbeda.");
+    }
+    config.groups[key] = next;
+  } else {
+    const submitted = form.getAll("menu_id");
+    const valid = new Map(editable.map((target) => [String(target.menu.id), target]));
+    const enabled = new Set(form.getAll("enabled"));
+    if (!submitted.length || new Set(submitted).size !== submitted.length ||
+        submitted.some((id) => typeof id !== "string" || !valid.has(id)) ||
+        [...enabled].some((id) => !submitted.includes(id))) return fail("Muat ulang halaman untuk melihat daftar menu terbaru.");
+    const activeAddons = key === "sugar" ? [] : await db.select({ menuId: menuAddons.menuItemId, name: addons.name })
+      .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true));
+    const updates: { id: number; assignment: SharedAssignment }[] = [];
+    for (const id of submitted) {
+      const { menu, assignment } = valid.get(String(id))!;
+      const on = enabled.has(id);
+      const indices = form.getAll(chosenId(menu.id));
+      if (indices.some((index) => typeof index !== "string" || !/^\d+$/.test(index) || !choices[Number(index)])) {
+        return fail("Pilihan racikan tidak valid. Muat ulang sebelum menyimpan.");
+      }
+      const selected = [...new Set(indices.map(Number))];
+      if (on && !selected.length) return fail(`Pilih minimal satu opsi ${groupName} untuk ${menu.name}, atau matikan grupnya.`);
+      const duplicate = on && activeAddons.find((addon) => addon.menuId === menu.id && selected.some((index) =>
+        (!assignment.enabled || !assignment.choices.includes(index)) &&
+        sharedChoiceAddon(key, index) === addon.name.trim().toLowerCase()
+      ));
+      if (duplicate) {
+        return fail("Lepas add-on " + duplicate.name + " dari " + menu.name + " di Ubah Menu sebelum mengaktifkan pilihan yang sama.");
+      }
+      updates.push({ id: menu.id, assignment: { ...assignment, enabled: on, choices: on ? selected : assignment.choices } });
+    }
+    for (const { id, assignment } of updates) (config.menus[id] ??= {})[key] = assignment;
+  }
+  if (!(await saveSharedVariants(db, stored.raw, config))) {
+    return fail("Ada perubahan varian dari sesi lain. Periksa isian terbaru sebelum menyimpan ulang.");
+  }
+  setFlash(Astro.cookies, { type: "success", message: priceView ? "Nama dan harga varian tersimpan." : "Pilihan menu tersimpan." });
+  return Astro.redirect(pathFor(key));
+}
+
+const flash = takeFlash(Astro.cookies);
+const activeCount = editable.filter(({ assignment }) => assignment.enabled).length;
+const optionCounts = choices.map((_, index) => editable.filter(({ assignment }) => assignment.enabled && assignment.choices.includes(index)).length);
+const initialOption = optionCounts.findIndex((count) => count > 0 && count < activeCount);
+const tabClasses = "btn-secondary min-h-11 px-3 text-sm aria-[current=page]:border-maroon-700 aria-[current=page]:bg-maroon-50 aria-[current=page]:text-maroon-700 dark:aria-[current=page]:text-maroon-200";
+const menuLabel = (name: string, active: boolean) => active ? name : `${name} (nonaktif)`;
+---
+
+<Layout title={selectedMenu ? `Racikan ${selectedMenu.name}` : "Varian"} flash={flash}>
+  <section class="mx-auto max-w-xl pb-5">
+    <a class="btn-secondary mb-4 min-h-11 px-3 text-sm" href="/dashboard/menu">Kembali ke Menu</a>
+    <h1 class="min-w-0 text-2xl font-semibold tracking-tight">{selectedMenu ? selectedMenu.name : "Varian"}</h1>
+    <p class="mt-1 text-sm text-stone-600">{description}</p>
+    {selectedMenu && (
+      <a class="btn-secondary mt-3 min-h-11 px-3 text-sm" href={pathFor(key, true, false)}>Lihat nama dan harga</a>
+    )}
+
+    <nav class="mt-5 grid grid-cols-3 gap-1.5" aria-label="Grup varian">
+      {SHARED_GROUPS.map((group) => (
+        <a class:list={[tabClasses, "min-w-0 justify-center px-2 text-center"]} aria-current={group === key ? "page" : undefined} href={pathFor(group)}>
+          {SHARED_GROUP_NAMES[group]}
+        </a>
+      ))}
+    </nav>
+    {!selectedMenu && (
+      <nav class="mt-3 grid grid-cols-2 gap-1 rounded-2xl bg-stone-100 p-1" aria-label="Pengaturan varian">
+        <a href={pathFor(key, false)} aria-current={!priceView ? "page" : undefined} class:list={[tabClasses, "justify-center px-2"]}>Pilih menu</a>
+        <a href={pathFor(key, true)} aria-current={priceView ? "page" : undefined} class:list={[tabClasses, "justify-center px-2"]}>Nama &amp; harga</a>
+      </nav>
+    )}
+
+    {priceView ? (
+      <form method="post" data-native class="mt-4 space-y-4">
+        <input type="hidden" name="revision" value={config.revision} />
+        <p class="text-sm text-stone-600">Harga ini berlaku untuk pesanan baru pada semua menu yang memakai pilihan tersebut.</p>
+        <div class="card space-y-3 p-3">
+          <div class="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-2 text-xs font-medium text-stone-600" aria-hidden="true">
+            <span>Nama pilihan</span><span>Tambahan (Rp)</span>
+          </div>
+          {choices.map((choice) => (
+            <div class="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-2">
+              <input class="input min-h-11 min-w-0 px-2.5" name="choice_name" aria-label={`Nama pilihan ${choice.name}`} value={choice.name} required maxlength="80" />
+              <input class="input min-h-11 min-w-0 px-2.5 text-right tabular-nums" name="choice_price" aria-label={`Tambahan harga ${choice.name}`} type="text" data-rupiah inputmode="numeric" value={choice.price} required />
+            </div>
+          ))}
+        </div>
+        <button class="btn-primary min-h-11 w-full" type="submit">Simpan varian</button>
+      </form>
+    ) : targets.length === 0 ? (
+      <p class="card mt-4 p-4 text-sm text-stone-600">Belum ada menu. Tambahkan menu dulu untuk mengatur pilihan racikan.</p>
+    ) : (
+      <form method="post" data-native data-variant-assignments class="mt-4 space-y-2.5">
+        <input type="hidden" name="revision" value={config.revision} />
+        {editable.map(({ menu }) => <input type="hidden" name="menu_id" value={menu.id} />)}
+        <details class="card overflow-hidden" open={!!selectedMenu || activeCount === 0}>
+          <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+            <span class="min-w-0">
+              <span class="block font-semibold">Grup {groupName}</span>
+              <span class="text-xs text-stone-600" data-enabled-count>Aktif di {activeCount} menu</span>
+            </span>
+            <span aria-hidden="true" class="text-stone-500">⌄</span>
+          </summary>
+          <div class="divide-y divide-stone-100 border-t border-stone-100 px-4">
+            {editable.length > 1 && (
+              <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-semibold" hidden data-bulk-control>
+                Semua menu
+                <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" data-enable-all />
+              </label>
+            )}
+            {targets.map(({ menu, assignment }) => (
+              assignment ? (
+                <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm">
+                  <span class="min-w-0 wrap-anywhere">{menuLabel(menu.name, menu.isActive)}</span>
+                  <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name="enabled" value={menu.id} checked={assignment.enabled} data-enable={menu.id} />
+                </label>
+              ) : (
+                <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
+                  <span>{menuLabel(menu.name, menu.isActive)}</span>
+                  <span class="text-right text-xs text-stone-600">Memakai varian lokal</span>
+                </div>
+              )
+            ))}
+          </div>
+        </details>
+
+        {choices.map((choice, index) => (
+          <details class="card overflow-hidden" open={!!selectedMenu || index === initialOption}>
+            <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+              <span class="min-w-0">
+                <span class="block font-semibold wrap-anywhere">{choice.name}</span>
+                <span class="text-xs text-stone-600" data-option-count={index}>Tersedia di {optionCounts[index]} menu</span>
+              </span>
+              <span class="flex shrink-0 items-center gap-2 text-xs tabular-nums text-stone-600">
+                {choice.price > 0 ? `+${rupiah(choice.price)}` : "Termasuk"}
+                <span aria-hidden="true">⌄</span>
+              </span>
+            </summary>
+            {editable.length ? (
+              <div class="divide-y divide-stone-100 border-t border-stone-100 px-4">
+                {editable.map(({ menu, assignment }) => (
+                  <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm has-disabled:cursor-default has-disabled:text-stone-600">
+                    <span class="min-w-0 wrap-anywhere">
+                      {menuLabel(menu.name, menu.isActive)}
+                      <span class:list={["block text-xs text-stone-500", assignment.enabled && "hidden"]} data-group-off={menu.id}>Grup nonaktif</span>
+                    </span>
+                    <input type="checkbox" class="size-4 shrink-0 accent-maroon-700"
+                      name={chosenId(menu.id)} value={index} checked={assignment.choices.includes(index)}
+                      data-for-menu={menu.id} data-option={index} aria-label={`${choice.name} di ${menu.name}`} />
+                  </label>
+                ))}
+              </div>
+            ) : <p class="border-t border-stone-100 px-4 py-3 text-sm text-stone-600">Grup ini belum bisa dipakai pada menu yang dipilih.</p>}
+          </details>
+        ))}
+        <p class="text-sm text-red-800 dark:text-red-300" role="alert" data-variant-error hidden></p>
+        {editable.length > 0 && <button class="btn-primary mt-2 min-h-11 w-full" type="submit">Simpan pilihan menu</button>}
+      </form>
+    )}
+  </section>
+</Layout>
+
+<style>
+  h1 { overflow-wrap: anywhere; }
+</style>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("[data-variant-assignments]");
+  if (form) {
+    const enabled = [...form.querySelectorAll<HTMLInputElement>("[data-enable]")];
+    const options = [...form.querySelectorAll<HTMLInputElement>("[data-for-menu]")];
+    const hints = form.querySelectorAll<HTMLElement>("[data-group-off]");
+    const bulk = form.querySelector<HTMLInputElement>("[data-enable-all]");
+    const error = form.querySelector<HTMLElement>("[data-variant-error]")!;
+    const save = form.querySelector<HTMLButtonElement>("button[type=submit]");
+    const label = (box: HTMLInputElement) => box.labels?.[0]?.textContent?.trim() ?? "";
+
+    function sync() {
+      const active = new Set(enabled.filter((box) => box.checked).map((box) => box.value));
+      if (bulk) {
+        bulk.checked = active.size === enabled.length;
+        bulk.indeterminate = active.size > 0 && active.size < enabled.length;
+      }
+      for (const box of options) box.disabled = !active.has(box.dataset.forMenu!);
+      for (const hint of hints) hint.classList.toggle("hidden", active.has(hint.dataset.groupOff!));
+      form!.querySelector("[data-enabled-count]")!.textContent = `Aktif di ${active.size} menu`;
+      for (const total of form!.querySelectorAll<HTMLElement>("[data-option-count]")) {
+        const count = options.filter((box) => box.dataset.option === total.dataset.optionCount && box.checked && !box.disabled).length;
+        total.textContent = `Tersedia di ${count} menu`;
+      }
+      const missing = enabled.find((box) => box.checked && !options.some((choice) => choice.dataset.forMenu === box.value && choice.checked));
+      error.textContent = missing ? `Pilih minimal satu opsi untuk ${label(missing)}, atau matikan grupnya.` : "";
+      error.hidden = !missing;
+      if (save) save.disabled = Boolean(missing);
+    }
+
+    if (bulk) bulk.closest("label")!.hidden = false;
+    form.addEventListener("change", (event) => {
+      if (bulk && event.target === bulk) for (const box of enabled) box.checked = bulk.checked;
+      sync();
+    });
+    window.addEventListener("pageshow", sync);
+    sync();
+  }
+</script>

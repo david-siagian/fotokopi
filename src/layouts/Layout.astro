@@ -32,11 +32,12 @@ const more = [
   { href: "/dashboard/resep", label: "Resep", icon: "M6 3h9l3 3v15H6z M9 10h6 M9 14h6 M9 18h4" },
   { href: "/dashboard/pengaturan", label: "Pengaturan", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z" },
 ];
-const moreActive = more.some((m) => path.startsWith(m.href));
+const navPath = path === "/dashboard/varian" ? "/dashboard/menu" : path;
+const moreActive = more.some((m) => navPath.startsWith(m.href));
 // Angka kecil di menu Pesanan: jumlah pembeli hari ini yang pesanannya belum siap.
 const pending = !bare && Astro.locals.user ? (Astro.locals.pending ?? (await countPendingOrders(getDb(), todayWIB()))) : 0;
 const badge = (href: string) => (href === "/dashboard/pesanan" && pending > 0 ? pending : 0);
-const isActive = (href: string) => (href === "/dashboard" ? path === href || path === `${href}/` : path.startsWith(href));
+const isActive = (href: string) => (href === "/dashboard" ? path === href || path === `${href}/` : navPath.startsWith(href));
 ---
 
 <!doctype html>
@@ -75,8 +76,8 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       !bare && (
         <>
           <header class="sticky top-0 z-20 border-b border-black/5 bg-paper/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-            <div class="mx-auto flex h-14 max-w-7xl items-center gap-4 px-4 sm:px-6 xl:gap-6">
-              <a href="/dashboard/pesanan" class="flex shrink-0 items-center gap-2 text-lg font-bold tracking-tight text-maroon-700" aria-label="Fotokopi">
+            <div class="mx-auto flex h-14 max-w-7xl items-center gap-4 px-4 max-[359px]:gap-2 sm:px-6 xl:gap-6">
+              <a href="/dashboard/pesanan" class="flex shrink-0 items-center gap-2 text-lg font-bold tracking-tight text-maroon-700 max-[359px]:gap-1.5" aria-label="Fotokopi">
                 <img src="/logo-mark.png" alt="" width="38" height="32" class="h-8 w-auto" />
                 <span class="leading-none">Fotokopi</span>
               </a>
@@ -115,7 +116,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                   </a>
                 ))}
               </nav>
-              <div class="ml-auto flex shrink-0 items-center gap-1">
+              <div class="ml-auto flex shrink-0 items-center gap-1 max-[359px]:gap-0">
                 <OrderNotify />
                 <ThemeToggle />
                 <a
@@ -130,7 +131,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
                   <span class="hidden xl:inline">Halaman pesan</span>
                 </a>
                 <form method="post" action="/logout" class="flex items-center">
-                  <button class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-stone-500 transition hover:bg-black/5 hover:text-stone-900" title={Astro.locals.user?.username}>
+                  <button class="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-stone-500 transition hover:bg-black/5 hover:text-stone-900 max-[359px]:px-2" title={Astro.locals.user?.username}>
                     Keluar
                   </button>
                 </form>
