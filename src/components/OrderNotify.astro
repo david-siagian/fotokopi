@@ -1,8 +1,9 @@
 ---
-// Notifikasi pesanan online baru untuk admin yang sedang membuka dasbor (halaman mana pun).
-// Tiap 15 detik menanyakan /dashboard/pesanan-baru; pesanan baru memunculkan toast di layar
-// dan, bila tombol lonceng diaktifkan, bunyi + notifikasi sistem browser.
-// Tombol lonceng = komponen kustom (bukan kontrol bawaan); status disimpan di localStorage ("order-notify").
+// Notifikasi pesanan online baru untuk admin.
+// Tombol lonceng mengaktifkan Web Push di perangkat ini: server mengirim notifikasi ke perangkat
+// meski dasbor ditutup (service worker /sw.js). Selama push belum aktif, dasbor yang terbuka tetap
+// memunculkan toast tiap 15 detik lewat /dashboard/pesanan-baru.
+// Tombol lonceng = komponen kustom (bukan kontrol bawaan); pilihan disimpan di localStorage ("order-notify").
 ---
 
 <button
@@ -27,7 +28,7 @@
   const KEY = "order-notify";
   const LAST = "order-notify-last";
   const POLL_MS = 15_000;
-  const supported = "Notification" in window;
+  const pushOk = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const read = (k: string) => {
     try {
       return localStorage.getItem(k);
@@ -40,20 +41,20 @@
       localStorage.setItem(k, v);
     } catch {}
   };
-  const enabled = () => read(KEY) === "1" && (!supported || Notification.permission === "granted");
+  // true bila perangkat ini sudah berlangganan push (dipastikan saat halaman dimuat).
+  let pushOn = false;
 
   const toggle = document.querySelector<HTMLButtonElement>("[data-notify-toggle]");
   const box = document.querySelector<HTMLElement>("[data-notify-toasts]");
 
   function syncButton() {
     if (!toggle) return;
-    const on = enabled();
-    toggle.setAttribute("aria-pressed", String(on));
-    const label = on ? "Matikan notifikasi pesanan" : "Aktifkan notifikasi pesanan";
+    toggle.setAttribute("aria-pressed", String(pushOn));
+    const label = pushOn ? "Matikan notifikasi pesanan di perangkat ini" : "Aktifkan notifikasi pesanan di perangkat ini";
     toggle.setAttribute("aria-label", label);
     toggle.title = label;
-    toggle.querySelector("[data-bell-off]")?.classList.toggle("hidden", on);
-    toggle.querySelector("[data-bell-on]")?.classList.toggle("hidden", !on);
+    toggle.querySelector("[data-bell-off]")?.classList.toggle("hidden", pushOn);
+    toggle.querySelector("[data-bell-on]")?.classList.toggle("hidden", !pushOn);
   }
 
   function toast(title: string, body: string) {
@@ -61,8 +62,7 @@
     const el = document.createElement("a");
     el.href = "/dashboard/pesanan";
     el.setAttribute("data-replace", "");
-    el.className =
-      "pointer-events-auto w-full max-w-sm rounded-2xl bg-stone-900 px-4 py-3 text-sm text-white shadow-lg transition duration-300 -translate-y-2 opacity-0";
+    el.className = "pointer-events-auto w-full max-w-sm rounded-2xl bg-stone-900 px-4 py-3 text-sm text-white shadow-lg transition duration-300 -translate-y-2 opacity-0";
     const t = document.createElement("p");
     t.className = "font-semibold";
     t.textContent = title;
@@ -78,33 +78,76 @@
     }, 8000);
   }
 
-  type Order = { buyer: string; cups: number; items: string[] };
-  function announce(orders: Order[]) {
-    const title = orders.length === 1 ? `Pesanan baru dari ${orders[0].buyer}` : `${orders.length} pesanan baru`;
-    const body =
-      orders.length === 1
-        ? `${orders[0].cups} cup · ${orders[0].items.join(", ")}`
-        : orders
-            .slice(0, 3)
-            .map((o) => `${o.buyer} (${o.cups})`)
-            .join(", ") + (orders.length > 3 ? ", …" : "");
-    toast(title, body);
-    if (!enabled()) return;
-    new Audio("/sounds/pesanan-berhasil.mp3").play().catch(() => {});
-    if (supported && Notification.permission === "granted") {
-      try {
-        const n = new Notification(title, { body, icon: "/icon-192.png", tag: "pesanan-baru" });
-        n.onclick = () => {
-          window.focus();
-          location.assign("/dashboard/pesanan");
-        };
-      } catch {}
+  const keyBytes = (b64: string) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const send = (method: string, body: unknown) =>
+    fetch("/dashboard/push", { method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" }, credentials: "same-origin" });
+
+  async function subscribe(): Promise<boolean> {
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const r = await fetch("/dashboard/push", { credentials: "same-origin" });
+      if (!r.ok) return false;
+      const { publicKey } = (await r.json()) as { publicKey: string };
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+    }
+    // Selalu kirim ulang: menautkan perangkat ke admin yang sedang login.
+    return (await send("POST", sub.toJSON())).ok;
+  }
+
+  async function unsubscribe() {
+    const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) {
+      await send("DELETE", { endpoint: sub.endpoint }).catch(() => {});
+      await sub.unsubscribe().catch(() => {});
     }
   }
 
+  toggle?.addEventListener("click", async () => {
+    toggle.disabled = true;
+    try {
+      if (pushOn) {
+        await unsubscribe();
+        write(KEY, "0");
+        pushOn = false;
+      } else if (!pushOk) {
+        toast("Perangkat ini belum mendukung push", "Di iPhone/iPad: buka lewat Safari, pilih Bagikan → Tambah ke Layar Utama, lalu buka dari ikon itu.");
+      } else {
+        const perm = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+        if (perm !== "granted") {
+          toast("Notifikasi diblokir browser", "Izinkan notifikasi untuk situs ini di pengaturan browser, lalu ketuk lonceng lagi.");
+        } else if (await subscribe()) {
+          write(KEY, "1");
+          pushOn = true;
+          toast("Notifikasi aktif", "Perangkat ini akan diberi tahu setiap ada pesanan baru, meski dasbor ditutup.");
+        } else {
+          toast("Gagal mengaktifkan notifikasi", "Coba lagi sebentar lagi.");
+        }
+      }
+    } catch {
+      toast("Gagal mengaktifkan notifikasi", "Coba lagi sebentar lagi.");
+    } finally {
+      toggle.disabled = false;
+      syncButton();
+    }
+  });
+
+  // Pulihkan status: aktif hanya bila izin masih diberikan dan langganan benar-benar ada.
+  async function restore() {
+    if (pushOk && read(KEY) === "1" && Notification.permission === "granted") {
+      try {
+        pushOn = await subscribe();
+      } catch {}
+    }
+    syncButton();
+  }
+
+  type Order = { buyer: string; cups: number; items: string[] };
   let busy = false;
   async function poll() {
-    if (busy || document.visibilityState !== "visible") return;
+    if (busy || pushOn || document.visibilityState !== "visible") return;
     busy = true;
     try {
       const last = read(LAST);
@@ -114,7 +157,11 @@
       // Tab lain mungkin sudah memajukan patokan: umumkan hanya bila patokan belum bergeser.
       if (read(LAST) !== last) return;
       write(LAST, String(data.maxId));
-      if (data.orders.length) announce(data.orders);
+      const o = data.orders;
+      if (o.length) {
+        toast(o.length === 1 ? `Pesanan baru dari ${o[0].buyer}` : `${o.length} pesanan baru`, o.length === 1 ? `${o[0].cups} cup · ${o[0].items.join(", ")}` : o.slice(0, 3).map((x) => `${x.buyer} (${x.cups})`).join(", ") + (o.length > 3 ? ", …" : ""));
+        new Audio("/sounds/pesanan-berhasil.mp3").play().catch(() => {});
+      }
     } catch {
       // jaringan putus: coba lagi pada putaran berikutnya
     } finally {
@@ -122,24 +169,8 @@
     }
   }
 
-  toggle?.addEventListener("click", async () => {
-    if (enabled()) {
-      write(KEY, "0");
-    } else {
-      if (supported && Notification.permission === "default") await Notification.requestPermission().catch(() => {});
-      if (supported && Notification.permission === "denied") {
-        toast("Notifikasi diblokir browser", "Izinkan notifikasi untuk situs ini di pengaturan browser, lalu coba lagi.");
-      } else {
-        write(KEY, "1");
-        // Bunyi uji sekaligus membuka izin autoplay dari ketukan ini.
-        new Audio("/sounds/pesanan-berhasil.mp3").play().catch(() => {});
-      }
-    }
-    syncButton();
-  });
-
   syncButton();
-  poll();
+  restore().then(poll);
   setInterval(poll, POLL_MS);
   document.addEventListener("visibilitychange", poll);
 </script>

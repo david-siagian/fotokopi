@@ -5,6 +5,7 @@ import Sheet from "../components/Sheet.astro";
 import { getDb } from "../db/client";
 import { getPublicOrderPageData, groupOrders } from "../db/queries";
 import { handleOrderForm } from "../lib/orders";
+import { notifyAdmins } from "../lib/pushNotify";
 import { dayState, type OrderDay } from "../lib/orderHours";
 import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
 import { setFlash, takeFlash } from "../lib/flash";
@@ -18,6 +19,13 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const result = await handleOrderForm(db, form);
   if (result) setFlash(Astro.cookies, result);
+  // Kabari perangkat admin (push). Gagal kirim tidak boleh menggagalkan pesanan yang sudah tersimpan.
+  if (result?.type === "success") {
+    const cups = [...form.entries()].reduce((n, [k, v]) => (/^qty_\d+$/.test(k) ? n + Math.max(1, Math.floor(Number(v) || 1)) : n), 0);
+    const buyer = String(form.get("buyer_name") ?? "").trim().slice(0, 80);
+    const body = `${cups} cup${result.amount ? ` · ${rupiah(result.amount)}` : ""} · ${form.get("order_day") === "today" ? "hari ini" : "besok"}`;
+    await Promise.race([notifyAdmins(db, { title: `Pesanan baru dari ${buyer}`, body }).catch((e) => console.error("push", e)), new Promise((r) => setTimeout(r, 4000))]);
+  }
   // Kembali ke tab hari yang sama dengan pesanan tadi.
   return Astro.redirect(form.get("order_day") === "today" ? "/?hari=ini" : "/?hari=besok");
 }
