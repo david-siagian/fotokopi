@@ -38,11 +38,8 @@ const isToday = date === today;
     <button type="button" class="btn-primary hidden md:inline-flex" data-sheet-open="sale-sheet">+ Tambah Penjualan</button>
   </div>
 
-  <div class="mb-4 flex items-center gap-2">
-    {unpaid ? (
-      <a class="btn-secondary mr-auto" href="/dashboard" data-replace>‹ Harian</a>
-    ) : (
-  <form method="get" id="date-form" class="flex min-w-0 flex-1 items-center gap-2">
+  {!unpaid && (
+  <form method="get" id="date-form" class="mb-4 flex items-center gap-2">
     <a class="btn-secondary w-11 shrink-0 px-0 text-xl" href={`/dashboard?date=${shiftDate(date, -1)}`} data-replace aria-label="Hari sebelumnya">‹</a>
     <label class="sr-only" for="date">Pilih tanggal</label>
     <DateField class="min-w-0 flex-1 md:w-48 md:flex-none" id="date" name="date" value={date} max={maxDate} />
@@ -54,8 +51,7 @@ const isToday = date === today;
       aria-disabled={date >= maxDate ? "true" : undefined}>›</a
     >
   </form>
-    )}
-  </div>
+  )}
 
   <div class="stream">
     <div class="skel" aria-hidden="true">

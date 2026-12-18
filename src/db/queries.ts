@@ -20,6 +20,10 @@ export const getCancelledByDate = (db: Db, date: string) => salesByDate(db, date
 /** Semua penjualan aktif yang belum lunas, lintas tanggal (terlama dulu). */
 export const getUnpaidSales = (db: Db) => salesWhere(db, and(isNull(sales.cancelledAt), isNull(sales.paidAt)));
 
+/** Jumlah baris penjualan aktif yang belum lunas, semua tanggal. */
+export const getUnpaidCount = async (db: Db) =>
+  (await db.select({ n: sql<number>`count(*)` }).from(sales).where(and(isNull(sales.cancelledAt), isNull(sales.paidAt))))[0]?.n ?? 0;
+
 async function salesByDate(db: Db, date: string, cancelled: boolean): Promise<SaleRow[]> {
   return salesWhere(db, and(eq(sales.saleDate, date), cancelled ? isNotNull(sales.cancelledAt) : isNull(sales.cancelledAt)));
 }

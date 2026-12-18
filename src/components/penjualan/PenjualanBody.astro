@@ -8,7 +8,7 @@ import SaleSheet from "./SaleSheet.astro";
 import OptionSelect from "./OptionSelect.astro";
 import DateField from "../DateField.astro";
 import { getDb } from "../../db/client";
-import { addonDistribution, getActiveAddons, getActiveMenu, getExpenseTotalByDate, getSalesByDate, getUnpaidSales, itemDistribution } from "../../db/queries";
+import { addonDistribution, getActiveAddons, getActiveMenu, getExpenseTotalByDate, getSalesByDate, getUnpaidCount, getUnpaidSales, itemDistribution } from "../../db/queries";
 import { number, percent, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
 
 import { savedVariantChoices } from "../../lib/menuOptions";
@@ -23,11 +23,12 @@ const db = getDb();
 const today = todayWIB();
 // Pre-order boleh dicatat sampai besok.
 const maxDate = shiftDate(today, 1);
-const [rows, menu, addonList, capitalToday] = await Promise.all([
+const [rows, menu, addonList, capitalToday, unpaidCount] = await Promise.all([
   unpaid ? getUnpaidSales(db) : getSalesByDate(db, date),
   getActiveMenu(db, "staff"),
   getActiveAddons(db),
   getExpenseTotalByDate(db, date),
+  unpaid ? Promise.resolve(0) : getUnpaidCount(db),
 ]);
 const menusOf = (addonId: number) => menu.filter((m) => m.addonIds.includes(addonId)).map((m) => m.id).join(",");
 const distribution = itemDistribution(rows);
@@ -77,19 +78,33 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
   </section>
   )}
 
+  <div class="mb-3 flex items-center gap-2 overflow-x-auto pb-1">
+    {
+      [
+        { label: "Tanggal ini", href: `/dashboard?date=${date}`, active: !unpaid, count: unpaid ? null : rows.length },
+        { label: "Belum lunas", href: "/dashboard?filter=belum-lunas", active: unpaid, count: unpaid ? rows.length : unpaidCount },
+      ].map((f) => (
+        <a
+          href={f.href}
+          data-replace
+          class:list={[
+            "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition",
+            f.active ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-600 hover:border-stone-300",
+          ]}
+          aria-current={f.active ? "true" : undefined}
+        >
+          {f.label}
+          {f.count !== null && <span class:list={["tabular-nums", f.active ? "text-white/70" : "text-stone-400"]}>{f.count}</span>}
+        </a>
+      ))
+    }
+  </div>
+
   <div class="space-y-5">
     <section class="card overflow-hidden">
       <div class="flex items-center justify-between border-b border-black/5 px-4 py-3">
         <h2 class="card-title">Daftar Pembeli</h2>
-        <div class="flex items-center gap-3">
-          <span class="text-sm text-stone-500">{rows.length} baris</span>
-          <a
-            class:list={["min-h-9 px-3 text-sm", unpaid ? "btn-primary" : "btn-secondary"]}
-            href={unpaid ? "/dashboard" : "/dashboard?filter=belum-lunas"}
-            data-replace
-            aria-current={unpaid ? "true" : undefined}>Belum lunas</a
-          >
-        </div>
+        <span class="text-sm text-stone-500">{rows.length} baris</span>
       </div>
 
       {rows.length === 0 && <p class="px-4 py-10 text-center text-stone-500">{unpaid ? "Tidak ada penjualan yang belum lunas." : "Belum ada penjualan pada tanggal ini."}</p>}
