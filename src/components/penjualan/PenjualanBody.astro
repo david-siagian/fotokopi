@@ -8,7 +8,7 @@ import SaleSheet from "./SaleSheet.astro";
 import OptionSelect from "./OptionSelect.astro";
 import DateField from "../DateField.astro";
 import { getDb } from "../../db/client";
-import { addonDistribution, getActiveAddons, getActiveMenu, getExpenseTotalByDate, getSalesByDate, getUnpaidCount, getUnpaidSales, itemDistribution } from "../../db/queries";
+import { addonDistribution, getActiveAddons, getActiveMenu, getSalesByDate, getUnpaidCount, getUnpaidSales, itemDistribution } from "../../db/queries";
 import { number, percent, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
 
 import { savedVariantChoices } from "../../lib/menuOptions";
@@ -23,11 +23,10 @@ const db = getDb();
 const today = todayWIB();
 // Pre-order boleh dicatat sampai besok.
 const maxDate = shiftDate(today, 1);
-const [rows, menu, addonList, capitalToday, unpaidCount] = await Promise.all([
+const [rows, menu, addonList, unpaidCount] = await Promise.all([
   unpaid ? getUnpaidSales(db) : getSalesByDate(db, date),
   getActiveMenu(db, "staff"),
   getActiveAddons(db),
-  getExpenseTotalByDate(db, date),
   unpaid ? Promise.resolve(0) : getUnpaidCount(db),
 ]);
 const menusOf = (addonId: number) => menu.filter((m) => m.addonIds.includes(addonId)).map((m) => m.id).join(",");
@@ -61,20 +60,13 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
 
 <div data-stream-data>
   {unpaid ? (
-  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3">
     <StatCard label="Belum lunas" value={rupiah(unpaidTotal)} tone="negative" hint={`${rows.length} transaksi · ${buyers} pembeli`} />
   </section>
   ) : (
-  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+  <section class="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3">
     <StatCard label="Omzet" value={rupiah(revenue)} hint={unpaidTotal ? `${rows.length} transaksi · ${rupiah(unpaidTotal)} belum lunas` : `${rows.length} transaksi`} />
     <StatCard label="Cup terjual" value={number(cups)} hint={`${buyers} pembeli`} />
-    <StatCard label="Modal hari ini" value={rupiah(capitalToday)} />
-    <StatCard
-      label="Selisih hari ini"
-      value={rupiah(revenue - capitalToday)}
-      hint="Omzet − modal"
-      tone={revenue - capitalToday >= 0 ? "positive" : "negative"}
-    />
   </section>
   )}
 
