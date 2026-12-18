@@ -95,7 +95,7 @@ export function getSharedAssignment(config: SharedVariants, menu: VariantMenu, k
   return { enabled: true, choices, source: group.name };
 }
 
-export function seedSharedVariants(menus: VariantMenu[]): SharedVariants {
+export function seedSharedVariants(menus: readonly VariantMenu[]): SharedVariants {
   const groups = structuredClone(defaults);
   const ordered = [...menus.filter((menu) => isJosjis(menu.name)), ...menus.filter((menu) => !isJosjis(menu.name))];
   for (const key of SHARED_GROUPS) {
