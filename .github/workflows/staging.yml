@@ -54,10 +54,13 @@ jobs:
           $STG --file schema.sql
           # Isi diimpor per tabel, induk sebelum anak, supaya foreign key tidak menolak urutan impor.
           for TABLE in $(node scripts/table-order.mjs schema.sql); do
+            # Checkout staging tidak boleh mengirim notifikasi ke perangkat admin produksi.
+            if [ "$TABLE" = "push_subscriptions" ]; then continue; fi
             echo "Menyalin $TABLE"
             npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-schema --table "$TABLE" --output table.sql
             if grep -q "^INSERT" table.sql; then $STG --file table.sql; fi
           done
+          $STG --command "DELETE FROM settings WHERE key = 'vapid_keys'"
           rm -f schema.sql table.sql
 
       - name: Migrasi staging

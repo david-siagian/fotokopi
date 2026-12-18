@@ -2,6 +2,8 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm
 import type { Db } from "./client";
 import { addons, beans, capitalExpenses, menuAddons, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory, type MenuOptionGroup } from "./schema";
 import { BEANS_GROUP } from "../lib/menuOptions";
+import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type SharedVariants } from "../lib/sharedVariants";
+import { sharedVariantsQuery } from "./sharedVariants";
 import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
 
 export type SaleRow = typeof sales.$inferSelect & {
@@ -247,31 +249,22 @@ const menuBeansLinksQuery = (db: Db) =>
     .innerJoin(beans, eq(beans.id, menuBeans.beanId))
     .orderBy(asc(beans.sortOrder), asc(beans.name));
 
-/** Tempelkan grup Beans dan daftar addonIds ke tiap item menu tanpa query tambahan. */
-export function attachMenuRelations<T extends { id: number; options: MenuOptionGroup[] }>(
-  items: T[],
-  beanRows: BeanLinkRow[],
-  addonLinkRows: AddonLinkRow[],
-  audience: MenuAudience,
-): (T & { addonIds: number[] })[] {
+function attachMenuOptions<T extends { id: number; options: MenuOptionGroup[] }>(
+  items: T[], beanRows: BeanLinkRow[], audience: MenuAudience, shared?: SharedVariants,
+): T[] {
   const beansByMenu = new Map<number, BeanLinkRow[]>();
   for (const r of beanRows) {
     const list = beansByMenu.get(r.menuItemId) ?? [];
     list.push(r);
     beansByMenu.set(r.menuItemId, list);
   }
-  const addonsByMenu = new Map<number, number[]>();
-  for (const r of addonLinkRows) {
-    const list = addonsByMenu.get(r.menuItemId) ?? [];
-    list.push(r.addonId);
-    addonsByMenu.set(r.menuItemId, list);
-  }
   return items.map((m) => {
     const linked = beansByMenu.get(m.id);
+    const recipeOptions = sharedOptions(m, shared);
     const options =
       linked && linked.length > 0
         ? [
-            ...m.options,
+            ...recipeOptions,
             {
               name: BEANS_GROUP,
               choices: linked.filter((r) => audience === "staff" || r.available).map((r) => r.name),
@@ -279,26 +272,34 @@ export function attachMenuRelations<T extends { id: number; options: MenuOptionG
               soldOut: linked.filter((r) => !r.available).map((r) => r.name),
             },
           ]
-        : m.options;
-    return { ...m, options, addonIds: addonsByMenu.get(m.id) ?? [] };
+        : recipeOptions;
+    return { ...m, options };
   });
 }
 
-/** Tempelkan grup Beans (dari daftar beans) sebagai grup pilihan terakhir tiap menu. */
+/** Tempelkan opsi racikan, Beans, dan daftar addonIds tanpa query tambahan. */
+export function attachMenuRelations<T extends { id: number; options: MenuOptionGroup[] }>(
+  items: T[],
+  beanRows: BeanLinkRow[],
+  addonLinkRows: AddonLinkRow[],
+  audience: MenuAudience,
+  shared?: SharedVariants,
+): (T & { addonIds: number[] })[] {
+  const addonsByMenu = new Map<number, number[]>();
+  for (const r of addonLinkRows) {
+    const list = addonsByMenu.get(r.menuItemId) ?? [];
+    list.push(r.addonId);
+    addonsByMenu.set(r.menuItemId, list);
+  }
+  return attachMenuOptions(items, beanRows, audience, shared)
+    .map((item) => ({ ...item, addonIds: addonsByMenu.get(item.id) ?? [] }));
+}
+
+/** Opsi racikan dan Beans untuk input serta edit pesanan staf. */
 export async function withBeans<T extends { id: number; options: MenuOptionGroup[] }>(db: Db, items: T[], audience: MenuAudience): Promise<T[]> {
-  if (items.length === 0) return items;
-  const rows = await menuBeansLinksQuery(db);
-  return items.map((m) => {
-    const linked = rows.filter((r) => r.menuItemId === m.id);
-    if (linked.length === 0) return m;
-    const group: MenuOptionGroup = {
-      name: BEANS_GROUP,
-      choices: linked.filter((r) => audience === "staff" || r.available).map((r) => r.name),
-      extra: Object.fromEntries(linked.filter((r) => r.surcharge > 0).map((r) => [r.name, r.surcharge])),
-      soldOut: linked.filter((r) => !r.available).map((r) => r.name),
-    };
-    return { ...m, options: [...m.options, group] };
-  });
+  if (!items.length) return items;
+  const [beanRows, settingsRows] = await db.batch([menuBeansLinksQuery(db), sharedVariantsQuery(db)]);
+  return attachMenuOptions(items, beanRows, audience, parseSharedVariants(settingsRows[0]?.value));
 }
 
 /** Peta menu → id add on yang berlaku di menu itu. */
@@ -318,12 +319,13 @@ export async function withAddonIds<T extends { id: number }>(db: Db, items: T[])
 }
 
 export async function getActiveMenu(db: Db, audience: MenuAudience) {
-  const [items, beanRows, addonLinkRows] = await db.batch([
+  const [items, beanRows, addonLinkRows, settingRows] = await db.batch([
     activeMenuItemsQuery(db),
     menuBeansLinksQuery(db),
     db.select().from(menuAddons),
+    sharedVariantsQuery(db),
   ]);
-  return attachMenuRelations(items, beanRows, addonLinkRows, audience);
+  return attachMenuRelations(items, beanRows, addonLinkRows, audience, parseSharedVariants(settingRows[0]?.value));
 }
 
 export const getActiveAddons = (db: Db) =>
@@ -398,7 +400,8 @@ export async function getPublicOrderPageData(db: Db, todayDate: string, tomorrow
   });
   return {
     ...parseOrderSettings(settingRows),
-    menu: attachMenuRelations(items, beanRows, addonLinkRows, "public"),
+    menu: attachMenuRelations(items, beanRows, addonLinkRows, "public",
+      parseSharedVariants(settingRows.find((row) => row.key === SHARED_VARIANTS_SETTING)?.value)),
     addonList,
     rowsToday: salesRows.filter((r) => r.saleDate === todayDate).map(toSaleRow),
     rowsTomorrow: salesRows.filter((r) => r.saleDate === tomorrowDate).map(toSaleRow),
@@ -417,7 +420,8 @@ export async function getOrderSubmitContext(db: Db, saleDate: string) {
   ]);
   return {
     ...parseOrderSettings(settingRows),
-    menu: attachMenuRelations(items, beanRows, addonLinkRows, "public"),
+    menu: attachMenuRelations(items, beanRows, addonLinkRows, "public",
+      parseSharedVariants(settingRows.find((row) => row.key === SHARED_VARIANTS_SETTING)?.value)),
     addonList,
     existingCups: Number(cupRow[0]?.n ?? 0),
   };
