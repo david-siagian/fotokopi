@@ -13,6 +13,8 @@ const today = todayWIB();
 const maxDate = shiftDate(today, 1);
 const qDate = Astro.url.searchParams.get("date");
 const date = isIsoDate(qDate) ? qDate : today;
+// Filter belum lunas: semua tanggal sekaligus, tanpa pemilih tanggal.
+const unpaid = Astro.url.searchParams.get("filter") === "belum-lunas";
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -20,7 +22,7 @@ if (Astro.request.method === "POST") {
   const handler = intent === "create_sale" ? createSale : intent === "edit_sale" ? editSale : intent === "cancel_sale" ? cancelSale : null;
   const result = handler ? await handler(db, form) : { flash: null };
   if (result.flash) setFlash(Astro.cookies, result.flash);
-  return Astro.redirect(`/dashboard?date=${result.redirectDate ?? date}`);
+  return Astro.redirect(unpaid ? "/dashboard?filter=belum-lunas" : `/dashboard?date=${result.redirectDate ?? date}`);
 }
 
 const flash = takeFlash(Astro.cookies);
@@ -30,13 +32,17 @@ const isToday = date === today;
 <Layout title="Penjualan Harian" flash={flash}>
   <div class="mb-3 flex items-start justify-between gap-3">
     <div class="min-w-0">
-      <p class="text-sm font-medium text-maroon-700">{isToday ? "Hari ini" : date === maxDate ? "Besok" : weekdayName(date)}</p>
-      <h1 class="text-xl font-bold tracking-tight sm:text-2xl">{shortDate(date)}</h1>
+      <p class="text-sm font-medium text-maroon-700">{unpaid ? "Semua tanggal" : isToday ? "Hari ini" : date === maxDate ? "Besok" : weekdayName(date)}</p>
+      <h1 class="text-xl font-bold tracking-tight sm:text-2xl">{unpaid ? "Belum lunas" : shortDate(date)}</h1>
     </div>
     <button type="button" class="btn-primary hidden md:inline-flex" data-sheet-open="sale-sheet">+ Tambah Penjualan</button>
   </div>
 
-  <form method="get" id="date-form" class="mb-4 flex items-center gap-2">
+  <div class="mb-4 flex items-center gap-2">
+    {unpaid ? (
+      <a class="btn-secondary mr-auto" href="/dashboard" data-replace>‹ Harian</a>
+    ) : (
+  <form method="get" id="date-form" class="flex min-w-0 flex-1 items-center gap-2">
     <a class="btn-secondary w-11 shrink-0 px-0 text-xl" href={`/dashboard?date=${shiftDate(date, -1)}`} data-replace aria-label="Hari sebelumnya">‹</a>
     <label class="sr-only" for="date">Pilih tanggal</label>
     <DateField class="min-w-0 flex-1 md:w-48 md:flex-none" id="date" name="date" value={date} max={maxDate} />
@@ -48,6 +54,14 @@ const isToday = date === today;
       aria-disabled={date >= maxDate ? "true" : undefined}>›</a
     >
   </form>
+    )}
+    <a
+      class:list={["shrink-0", unpaid ? "btn-primary" : "btn-secondary"]}
+      href={unpaid ? "/dashboard" : "/dashboard?filter=belum-lunas"}
+      data-replace
+      aria-current={unpaid ? "true" : undefined}>Belum lunas</a
+    >
+  </div>
 
   <div class="stream">
     <div class="skel" aria-hidden="true">
@@ -56,7 +70,7 @@ const isToday = date === today;
       </div>
       <div class="card h-64 animate-pulse" />
     </div>
-    <PenjualanBody date={date} />
+    <PenjualanBody date={date} unpaid={unpaid} />
   </div>
 </Layout>
 
