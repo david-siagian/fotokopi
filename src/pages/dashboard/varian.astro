@@ -7,7 +7,7 @@ import { loadSharedVariants, saveSharedVariants } from "../../db/sharedVariants"
 import { setFlash, takeFlash } from "../../lib/flash";
 import { rupiah } from "../../lib/format";
 import {
-  canUseSharedIce, getSharedAssignment, sharedVariantsForAdmin, sharedChoiceAddon, sharedChoiceSchema, SHARED_GROUP_NAMES, SHARED_GROUPS,
+  getSharedAssignment, hasIcedServing, iceModeSchema, sharedVariantsForAdmin, sharedChoiceAddon, sharedChoiceSchema, SHARED_GROUP_NAMES, SHARED_GROUPS,
   type SharedAssignment, type SharedGroupKey,
 } from "../../lib/sharedVariants";
 
@@ -31,6 +31,7 @@ const pathFor = (group: SharedGroupKey, viewPrices = priceView, showMenu = !!sel
 const targets = (selectedMenu ? [selectedMenu] : menus).map((menu) => ({ menu, assignment: getSharedAssignment(config, menu, key) }));
 const editable = targets.flatMap(({ menu, assignment }) => assignment ? [{ menu, assignment }] : []);
 const chosenId = (menuId: number) => "pilihan-" + menuId;
+const iceModeId = (menuId: number) => "ice-mode-" + menuId;
 const description = selectedMenu ? "Pilih racikan yang tersedia untuk minuman ini." : "Atur pilihan racikan untuk beberapa menu sekaligus.";
 
 if (Astro.request.method === "POST") {
@@ -85,7 +86,16 @@ if (Astro.request.method === "POST") {
       if (duplicate) {
         return fail("Lepas add-on " + duplicate.name + " dari " + menu.name + " di Ubah Menu sebelum mengaktifkan pilihan yang sama.");
       }
-      updates.push({ id: menu.id, assignment: { ...assignment, enabled: on, choices: on ? selected : assignment.choices } });
+      let iceMode = assignment.iceMode;
+      if (key === "ice" && on) {
+        const mode = iceModeSchema.safeParse(form.get(iceModeId(menu.id)));
+        if (!mode.success) return fail("Pilih cara tampil Ice Level untuk " + menu.name + ".");
+        if (mode.data === "iced" && !hasIcedServing(menu) && (!assignment.enabled || assignment.iceMode !== "iced")) {
+          return fail("Tambahkan pilihan Iced di Penyajian " + menu.name + ", atau pilih Langsung tampil.");
+        }
+        iceMode = mode.data;
+      }
+      updates.push({ id: menu.id, assignment: { ...assignment, enabled: on, choices: on ? selected : assignment.choices, ...(iceMode ? { iceMode } : {}) } });
     }
     for (const { id, assignment } of updates) (config.menus[id] ??= {})[key] = assignment;
   }
@@ -128,7 +138,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
     )}
 
     {key === "ice" && !priceView && (
-      <p class="mt-3 text-sm text-stone-600">Ice Level langsung tampil untuk Es Kopi Josjis. Di menu lain, pilihan es tampil setelah pelanggan memilih Iced.</p>
+      <p class="mt-3 text-sm text-stone-600">Atur cara tampil Ice Level di tiap menu. Mode Setelah pilih Iced tersedia jika menu punya pilihan Iced di Penyajian.</p>
     )}
 
     {priceView ? (
@@ -171,14 +181,32 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
             )}
             {targets.map(({ menu, assignment }) => (
               assignment ? (
-                <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm">
-                  <span class="min-w-0 wrap-anywhere">{menuLabel(menu.name, menu.isActive)}</span>
-                  <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name="enabled" value={menu.id} checked={assignment.enabled} data-enable={menu.id} />
-                </label>
+                <div>
+                  <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm">
+                    <span class="min-w-0 wrap-anywhere">{menuLabel(menu.name, menu.isActive)}</span>
+                    <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name="enabled" value={menu.id} checked={assignment.enabled} data-enable={menu.id} />
+                  </label>
+                  {key === "ice" && (
+                    <div class="pb-3" data-ice-mode={menu.id} hidden={!assignment.enabled}>
+                      <label class="label" for={iceModeId(menu.id)}>
+                        Cara tampil<span class="sr-only"> Ice Level untuk {menu.name}</span>
+                      </label>
+                      <select class="input min-h-11" id={iceModeId(menu.id)} name={iceModeId(menu.id)}>
+                        <option value="direct" selected={assignment.iceMode === "direct"}>Langsung tampil</option>
+                        <option value="iced" selected={assignment.iceMode === "iced"} disabled={!hasIcedServing(menu) && assignment.iceMode !== "iced"}>
+                          Setelah pilih Iced
+                        </option>
+                      </select>
+                      {assignment.iceMode === "iced" && !hasIcedServing(menu) && (
+                        <p class="mt-1.5 text-xs text-stone-600">Tambahkan pilihan Iced di Penyajian, atau pilih Langsung tampil.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
               ) : (
                 <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
                   <span>{menuLabel(menu.name, menu.isActive)}</span>
-                  <span class="text-right text-xs text-stone-600">{key === "ice" && !canUseSharedIce(menu) ? "Butuh pilihan Iced" : "Memakai varian lokal"}</span>
+                  <span class="text-right text-xs text-stone-600">Memakai varian lokal</span>
                 </div>
               )
             ))}
@@ -231,6 +259,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
     const enabled = [...form.querySelectorAll<HTMLInputElement>("[data-enable]")];
     const options = [...form.querySelectorAll<HTMLInputElement>("[data-for-menu]")];
     const hints = form.querySelectorAll<HTMLElement>("[data-group-off]");
+    const iceModes = form.querySelectorAll<HTMLElement>("[data-ice-mode]");
     const bulk = form.querySelector<HTMLInputElement>("[data-enable-all]");
     const error = form.querySelector<HTMLElement>("[data-variant-error]")!;
     const save = form.querySelector<HTMLButtonElement>("button[type=submit]");
@@ -244,6 +273,10 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
       }
       for (const box of options) box.disabled = !active.has(box.dataset.forMenu!);
       for (const hint of hints) hint.classList.toggle("hidden", active.has(hint.dataset.groupOff!));
+      for (const field of iceModes) {
+        field.hidden = !active.has(field.dataset.iceMode!);
+        field.querySelector("select")!.disabled = field.hidden;
+      }
       form!.querySelector("[data-enabled-count]")!.textContent = `Aktif di ${active.size} menu`;
       for (const total of form!.querySelectorAll<HTMLElement>("[data-option-count]")) {
         const count = options.filter((box) => box.dataset.option === total.dataset.optionCount && box.checked && !box.disabled).length;

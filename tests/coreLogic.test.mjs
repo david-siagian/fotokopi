@@ -156,7 +156,8 @@ test("shared recipes inherit prices and keep menu options and legacy recipes dis
   const legacyMilk = { name: "Susu", choices: ["Regular Milk", "Oat Milk"], extra: { "Oat Milk": 9000 } };
   const milk = { name: "Milk Option", choices: ["Regular Milk", "Oat Milk"], extra: { "Oat Milk": 5000 } };
   const josjis = { id: 2, name: "Es Kopi Josjis", options: [ice, espresso, milk] };
-  const americano = { id: 3, name: "Americano", options: [espresso, legacyMilk] };
+  const shortEspresso = { name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } };
+  const americano = { id: 3, name: "Americano", options: [shortEspresso, legacyMilk] };
   const dirtyLatte = { id: 1, name: "Dirty Latte", options: [] };
   const config = seedSharedVariants([dirtyLatte, josjis, americano]);
 
@@ -177,13 +178,13 @@ test("shared recipes inherit prices and keep menu options and legacy recipes dis
   assert.deepEqual(sharedOptions(josjis), [ice, espresso, milk]);
 });
 
-test("Ice Level preserves existing shared settings and only applies to Iced on other menus", async () => {
+test("Ice Level mode belongs to the menu and preserves existing shared settings", async () => {
   const { parseSharedVariants, serializeSharedVariants, sharedOptions, sharedVariantsForAdmin, getSharedAssignment } =
     await import("../src/lib/sharedVariants.ts");
   const { applicableChoices, optionExtra } = await import("../src/lib/menuOptions.ts");
   const serving = { name: "Penyajian", choices: ["Hot", "Iced"] };
   const espresso = { name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } };
-  const josjis = { id: 2, name: "Es Kopi Josjis", options: [{ name: "Ice Level", choices: ["Normal Ice", "No Ice"] }] };
+  const coldCoffee = { id: 2, name: "Kopi Dingin Uji", options: [{ name: "Ice Level", choices: ["Normal Ice", "No Ice"] }] };
   const americano = { id: 3, name: "Americano", options: [serving, espresso] };
   const latte = { id: 1, name: "Dirty Latte", options: [espresso] };
   const legacy = {
@@ -196,25 +197,39 @@ test("Ice Level preserves existing shared settings and only applies to Iced on o
     menus: { 3: { espresso: { enabled: true, choices: [0, 1], source: "Espresso" } } },
   };
   const stored = parseSharedVariants(JSON.stringify(legacy));
-  assert.deepEqual(sharedOptions(josjis, stored), josjis.options);
+  assert.deepEqual(sharedOptions(coldCoffee, stored), coldCoffee.options);
 
-  const config = sharedVariantsForAdmin([latte, josjis, americano], stored);
+  const config = sharedVariantsForAdmin([latte, coldCoffee, americano], stored);
   assert.equal(config.revision, 5);
   assert.deepEqual(config.groups.espresso, legacy.groups.espresso);
   assert.deepEqual(config.menus[3].espresso, legacy.menus[3].espresso);
-  assert.equal(getSharedAssignment(config, josjis, "ice").enabled, true);
+  assert.equal(getSharedAssignment(config, coldCoffee, "ice").enabled, true);
+  assert.equal(getSharedAssignment(config, coldCoffee, "ice").iceMode, "direct");
   assert.equal(getSharedAssignment(config, americano, "ice").enabled, false);
-  assert.equal(getSharedAssignment(config, latte, "ice"), undefined);
-  assert.deepEqual(sharedOptions(josjis, config), josjis.options);
+  assert.equal(getSharedAssignment(config, americano, "ice").iceMode, "iced");
+  assert.equal(getSharedAssignment(config, latte, "ice").iceMode, "direct");
+  assert.deepEqual(sharedOptions(coldCoffee, config), coldCoffee.options);
+  assert.deepEqual(sharedOptions({ ...coldCoffee, name: "Menu Dingin Baru" }, config), coldCoffee.options);
 
   config.groups.ice[2].price = 1500;
-  config.menus[3].ice = { enabled: true, choices: [2] };
+  config.menus[3].ice = { enabled: true, choices: [2], iceMode: "iced" };
+  const preMode = JSON.parse(serializeSharedVariants(config));
+  delete preMode.iceMenus[2].iceMode;
+  delete preMode.iceMenus[3].iceMode;
+  const imported = sharedVariantsForAdmin([latte, coldCoffee, americano], parseSharedVariants(JSON.stringify(preMode)));
+  assert.equal(getSharedAssignment(imported, coldCoffee, "ice").iceMode, "direct");
+  assert.equal(getSharedAssignment(imported, americano, "ice").iceMode, "iced");
   const saved = serializeSharedVariants(config);
   assert.deepEqual(JSON.parse(saved).menus, legacy.menus);
   assert.deepEqual(parseSharedVariants(saved), config);
   const options = sharedOptions(americano, parseSharedVariants(saved));
   const item = { name: americano.name, price: 15000, options };
   assert.deepEqual(options[2].requires, { index: 0, choice: "Iced" });
+  config.menus[3].ice.iceMode = "direct";
+  assert.deepEqual(sharedOptions(americano, config)[2], { name: "Ice Level", choices: ["No Ice"], extra: { "No Ice": 1500 } });
+  config.menus[1] = { ice: { enabled: true, choices: [0], iceMode: "direct" } };
+  assert.deepEqual(sharedOptions(latte, config)[1], { name: "Ice Level", choices: ["Normal Ice"] });
+
   assert.equal(optionError(item, ["Hot", "Normal Shot", ""]), null);
   assert.match(optionError(item, ["Iced", "Normal Shot", ""]), /ice level/);
   assert.equal(optionError(item, ["Iced", "Normal Shot", "No Ice"]), null);
