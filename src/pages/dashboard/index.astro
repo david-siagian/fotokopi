@@ -55,12 +55,6 @@ const isToday = date === today;
     >
   </form>
     )}
-    <a
-      class:list={["shrink-0", unpaid ? "btn-primary" : "btn-secondary"]}
-      href={unpaid ? "/dashboard" : "/dashboard?filter=belum-lunas"}
-      data-replace
-      aria-current={unpaid ? "true" : undefined}>Belum lunas</a
-    >
   </div>
 
   <div class="stream">

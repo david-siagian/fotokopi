@@ -81,7 +81,15 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
     <section class="card overflow-hidden">
       <div class="flex items-center justify-between border-b border-black/5 px-4 py-3">
         <h2 class="card-title">Daftar Pembeli</h2>
-        <span class="text-sm text-stone-500">{rows.length} baris</span>
+        <div class="flex items-center gap-3">
+          <span class="text-sm text-stone-500">{rows.length} baris</span>
+          <a
+            class:list={["min-h-9 px-3 text-sm", unpaid ? "btn-primary" : "btn-secondary"]}
+            href={unpaid ? "/dashboard" : "/dashboard?filter=belum-lunas"}
+            data-replace
+            aria-current={unpaid ? "true" : undefined}>Belum lunas</a
+          >
+        </div>
       </div>
 
       {rows.length === 0 && <p class="px-4 py-10 text-center text-stone-500">{unpaid ? "Tidak ada penjualan yang belum lunas." : "Belum ada penjualan pada tanggal ini."}</p>}
