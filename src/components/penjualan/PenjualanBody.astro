@@ -81,8 +81,7 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
   <div class="mb-3 flex items-center gap-2 overflow-x-auto pb-1">
     {
       [
-        { label: "Tanggal ini", href: `/dashboard?date=${date}`, active: !unpaid, count: unpaid ? null : rows.length },
-        { label: "Belum lunas", href: "/dashboard?filter=belum-lunas", active: unpaid, count: unpaid ? rows.length : unpaidCount },
+        { label: "Belum lunas", href: unpaid ? `/dashboard?date=${date}` : "/dashboard?filter=belum-lunas", active: unpaid, count: unpaid ? rows.length : unpaidCount },
       ].map((f) => (
         <a
           href={f.href}
@@ -94,7 +93,7 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
           aria-current={f.active ? "true" : undefined}
         >
           {f.label}
-          {f.count !== null && <span class:list={["tabular-nums", f.active ? "text-white/70" : "text-stone-400"]}>{f.count}</span>}
+          <span class:list={["tabular-nums", f.active ? "text-white/70" : "text-stone-400"]}>{f.count}</span>
         </a>
       ))
     }
