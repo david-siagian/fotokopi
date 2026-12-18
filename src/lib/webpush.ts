@@ -2,6 +2,7 @@
 // supaya jalan di Cloudflare Workers tanpa dependensi tambahan.
 
 const enc = new TextEncoder();
+type Bytes = Uint8Array<ArrayBuffer>;
 
 export const b64u = {
   enc(buf: ArrayBuffer | Uint8Array): string {
@@ -10,13 +11,13 @@ export const b64u = {
     for (const b of u) s += String.fromCharCode(b);
     return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   },
-  dec(str: string): Uint8Array {
+  dec(str: string): Bytes {
     const s = atob(str.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (str.length % 4)) % 4));
     return Uint8Array.from(s, (c) => c.charCodeAt(0));
   },
 };
 
-const concat = (...parts: Uint8Array[]) => {
+const concat = (...parts: Uint8Array[]): Bytes => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of parts) {
@@ -26,7 +27,7 @@ const concat = (...parts: Uint8Array[]) => {
   return out;
 };
 
-async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, length: number): Promise<Uint8Array> {
+async function hkdf(salt: Bytes, ikm: Bytes, info: Bytes, length: number): Promise<Bytes> {
   const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, length * 8));
 }
@@ -50,7 +51,7 @@ async function vapidHeader(endpoint: string, keys: VapidKeys, subject: string): 
 }
 
 /** Enkripsi payload untuk satu langganan (aes128gcm). */
-export async function encryptPayload(payload: Uint8Array, p256dh: string, auth: string): Promise<Uint8Array> {
+export async function encryptPayload(payload: Bytes, p256dh: string, auth: string): Promise<Bytes> {
   const uaPublic = b64u.dec(p256dh);
   const authSecret = b64u.dec(auth);
   const asPair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
