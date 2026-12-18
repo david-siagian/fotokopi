@@ -9,7 +9,7 @@ import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
-import { editedVariant, optionError, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
+import { editedVariant, optionError, planExtraShotTransfer, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
 
 const db = getDb();
 const today = todayWIB();
@@ -103,6 +103,8 @@ if (Astro.request.method === "POST") {
       const pickedId = Number(form.get(`item_${r.id}`) || 0) || null;
       let swap: { menuItemId: number; itemName: string } | null = null;
       let price: Price | null = null;
+      const have = currentAddons.filter((a) => a.saleId === r.id);
+      let transferredShotIds: number[] = [];
       let item = r.menuItemId !== null ? menuById.get(r.menuItemId) : undefined;
       if (pickedId !== r.menuItemId) {
         const next = pickedId !== null ? menuById.get(pickedId) : undefined;
@@ -119,11 +121,12 @@ if (Astro.request.method === "POST") {
         const bad = optionError(item, chosen, swap ? undefined : saved);
         if (bad) return fail(bad);
         variant = editedVariant(r.variant, chosen, saved);
-        price = repriceEdit(r, item, chosen);
+        const transfer = planExtraShotTransfer(r, item, chosen, saved, have);
+        price = transfer ? transfer.price : repriceEdit(r, item, chosen);
+        transferredShotIds = transfer?.drop ?? [];
       }
       const allowed = (item ? addonMap.get(item.id) : undefined) ?? new Set<number>();
       const wanted = new Set(form.getAll(`addon_${r.id}`).map(Number));
-      const have = currentAddons.filter((a) => a.saleId === r.id);
       const haveIds = new Set(have.map((a) => a.addonId));
       plans.push({
         id: r.id,
@@ -134,7 +137,8 @@ if (Astro.request.method === "POST") {
         // Add on yang sudah nonaktif tidak ada di formulir, jadi dibiarkan apa adanya.
         // Ganti menu: add on yang tidak berlaku di menu baru ikut dibuang.
         drop: have
-          .filter((a) => a.addonId !== null && ((swap && !allowed.has(a.addonId)) || (activeIds.has(a.addonId) && !wanted.has(a.addonId))))
+          .filter((a) => transferredShotIds.includes(a.id) ||
+            (a.addonId !== null && ((swap && !allowed.has(a.addonId)) || (activeIds.has(a.addonId) && !wanted.has(a.addonId)))))
           .map((a) => a.id),
         add: activeAddons.filter((a) => allowed.has(a.id) && wanted.has(a.id) && !haveIds.has(a.id)),
       });
@@ -206,9 +210,9 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 </Layout>
 
 <script>
-  import { defaultChoice, optionLabel, savedVariantChoices } from "../../lib/menuOptions";
+  import { changedEspressoShot, defaultChoice, optionLabel, savedVariantChoices } from "../../lib/menuOptions";
   import type { MenuOptionGroup as Opt } from "../../db/schema";
-  type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
+  type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[]; extraShots: (number | null)[] };
   type EditData = {
     addons: { id: number; name: string; price: number }[];
     menu: { id: number; name: string; price: number; options: Opt[]; addonIds: number[] }[];
@@ -238,13 +242,13 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   }
 
   // Add on yang berlaku untuk menu terpilih saja.
-  function addonsHtml(rowId: number, menuId: number | null, checked: number[]) {
+  function addonsHtml(rowId: number, menuId: number | null, checked: number[], extraShots: (number | null)[]) {
     const allowed = editData.menu.find((m) => m.id === menuId)?.addonIds ?? [];
     const list = editData.addons
       .filter((a) => allowed.includes(a.id) || checked.includes(a.id))
       .map(
         (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
-          <input type="checkbox" class="sr-only" name="addon_${rowId}" value="${a.id}"${checked.includes(a.id) ? " checked" : ""} />
+          <input type="checkbox" class="sr-only" name="addon_${rowId}" value="${a.id}"${checked.includes(a.id) ? " checked" : ""}${extraShots.includes(a.id) ? " data-extra-shot" : ""} />
           <span class="flex-1">${esc(a.name)}</span><span class="opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
       )
       .join("");
@@ -263,7 +267,8 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, r.variant)}</div>
       <div><label class="label" for="qty_${r.id}">Jumlah</label>
         <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
-      <div data-addons>${addonsHtml(r.id, r.menuItemId, r.addonIds)}</div>
+      <div data-addons>${addonsHtml(r.id, r.menuItemId, r.addonIds, r.extraShots)}</div>
+      <p data-shot-note role="status" class="text-sm text-stone-600" hidden>Extra Shot lama dilepas saat disimpan karena sudah dipilih di Espresso.</p>
     </fieldset>`;
   }
 
@@ -288,14 +293,37 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   // Ganti menu: tampilkan pilihan varian milik menu baru.
   editForm.addEventListener("change", (e) => {
     const sel = e.target as HTMLSelectElement;
-    if (!sel.matches("[data-item]")) return;
-    const row = sel.closest<HTMLElement>("[data-row]")!;
+    if (!sel.matches("select")) return;
+    const row = sel.closest<HTMLElement>("[data-row]");
+    if (!row) return;
     const rowId = Number(row.dataset.row);
     const orig = Object.values(editData.orders).flatMap((o) => o.rows).find((r) => r.id === rowId)!;
+    const note = row.querySelector<HTMLElement>("[data-shot-note]")!;
+    if (!sel.matches("[data-item]")) {
+      const sameMenu = row.querySelector<HTMLSelectElement>("[data-item]")!.value === String(orig.menuItemId ?? "");
+      if (!sameMenu || !orig.extraShots.length || !sel.closest("[data-variants]")) return;
+      const chosen = Array.from(row.querySelectorAll<HTMLSelectElement>("[data-variants] select"), (select) => select.value);
+      const saved = savedVariantChoices(orig.variant, orig.options);
+      const moved = changedEspressoShot(orig.options, chosen, saved) >= 0;
+      note.hidden = !moved;
+      for (const input of row.querySelectorAll<HTMLInputElement>("[data-extra-shot]")) {
+        if (moved && !input.disabled) {
+          input.dataset.wasChecked = String(input.checked);
+          input.checked = false;
+          input.disabled = true;
+        } else if (!moved && input.disabled) {
+          input.checked = input.dataset.wasChecked === "true";
+          input.disabled = false;
+          delete input.dataset.wasChecked;
+        }
+      }
+      return;
+    }
+    note.hidden = true;
     const m = editData.menu.find((x) => String(x.id) === sel.value);
     const same = sel.value === String(orig.menuItemId ?? "");
     row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null, same) : "";
-    row.querySelector("[data-addons]")!.innerHTML = m ? addonsHtml(rowId, m.id, same ? orig.addonIds : []) : "";
+    row.querySelector("[data-addons]")!.innerHTML = m ? addonsHtml(rowId, m.id, same ? orig.addonIds : [], same ? orig.extraShots : []) : "";
   });
 
   // Checklist siap per menu: dikirim berurutan di belakang layar, lalu angka disegarkan dari server.

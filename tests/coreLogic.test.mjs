@@ -123,6 +123,32 @@ test("adding recipe groups preserves missing historical selections and prices", 
   assert.equal(repriceEdit(old, item, ["No Sugar", "Normal Shot", "Blueberry Waves"]), null);
 });
 
+test("moving an old Extra Shot into Espresso charges the shot once at its original price", async () => {
+  const { planExtraShotTransfer } = await import("../src/lib/menuOptions.ts");
+  const options = [
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot", "+2 Shot"], extra: { "+1 Shot": 7000, "+2 Shot": 14000 } },
+    { name: "Beans", choices: ["Standar", "Premium"], extra: { Premium: 11000 } },
+  ];
+  const item = { id: 1, price: 25000, options };
+  const row = { menuItemId: 1, variant: "Premium", itemPrice: 35000, optionExtra: 10000 };
+  const addons = [
+    { id: 11, addonId: null, addonName: " Extra Shot ", addonPrice: 5000 },
+    { id: 12, addonId: 9, addonName: "Almond Milk", addonPrice: 7000 },
+  ];
+  const saved = savedVariantChoices(row.variant, options);
+  assert.equal(planExtraShotTransfer(row, item, saved, saved, addons), null);
+  assert.equal(planExtraShotTransfer(row, item, ["Normal Shot", "Premium"], saved, addons), null);
+  assert.deepEqual(planExtraShotTransfer(row, item, ["+1 Shot", "Premium"], saved, addons), {
+    drop: [11],
+    price: { itemPrice: 40000, optionExtra: 15000 },
+  });
+  assert.deepEqual(planExtraShotTransfer(row, item, ["+2 Shot", "Premium"], saved, addons), {
+    drop: [11],
+    price: { itemPrice: 49000, optionExtra: 24000 },
+  });
+  assert.equal(planExtraShotTransfer(row, item, ["+1 Shot", "Premium"], saved, addons.slice(1)), null);
+});
+
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {
   let qris;
   try {

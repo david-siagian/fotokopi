@@ -75,6 +75,38 @@ export function repriceEdit(row: PricedRow, item: { id: number; price: number; o
   return { itemPrice: row.itemPrice - row.optionExtra + extra, optionExtra: extra };
 }
 
+export const isExtraShotAddon = (name: string) => name.trim().toLowerCase() === "extra shot";
+
+/** Hanya pilihan shot baru yang memicu pemindahan add-on lama. */
+export const changedEspressoShot = (groups: MenuOptionGroup[], chosen: string[], saved: string[]) =>
+  groups.findIndex((group, i) =>
+    group.name === "Espresso" && chosen[i] !== saved[i] &&
+    (chosen[i] === "+1 Shot" || chosen[i] === "+2 Shot") && group.choices.includes(chosen[i])
+  );
+
+export function planExtraShotTransfer(
+  row: PricedRow,
+  item: { id: number; price: number; options: MenuOptionGroup[] },
+  chosen: string[],
+  saved: string[],
+  addons: { id: number; addonName: string; addonPrice: number }[],
+) {
+  const index = changedEspressoShot(item.options, chosen, saved);
+  if (index < 0) return null;
+  const oldShots = addons.filter((addon) => isExtraShotAddon(addon.addonName));
+  if (!oldShots.length) return null;
+
+  let price = repriceEdit(row, item, chosen);
+  if (item.id === row.menuItemId && (!saved[index] || saved[index] === "Normal Shot")) {
+    // Pertahankan biaya pilihan lain. +1 Shot memakai harga shot yang sudah tercatat.
+    const otherChoices = chosen.map((value, i) => i === index ? saved[i] : value);
+    const otherPrice = repriceEdit(row, item, otherChoices) ?? row;
+    const shotPrice = chosen[index] === "+1 Shot" ? oldShots[0].addonPrice : (item.options[index].extra?.[chosen[index]] ?? 0);
+    price = { itemPrice: otherPrice.itemPrice + shotPrice, optionExtra: otherPrice.optionExtra + shotPrice };
+  }
+  return { drop: oldShots.map((addon) => addon.id), price };
+}
+
 /** Teks opsi dropdown dashboard. " — " memisahkan harga yang ditaruh SelectEnhance di kanan. */
 export const optionLabel = (g: MenuOptionGroup, c: string) =>
   `${c}${g.soldOut?.includes(c) ? " (habis)" : ""}${g.extra?.[c] ? ` — +${rupiah(g.extra[c])}` : ""}`;
