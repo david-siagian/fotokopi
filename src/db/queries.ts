@@ -19,10 +19,20 @@ export const getSalesByDate = (db: Db, date: string) => salesByDate(db, date, fa
 /** Pesanan yang dibatalkan pada satu tanggal, untuk filter Batal. */
 export const getCancelledByDate = (db: Db, date: string) => salesByDate(db, date, true);
 
+/** Semua penjualan aktif yang belum lunas, lintas tanggal (terlama dulu). */
+export const getUnpaidSales = (db: Db) => salesWhere(db, and(isNull(sales.cancelledAt), isNull(sales.paidAt)));
+
+/** Jumlah baris penjualan aktif yang belum lunas, semua tanggal. */
+export const getUnpaidCount = async (db: Db) =>
+  (await db.select({ n: sql<number>`count(*)` }).from(sales).where(and(isNull(sales.cancelledAt), isNull(sales.paidAt))))[0]?.n ?? 0;
+
 async function salesByDate(db: Db, date: string, cancelled: boolean): Promise<SaleRow[]> {
-  const where = and(eq(sales.saleDate, date), cancelled ? isNotNull(sales.cancelledAt) : isNull(sales.cancelledAt));
+  return salesWhere(db, and(eq(sales.saleDate, date), cancelled ? isNotNull(sales.cancelledAt) : isNull(sales.cancelledAt)));
+}
+
+async function salesWhere(db: Db, where: ReturnType<typeof and>): Promise<SaleRow[]> {
   const [rows, addonRows] = await db.batch([
-    db.select().from(sales).where(where).orderBy(asc(sales.createdAt), asc(sales.id)),
+    db.select().from(sales).where(where).orderBy(asc(sales.saleDate), asc(sales.createdAt), asc(sales.id)),
     db
       .select({ saleId: saleAddons.saleId, id: saleAddons.addonId, name: saleAddons.addonName, price: saleAddons.addonPrice })
       .from(saleAddons)
