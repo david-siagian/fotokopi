@@ -61,6 +61,8 @@ const isToday = date === today;
 </Layout>
 
 <script>
+  import { syncOptionFields } from "../../lib/optionFields";
+
   const dateInput = document.querySelector<HTMLInputElement>("#date");
   dateInput?.addEventListener("change", () => {
     if (dateInput.value) location.replace(`/dashboard?date=${encodeURIComponent(dateInput.value)}`);
@@ -83,7 +85,7 @@ const isToday = date === today;
       editForm.querySelectorAll<HTMLFieldSetElement>("[data-options-for]").forEach((fs) => {
         const active = fs.dataset.optionsFor === itemSel.value;
         fs.hidden = !active;
-        fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
+        syncOptionFields(fs, active);
       });
       // Add on: hanya yang berlaku untuk menu terpilih.
       let anyAddon = false;
@@ -104,7 +106,11 @@ const isToday = date === today;
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     };
     editForm.addEventListener("change", (e) => {
-      if (e.target !== itemSel) return;
+      if (e.target !== itemSel) {
+        const activeOptions = (e.target as HTMLElement).closest<HTMLFieldSetElement>("[data-options-for]");
+        if (activeOptions) syncOptionFields(activeOptions, !activeOptions.hidden);
+        return;
+      }
       const same = itemSel.value === originalItem;
       editForm.querySelectorAll<HTMLSelectElement>("[data-options-for] select").forEach((select) => {
         select.required = !same || !select.querySelector('option[data-legacy-choice][value=""]');

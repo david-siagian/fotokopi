@@ -9,6 +9,8 @@ export type MenuOptionGroup = {
   extra?: Record<string, number>;
   /** Pilihan yang tersambung ke menu tapi sedang habis. */
   soldOut?: string[];
+  /** Tampilkan grup hanya jika pilihan ini dipilih di grup lain. */
+  requires?: { index: number; choice: string };
 };
 
 const createdAt = () =>

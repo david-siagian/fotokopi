@@ -15,7 +15,7 @@ import { BEANS_GROUP } from "../../lib/menuOptions";
 import { readMenuVariantForm } from "../../lib/menuVariantForm";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
 import { loadSharedVariants } from "../../db/sharedVariants";
-import { isSharedSource, preserveSharedSources, seedSharedVariants, sharedGroupKey, sharedOptions } from "../../lib/sharedVariants";
+import { isSharedSource, preserveSharedSources, sharedVariantsForAdmin, sharedGroupKey, sharedOptions } from "../../lib/sharedVariants";
 
 const db = getDb();
 
@@ -56,7 +56,7 @@ if (Astro.request.method === "POST") {
       ? await Promise.all([db.select().from(menuItems), loadSharedVariants(db)])
       : [[], undefined] as const;
     const current = currentMenus.find((menu) => menu.id === id);
-    const shared = stored?.config ?? seedSharedVariants(currentMenus);
+    const shared = sharedVariantsForAdmin(currentMenus, stored?.config);
     const invalidShared = typeof options !== "string" && options.some((group) => {
       const key = sharedGroupKey(group.name);
       return key !== undefined && (!current || shared.menus[id]?.[key] !== undefined ||
@@ -67,7 +67,7 @@ if (Astro.request.method === "POST") {
     } else if (typeof options === "string") {
       setFlash(Astro.cookies, { type: "error", message: options });
     } else if (invalidShared) {
-      setFlash(Astro.cookies, { type: "error", message: "Atur Espresso, Sugar Level, dan Milk Option lewat halaman Varian." });
+      setFlash(Astro.cookies, { type: "error", message: "Atur Espresso, Sugar Level, Milk Option, dan Ice Level lewat halaman Varian." });
     } else if (update && !current) {
       setFlash(Astro.cookies, { type: "error", message: "Menu tidak ditemukan." });
     } else {
@@ -150,7 +150,7 @@ const [menu, addonList, beanList, links, addonLinks, storedShared] = await Promi
   db.select().from(menuAddons),
   loadSharedVariants(db),
 ]);
-const shared = storedShared.config ?? seedSharedVariants(menu);
+const shared = sharedVariantsForAdmin(menu, storedShared.config);
 const menusOfAddon = (addonId: number) => menu.filter((m) => addonLinks.some((l) => l.addonId === addonId && l.menuItemId === m.id));
 const addonsOfMenu = (menuId: number) => new Set(addonLinks.filter((l) => l.menuItemId === menuId).map((l) => l.addonId));
 const beansOf = (menuId: number) => new Set(links.filter((l) => l.menuItemId === menuId).map((l) => l.beanId));
@@ -293,7 +293,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
         <label class="label" for="new-desc">Deskripsi</label>
         <input class="input" id="new-desc" name="description" maxlength="200" value={rilis?.description?.slice(0, 200) ?? ""} />
       </div>
-      <p class="text-xs text-stone-600">Setelah menu disimpan, buka Varian untuk mengatur Espresso, Sugar Level, dan Milk Option.</p>
+      <p class="text-xs text-stone-600">Setelah menu disimpan, buka Varian untuk mengatur Espresso, Sugar Level, Milk Option, dan Ice Level.</p>
       <VariantEditor />
       <BeanPicker beans={beanList} picked={new Set()} />
       <AddonPicker addons={addonList} picked={new Set(addonList.filter((a) => a.isActive).map((a) => a.id))} />
@@ -346,7 +346,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
           </div>
           <div class="rounded-2xl border border-stone-200 p-3">
             <p class="text-sm font-semibold">Varian terpusat</p>
-            <p class="mt-1 text-sm text-stone-600">Atur Espresso, Sugar Level, dan Milk Option untuk menu ini.</p>
+            <p class="mt-1 text-sm text-stone-600">Atur Espresso, Sugar Level, Milk Option, dan Ice Level untuk menu ini.</p>
             <a href={`/dashboard/varian?menu=${m.id}`} class="btn-secondary mt-2 min-h-11 px-3 text-sm">Pilihan racikan</a>
           </div>
           <VariantEditor groups={m.options.filter((group) => !isSharedSource(m, group, shared))} />

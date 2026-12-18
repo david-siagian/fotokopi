@@ -550,9 +550,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 </script>
 
 <script>
-  import { alignOptionChoices, defaultChoice, optionError, optionExtra } from "../lib/menuOptions";
+  import { alignOptionChoices, applicableChoices, isSoldOut, optionApplies, optionError, optionExtra, startingPrice } from "../lib/menuOptions";
 
-  type Opt = { name: string; choices: string[]; extra?: Record<string, number>; soldOut?: string[] };
+  import type { MenuOptionGroup as Opt } from "../db/schema";
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
   type Addon = { id: number; name: string; price: number };
   type Line = { id: number; qty: number; opts: string[]; addons: number[] };
@@ -582,7 +582,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   // Pilihan di keranjang yang sudah tidak bisa dipesan (mis. beans habis): pesan untuk pembeli, atau null.
   const problem = (l: Line) => {
     const m = itemById(l.id)!;
-    const i = m.options.findIndex((g, gi) => !g.choices.includes(l.opts[gi]));
+    const i = m.options.findIndex((g, gi) => optionApplies(g, l.opts) && !g.choices.includes(l.opts[gi]));
     if (i < 0) return null;
     const g = m.options[i];
     const c = l.opts[i];
@@ -618,7 +618,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       migrated.set(groupIndex, choices);
     }
     for (const [i, choices] of migrated) opts[i] = choices.length === 1 && !opts[i] ? choices[0]! : "";
-    return { ...line, opts, addons };
+    return { ...line, opts: applicableChoices(item.options, opts), addons };
   }
 
   const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
@@ -866,26 +866,38 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   function refreshItemPrice() {
     const line = readItemForm();
     const item = itemById(line.id)!;
-    const missing = item.options.filter((_, i) => !line.opts[i]);
+    itemForm.querySelectorAll<HTMLFieldSetElement>("[data-dependent-option]").forEach((field) => {
+      const group = item.options[Number(field.dataset.dependentOption)]!;
+      const shown = optionApplies(group, line.opts);
+      field.hidden = !shown;
+      field.disabled = !shown;
+    });
+    const chosen = readItemForm();
+    const missing = item.options.filter((group, i) => optionApplies(group, chosen.opts) && !chosen.opts[i]);
     $("is-qty").textContent = String(line.qty);
     $("is-required").textContent = missing.length > 2
       ? "Lengkapi pilihan racikan."
       : missing.length ? "Pilih " + list.format(missing.map((g) => g.name)) + "." : "";
     $("is-from").hidden = missing.length === 0;
-    const estimate = { ...line, opts: line.opts.map((choice, i) => choice || defaultChoice(item.options[i]!)) };
-    $("is-price").textContent = rp.format(unit(estimate) * line.qty);
-    $<HTMLButtonElement>("is-submit").disabled = optionError(item, line.opts) !== null;
+    const estimatedOptions = item.options.map((group, index) => ({
+      ...group,
+      choices: chosen.opts[index] ? [chosen.opts[index]!] : group.choices,
+    }));
+    const addonsExtra = line.addons.reduce((sum, id) => sum + (addonById(id)?.price ?? 0), 0);
+    $("is-price").textContent = rp.format((startingPrice({ ...item, options: estimatedOptions }) + addonsExtra) * line.qty);
+    $<HTMLButtonElement>("is-submit").disabled = optionError(item, chosen.opts) !== null;
     itemForm.querySelector<HTMLButtonElement>('[data-step="-1"]')!.disabled = line.qty <= 1;
     itemForm.querySelector<HTMLButtonElement>('[data-step="1"]')!.disabled = line.qty >= MAX_QTY;
   }
 
   function renderGroup(group: Opt, index: number, saved: string | undefined) {
+    const fieldset = group.requires ? '<fieldset data-dependent-option="' + index + '" hidden disabled>' : "<fieldset>";
     if (group.choices.length === 1) {
       const choice = group.choices[0]!;
       const price = group.extra?.[choice];
       const hidden = `<input type="hidden" name="o${index}" value="${esc(choice)}">`;
-      if (!price) return hidden;
-      return `<fieldset>${legend(group.name)}${hidden}
+      if (!price && !group.requires) return hidden;
+      return `${fieldset}${legend(group.name)}${hidden}
         <p class="flex min-h-11 items-center justify-between gap-2 border-b border-stone-200 px-1.5 text-sm">
           <span>${esc(choice)}</span>${priceTag(price)}
         </p></fieldset>`;
@@ -897,13 +909,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       <span class="min-w-0 wrap-anywhere">${esc(choice)}</span>
       ${priceTag(group.extra?.[choice])}
     </label>`).join("");
-    return `<fieldset>${legend(group.name)}<div class="flex flex-wrap gap-1.5">${choices}</div></fieldset>`;
+    return `${fieldset}${legend(group.name)}<div class="flex flex-wrap gap-1.5">${choices}</div></fieldset>`;
   }
 
   function openItem(id: number, index: number | null = null) {
     const m = itemById(id);
     // Menu yang semua pilihannya habis tidak bisa diubah, cukup dihapus dari keranjang.
-    if (!m || m.options.some((g) => !g.choices.length)) return;
+    if (!m || isSoldOut(m)) return;
     const line = index === null ? null : cart[index];
     editing = { id, index, qty: line?.qty ?? 1 };
     const ph = $<HTMLImageElement>("is-photo");
@@ -913,9 +925,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     $("is-desc").textContent = m.description ?? "";
     $("is-desc").hidden = !m.description;
     $("is-cta").textContent = line ? "Simpan" : "Tambah";
+    const servingIndex = m.options.find((group) => group.requires)?.requires?.index;
+    const groupRank = ({ group, index }: { group: Opt; index: number }) =>
+      index === servingIndex ? -2 : group.requires ? -1 : optionRank(group);
     const groups = m.options
       .map((group, index) => ({ group, index }))
-      .sort((a, b) => optionRank(a.group) - optionRank(b.group))
+      .sort((a, b) => groupRank(a) - groupRank(b))
       .map(({ group, index }) => renderGroup(group, index, line?.opts[index]))
       .join("");
     const menuAddons = addonsOf(m);

@@ -5,7 +5,7 @@ import { addons, menuItems, saleAddons, sales } from "../db/schema";
 import { isIsoDate, shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { getMenuAddonMap, withBeans } from "../db/queries";
-import { editedVariant, optionError, optionExtra, repriceEdit, savedVariantChoices } from "./menuOptions";
+import { applicableChoices, editedVariant, optionError, optionExtra, repriceEdit, savedVariantChoices } from "./menuOptions";
 
 const SaleInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pembeli wajib diisi").max(80),
@@ -46,7 +46,7 @@ export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
   if (!found) return { ...fail("Item tidak ditemukan atau tidak aktif."), redirectDate };
   // Staf boleh mencatat beans yang sedang habis untuk pembeli umum.
   const [item] = await withBeans(db, [found], "staff");
-  const chosen = item.options.map((_, i) => String(form.get(`opt_${input.menuItemId}_${i}`) ?? ""));
+  const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${input.menuItemId}_${i}`) ?? "")));
   const badOption = optionError(item, chosen);
   if (badOption) return { ...fail(badOption), redirectDate };
   const extra = optionExtra(item.options, chosen);
@@ -66,7 +66,7 @@ export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
       buyerName: input.buyerName,
       menuItemId: item.id,
       itemName: item.name,
-      variant: chosen.length ? chosen.join(" · ") : null,
+      variant: chosen.filter(Boolean).join(" · ") || null,
       itemPrice: item.price + extra,
       optionExtra: extra,
       qty: input.qty,
@@ -107,7 +107,7 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   if (!item || (changed && !item.isActive)) {
     error = "Item tidak ditemukan atau tidak aktif.";
   } else if (item.options.length && (changed || form.has(`opt_${item.id}_0`))) {
-    const chosen = item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? ""));
+    const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? "")));
     // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
     const saved = changed ? [] : savedVariantChoices(current.variant, item.options);
     error = optionError(item, chosen, changed ? undefined : saved);

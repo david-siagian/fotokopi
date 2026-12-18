@@ -145,7 +145,7 @@ test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes ar
 });
 
 test("shared recipes inherit prices and keep menu options and legacy recipes distinct", async () => {
-  const { getSharedAssignment, parseSharedVariants, preserveSharedSources, seedSharedVariants, sharedOptions } =
+  const { getSharedAssignment, parseSharedVariants, preserveSharedSources, seedSharedVariants, serializeSharedVariants, sharedOptions } =
     await import("../src/lib/sharedVariants.ts");
   const espresso = {
     name: "Espresso",
@@ -160,7 +160,7 @@ test("shared recipes inherit prices and keep menu options and legacy recipes dis
   const dirtyLatte = { id: 1, name: "Dirty Latte", options: [] };
   const config = seedSharedVariants([dirtyLatte, josjis, americano]);
 
-  assert.deepEqual(parseSharedVariants(JSON.stringify(config)), config);
+  assert.deepEqual(parseSharedVariants(serializeSharedVariants(config)), config);
   assert.deepEqual(sharedOptions(josjis, config), josjis.options);
   assert.deepEqual(sharedOptions(americano, config)[0].choices, ["Normal Shot", "+1 Shot"]);
 
@@ -173,6 +173,59 @@ test("shared recipes inherit prices and keep menu options and legacy recipes dis
 
   config.menus[josjis.id].espresso.enabled = false;
   assert.deepEqual(sharedOptions(josjis, config), [ice, milk]);
-  assert.deepEqual(preserveSharedSources(josjis, [ice], config), [ice, espresso, milk]);
+  assert.deepEqual(preserveSharedSources(josjis, [], config), [ice, espresso, milk]);
   assert.deepEqual(sharedOptions(josjis), [ice, espresso, milk]);
+});
+
+test("Ice Level preserves existing shared settings and only applies to Iced on other menus", async () => {
+  const { parseSharedVariants, serializeSharedVariants, sharedOptions, sharedVariantsForAdmin, getSharedAssignment } =
+    await import("../src/lib/sharedVariants.ts");
+  const { applicableChoices, optionExtra } = await import("../src/lib/menuOptions.ts");
+  const serving = { name: "Penyajian", choices: ["Hot", "Iced"] };
+  const espresso = { name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } };
+  const josjis = { id: 2, name: "Es Kopi Josjis", options: [{ name: "Ice Level", choices: ["Normal Ice", "No Ice"] }] };
+  const americano = { id: 3, name: "Americano", options: [serving, espresso] };
+  const latte = { id: 1, name: "Dirty Latte", options: [espresso] };
+  const legacy = {
+    revision: 5,
+    groups: {
+      espresso: [{ name: "Normal Shot", price: 0 }, { name: "Extra Shot", price: 8500 }],
+      milk: [{ name: "Oat Milk", price: 5500 }],
+      sugar: [{ name: "No Sugar", price: 0 }],
+    },
+    menus: { 3: { espresso: { enabled: true, choices: [0, 1], source: "Espresso" } } },
+  };
+  const stored = parseSharedVariants(JSON.stringify(legacy));
+  assert.deepEqual(sharedOptions(josjis, stored), josjis.options);
+
+  const config = sharedVariantsForAdmin([latte, josjis, americano], stored);
+  assert.equal(config.revision, 5);
+  assert.deepEqual(config.groups.espresso, legacy.groups.espresso);
+  assert.deepEqual(config.menus[3].espresso, legacy.menus[3].espresso);
+  assert.equal(getSharedAssignment(config, josjis, "ice").enabled, true);
+  assert.equal(getSharedAssignment(config, americano, "ice").enabled, false);
+  assert.equal(getSharedAssignment(config, latte, "ice"), undefined);
+  assert.deepEqual(sharedOptions(josjis, config), josjis.options);
+
+  config.groups.ice[2].price = 1500;
+  config.menus[3].ice = { enabled: true, choices: [2] };
+  const saved = serializeSharedVariants(config);
+  assert.deepEqual(JSON.parse(saved).menus, legacy.menus);
+  assert.deepEqual(parseSharedVariants(saved), config);
+  const options = sharedOptions(americano, parseSharedVariants(saved));
+  const item = { name: americano.name, price: 15000, options };
+  assert.deepEqual(options[2].requires, { index: 0, choice: "Iced" });
+  assert.equal(optionError(item, ["Hot", "Normal Shot", ""]), null);
+  assert.match(optionError(item, ["Iced", "Normal Shot", ""]), /ice level/);
+  assert.equal(optionError(item, ["Iced", "Normal Shot", "No Ice"]), null);
+  assert.equal(optionExtra(options, ["Hot", "Normal Shot", "No Ice"]), 0);
+  assert.equal(optionExtra(options, ["Iced", "Normal Shot", "No Ice"]), 1500);
+  assert.equal(startingPrice(item), 15000);
+  assert.equal(startingPrice({ ...item, options: [{ ...serving, choices: ["Iced"] }, ...options.slice(1)] }), 16500);
+  assert.deepEqual(applicableChoices(options, ["Hot", "Normal Shot", "No Ice"]), ["Hot", "Normal Shot", ""]);
+  assert.deepEqual(savedVariantChoices("Hot · Normal Shot", options), ["Hot", "Normal Shot", ""]);
+  const withBeans = [...options, { name: "Beans", choices: ["New Beans"] }];
+  assert.deepEqual(savedVariantChoices("Iced · Normal Shot · Former Beans", withBeans), ["Iced", "Normal Shot", "", "Former Beans"]);
+  assert.deepEqual(repriceEdit({ menuItemId: 3, variant: "Iced · Normal Shot · No Ice", itemPrice: 16500, optionExtra: 1500 },
+    { ...item, id: 3 }, ["Hot", "Normal Shot", ""]), { itemPrice: 15000, optionExtra: 0 });
 });

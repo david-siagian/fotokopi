@@ -9,7 +9,7 @@ import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
-import { editedVariant, optionError, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
+import { applicableChoices, editedVariant, optionError, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
 
 const db = getDb();
 const today = todayWIB();
@@ -113,7 +113,7 @@ if (Astro.request.method === "POST") {
         variant = null;
       }
       if (item && item.options.length && (swap || form.has(`opt_${r.id}_0`))) {
-        const chosen = item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? ""));
+        const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? "")));
         // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
         const saved = swap ? [] : savedVariantChoices(r.variant, item.options);
         const bad = optionError(item, chosen, swap ? undefined : saved);
@@ -206,6 +206,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 </Layout>
 
 <script>
+  import { syncOptionFields } from "../../lib/optionFields";
   import { defaultChoice, optionLabel, savedVariantChoices } from "../../lib/menuOptions";
   import type { MenuOptionGroup as Opt } from "../../db/schema";
   type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
@@ -229,7 +230,10 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
         // Pilihan lama yang sudah dihapus dari menu tetap ditawarkan supaya edit tidak menggantinya diam-diam.
         const unrecorded = keepSaved && !cur ? '<option value="" selected>Belum tercatat</option>' : "";
         const legacy = cur && !g.choices.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)} (lama)</option>` : "";
-        return `<div${g.extra ? ' class="col-span-2"' : ""}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
+        const condition = g.requires
+          ? ' data-option-parent="opt_' + rowId + '_' + g.requires.index + '" data-option-choice="' + esc(g.requires.choice) + '" hidden'
+          : "";
+        return `<div${g.extra ? ' class="col-span-2"' : ""}${condition}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
           <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}"${unrecorded ? "" : " required"}>
             ${unrecorded}${legacy}${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(optionLabel(g, c))}</option>`).join("")}
           </select></div>`;
@@ -281,6 +285,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     d.dispatchEvent(new Event("input", { bubbles: true }));
     (editForm.elements.namedItem("notes") as HTMLTextAreaElement).value = o.notes;
     editForm.querySelector("#edit-rows")!.innerHTML = o.rows.map(rowHtml).join("");
+    editForm.querySelectorAll<HTMLElement>("[data-variants]").forEach((group) => syncOptionFields(group));
     document.querySelectorAll<HTMLDialogElement>("dialog.sheet[open]").forEach((d) => d.close());
     editSheet.showModal();
   });
@@ -288,13 +293,19 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   // Ganti menu: tampilkan pilihan varian milik menu baru.
   editForm.addEventListener("change", (e) => {
     const sel = e.target as HTMLSelectElement;
-    if (!sel.matches("[data-item]")) return;
-    const row = sel.closest<HTMLElement>("[data-row]")!;
+    const row = sel.closest<HTMLElement>("[data-row]");
+    if (!row) return;
+    const variants = row.querySelector<HTMLElement>("[data-variants]")!;
+    if (!sel.matches("[data-item]")) {
+      if (variants.contains(sel)) syncOptionFields(variants);
+      return;
+    }
     const rowId = Number(row.dataset.row);
     const orig = Object.values(editData.orders).flatMap((o) => o.rows).find((r) => r.id === rowId)!;
     const m = editData.menu.find((x) => String(x.id) === sel.value);
     const same = sel.value === String(orig.menuItemId ?? "");
-    row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null, same) : "";
+    variants.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null, same) : "";
+    syncOptionFields(variants);
     row.querySelector("[data-addons]")!.innerHTML = m ? addonsHtml(rowId, m.id, same ? orig.addonIds : []) : "";
   });
 
