@@ -1,0 +1,145 @@
+---
+// Notifikasi pesanan online baru untuk admin yang sedang membuka dasbor (halaman mana pun).
+// Tiap 15 detik menanyakan /dashboard/pesanan-baru; pesanan baru memunculkan toast di layar
+// dan, bila tombol lonceng diaktifkan, bunyi + notifikasi sistem browser.
+// Tombol lonceng = komponen kustom (bukan kontrol bawaan); status disimpan di localStorage ("order-notify").
+---
+
+<button
+  type="button"
+  data-notify-toggle
+  class="inline-grid size-10 place-items-center rounded-full text-stone-500 transition hover:bg-black/5 hover:text-stone-900"
+  aria-pressed="false"
+  aria-label="Aktifkan notifikasi pesanan"
+  title="Aktifkan notifikasi pesanan"
+>
+  <svg viewBox="0 0 24 24" class="size-5" data-bell-off fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M6 9a6 6 0 0 1 12 0c0 6 2 7.5 2 7.5H4S6 15 6 9z M10 20a2 2 0 0 0 4 0 M3 3l18 18"></path>
+  </svg>
+  <svg viewBox="0 0 24 24" class="hidden size-5 text-maroon-700" data-bell-on fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M6 9a6 6 0 0 1 12 0c0 6 2 7.5 2 7.5H4S6 15 6 9z M10 20a2 2 0 0 0 4 0"></path>
+  </svg>
+</button>
+
+<div data-notify-toasts class="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-40 flex flex-col items-center gap-2 px-4" aria-live="polite"></div>
+
+<script>
+  const KEY = "order-notify";
+  const LAST = "order-notify-last";
+  const POLL_MS = 15_000;
+  const supported = "Notification" in window;
+  const read = (k: string) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  };
+  const write = (k: string, v: string) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {}
+  };
+  const enabled = () => read(KEY) === "1" && (!supported || Notification.permission === "granted");
+
+  const toggle = document.querySelector<HTMLButtonElement>("[data-notify-toggle]");
+  const box = document.querySelector<HTMLElement>("[data-notify-toasts]");
+
+  function syncButton() {
+    if (!toggle) return;
+    const on = enabled();
+    toggle.setAttribute("aria-pressed", String(on));
+    const label = on ? "Matikan notifikasi pesanan" : "Aktifkan notifikasi pesanan";
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+    toggle.querySelector("[data-bell-off]")?.classList.toggle("hidden", on);
+    toggle.querySelector("[data-bell-on]")?.classList.toggle("hidden", !on);
+  }
+
+  function toast(title: string, body: string) {
+    if (!box) return;
+    const el = document.createElement("a");
+    el.href = "/dashboard/pesanan";
+    el.setAttribute("data-replace", "");
+    el.className =
+      "pointer-events-auto w-full max-w-sm rounded-2xl bg-stone-900 px-4 py-3 text-sm text-white shadow-lg transition duration-300 -translate-y-2 opacity-0";
+    const t = document.createElement("p");
+    t.className = "font-semibold";
+    t.textContent = title;
+    const b = document.createElement("p");
+    b.className = "mt-0.5 text-white/75";
+    b.textContent = body;
+    el.append(t, b);
+    box.append(el);
+    requestAnimationFrame(() => el.classList.remove("-translate-y-2", "opacity-0"));
+    setTimeout(() => {
+      el.classList.add("opacity-0");
+      setTimeout(() => el.remove(), 300);
+    }, 8000);
+  }
+
+  type Order = { buyer: string; cups: number; items: string[] };
+  function announce(orders: Order[]) {
+    const title = orders.length === 1 ? `Pesanan baru dari ${orders[0].buyer}` : `${orders.length} pesanan baru`;
+    const body =
+      orders.length === 1
+        ? `${orders[0].cups} cup · ${orders[0].items.join(", ")}`
+        : orders
+            .slice(0, 3)
+            .map((o) => `${o.buyer} (${o.cups})`)
+            .join(", ") + (orders.length > 3 ? ", …" : "");
+    toast(title, body);
+    if (!enabled()) return;
+    new Audio("/sounds/pesanan-berhasil.mp3").play().catch(() => {});
+    if (supported && Notification.permission === "granted") {
+      try {
+        const n = new Notification(title, { body, icon: "/icon-192.png", tag: "pesanan-baru" });
+        n.onclick = () => {
+          window.focus();
+          location.assign("/dashboard/pesanan");
+        };
+      } catch {}
+    }
+  }
+
+  let busy = false;
+  async function poll() {
+    if (busy || document.visibilityState !== "visible") return;
+    busy = true;
+    try {
+      const last = read(LAST);
+      const res = await fetch(`/dashboard/pesanan-baru?since=${last === null ? -1 : Number(last)}`, { credentials: "same-origin", redirect: "manual" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { maxId: number; orders: Order[] };
+      // Tab lain mungkin sudah memajukan patokan: umumkan hanya bila patokan belum bergeser.
+      if (read(LAST) !== last) return;
+      write(LAST, String(data.maxId));
+      if (data.orders.length) announce(data.orders);
+    } catch {
+      // jaringan putus: coba lagi pada putaran berikutnya
+    } finally {
+      busy = false;
+    }
+  }
+
+  toggle?.addEventListener("click", async () => {
+    if (enabled()) {
+      write(KEY, "0");
+    } else {
+      if (supported && Notification.permission === "default") await Notification.requestPermission().catch(() => {});
+      if (supported && Notification.permission === "denied") {
+        toast("Notifikasi diblokir browser", "Izinkan notifikasi untuk situs ini di pengaturan browser, lalu coba lagi.");
+      } else {
+        write(KEY, "1");
+        // Bunyi uji sekaligus membuka izin autoplay dari ketukan ini.
+        new Audio("/sounds/pesanan-berhasil.mp3").play().catch(() => {});
+      }
+    }
+    syncButton();
+  });
+
+  syncButton();
+  poll();
+  setInterval(poll, POLL_MS);
+  document.addEventListener("visibilitychange", poll);
+</script>
