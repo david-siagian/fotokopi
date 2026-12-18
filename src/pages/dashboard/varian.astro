@@ -187,20 +187,23 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
                     <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name="enabled" value={menu.id} checked={assignment.enabled} data-enable={menu.id} />
                   </label>
                   {key === "ice" && (
-                    <div class="pb-3" data-ice-mode={menu.id} hidden={!assignment.enabled}>
-                      <label class="label" for={iceModeId(menu.id)}>
-                        Cara tampil<span class="sr-only"> Ice Level untuk {menu.name}</span>
-                      </label>
-                      <select class="input min-h-11" id={iceModeId(menu.id)} name={iceModeId(menu.id)}>
-                        <option value="direct" selected={assignment.iceMode === "direct"}>Langsung tampil</option>
-                        <option value="iced" selected={assignment.iceMode === "iced"} disabled={!hasIcedServing(menu) && assignment.iceMode !== "iced"}>
+                    <fieldset class="min-w-0 pb-3" data-ice-mode={menu.id} hidden={!assignment.enabled} disabled={!assignment.enabled}>
+                      <legend class="label">Cara tampil<span class="sr-only"> Ice Level untuk {menu.name}</span></legend>
+                      <div class="flex flex-wrap gap-1.5">
+                        <label class="chip px-3">
+                          <input type="radio" class="sr-only" name={iceModeId(menu.id)} value="direct" checked={assignment.iceMode === "direct"} />
+                          Langsung tampil
+                        </label>
+                        <label class="chip px-3 has-disabled:cursor-default has-disabled:opacity-60">
+                          <input type="radio" class="sr-only" name={iceModeId(menu.id)} value="iced" checked={assignment.iceMode === "iced"}
+                            disabled={!hasIcedServing(menu) && assignment.iceMode !== "iced"} />
                           Setelah pilih Iced
-                        </option>
-                      </select>
+                        </label>
+                      </div>
                       {assignment.iceMode === "iced" && !hasIcedServing(menu) && (
                         <p class="mt-1.5 text-xs text-stone-600">Tambahkan pilihan Iced di Penyajian, atau pilih Langsung tampil.</p>
                       )}
-                    </div>
+                    </fieldset>
                   )}
                 </div>
               ) : (
@@ -259,7 +262,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
     const enabled = [...form.querySelectorAll<HTMLInputElement>("[data-enable]")];
     const options = [...form.querySelectorAll<HTMLInputElement>("[data-for-menu]")];
     const hints = form.querySelectorAll<HTMLElement>("[data-group-off]");
-    const iceModes = form.querySelectorAll<HTMLElement>("[data-ice-mode]");
+    const iceModes = form.querySelectorAll<HTMLFieldSetElement>("[data-ice-mode]");
     const bulk = form.querySelector<HTMLInputElement>("[data-enable-all]");
     const error = form.querySelector<HTMLElement>("[data-variant-error]")!;
     const save = form.querySelector<HTMLButtonElement>("button[type=submit]");
@@ -275,7 +278,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
       for (const hint of hints) hint.classList.toggle("hidden", active.has(hint.dataset.groupOff!));
       for (const field of iceModes) {
         field.hidden = !active.has(field.dataset.iceMode!);
-        field.querySelector("select")!.disabled = field.hidden;
+        field.disabled = field.hidden;
       }
       form!.querySelector("[data-enabled-count]")!.textContent = `Aktif di ${active.size} menu`;
       for (const total of form!.querySelectorAll<HTMLElement>("[data-option-count]")) {
