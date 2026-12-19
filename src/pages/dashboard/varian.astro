@@ -32,7 +32,6 @@ const targets = (selectedMenu ? [selectedMenu] : menus).map((menu) => ({ menu, a
 const editable = targets.flatMap(({ menu, assignment }) => assignment ? [{ menu, assignment }] : []);
 const chosenId = (menuId: number) => "pilihan-" + menuId;
 const iceModeId = (menuId: number) => "ice-mode-" + menuId;
-const description = selectedMenu ? "Pilih racikan yang tersedia untuk minuman ini." : "Atur pilihan racikan untuk beberapa menu sekaligus.";
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -78,7 +77,7 @@ if (Astro.request.method === "POST") {
         return fail("Pilihan racikan tidak valid. Muat ulang sebelum menyimpan.");
       }
       const selected = [...new Set(indices.map(Number))];
-      if (on && !selected.length) return fail(`Pilih minimal satu opsi ${groupName} untuk ${menu.name}, atau matikan grupnya.`);
+      if (on && !selected.length) return fail(`Pilih minimal satu opsi ${groupName} untuk ${menu.name}, atau nonaktifkan varian ini di menu tersebut.`);
       const duplicate = on && activeAddons.find((addon) => addon.menuId === menu.id && selected.some((index) =>
         (!assignment.enabled || !assignment.choices.includes(index)) &&
         sharedChoiceAddon(key, index) === addon.name.trim().toLowerCase()
@@ -118,12 +117,11 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
   <section class="mx-auto max-w-xl pb-5">
     <a class="btn-secondary mb-4 min-h-11 px-3 text-sm" href="/dashboard/menu">Kembali ke Menu</a>
     <h1 class="min-w-0 text-2xl font-semibold tracking-tight">{selectedMenu ? selectedMenu.name : "Varian"}</h1>
-    <p class="mt-1 text-sm text-stone-600">{description}</p>
     {selectedMenu && (
       <a class="btn-secondary mt-3 min-h-11 px-3 text-sm" href={pathFor(key, true, false)}>Lihat nama dan harga</a>
     )}
 
-    <nav class="mt-5 grid grid-cols-2 gap-1.5 sm:grid-cols-4" aria-label="Grup varian">
+    <nav class="mt-5 grid grid-cols-2 gap-1.5 sm:grid-cols-4" aria-label="Jenis varian">
       {SHARED_GROUPS.map((group) => (
         <a class:list={[tabClasses, "min-w-0 justify-center px-2 text-center"]} aria-current={group === key ? "page" : undefined} href={pathFor(group)}>
           {SHARED_GROUP_NAMES[group]}
@@ -135,10 +133,6 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
         <a href={pathFor(key, false)} aria-current={!priceView ? "page" : undefined} class:list={[tabClasses, "justify-center px-2"]}>Pilih menu</a>
         <a href={pathFor(key, true)} aria-current={priceView ? "page" : undefined} class:list={[tabClasses, "justify-center px-2"]}>Nama &amp; harga</a>
       </nav>
-    )}
-
-    {key === "ice" && !priceView && (
-      <p class="mt-3 text-sm text-stone-600">Atur cara tampil Ice Level di tiap menu. Mode Setelah pilih Iced tersedia jika menu punya pilihan Iced di Penyajian.</p>
     )}
 
     {priceView ? (
@@ -162,12 +156,16 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
       <p class="card mt-4 p-4 text-sm text-stone-600">Belum ada menu. Tambahkan menu dulu untuk mengatur pilihan racikan.</p>
     ) : (
       <form method="post" data-native data-variant-assignments class="mt-4 space-y-2.5">
+        <p class="text-sm text-stone-600">Centang menu untuk mengaktifkan varian ini. Buka pilihan di bawah, lalu centang menu yang menawarkan pilihan itu.</p>
+        {key === "ice" && (
+          <p class="text-sm text-stone-600">Mode Setelah pilih Iced tersedia untuk menu yang punya opsi Iced di Penyajian.</p>
+        )}
         <input type="hidden" name="revision" value={config.revision} />
         {editable.map(({ menu }) => <input type="hidden" name="menu_id" value={menu.id} />)}
         <details class="card overflow-hidden" open={!!selectedMenu || activeCount === 0}>
           <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
             <span class="min-w-0">
-              <span class="block font-semibold">{key === "ice" ? groupName + " per menu" : "Grup " + groupName}</span>
+              <span class="block font-semibold">{groupName} per menu</span>
               <span class="text-xs text-stone-600" data-enabled-count>Aktif di {activeCount} menu</span>
             </span>
             <span aria-hidden="true" class="text-stone-500">⌄</span>
@@ -175,7 +173,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
           <div class="divide-y divide-stone-100 border-t border-stone-100 px-4">
             {editable.length > 1 && (
               <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-semibold" hidden data-bulk-control>
-                {key === "ice" ? "Centang semua menu" : "Semua menu"}
+                Centang semua menu
                 <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" data-enable-all />
               </label>
             )}
@@ -209,7 +207,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
               ) : (
                 <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
                   <span>{menuLabel(menu.name, menu.isActive)}</span>
-                  <span class="text-right text-xs text-stone-600">Memakai varian lokal</span>
+                  <span class="text-right text-xs text-stone-600">Diatur di Ubah Menu</span>
                 </div>
               )
             ))}
@@ -234,7 +232,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
                   <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm has-disabled:cursor-default has-disabled:text-stone-600">
                     <span class="min-w-0 wrap-anywhere">
                       {menuLabel(menu.name, menu.isActive)}
-                      <span class:list={["block text-xs text-stone-500", assignment.enabled && "hidden"]} data-group-off={menu.id}>Grup nonaktif</span>
+                      <span class:list={["block text-xs text-stone-500", assignment.enabled && "hidden"]} data-group-off={menu.id}>Aktifkan {groupName} di atas</span>
                     </span>
                     <input type="checkbox" class="size-4 shrink-0 accent-maroon-700"
                       name={chosenId(menu.id)} value={index} checked={assignment.choices.includes(index)}
@@ -242,7 +240,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
                   </label>
                 ))}
               </div>
-            ) : <p class="border-t border-stone-100 px-4 py-3 text-sm text-stone-600">Grup ini belum bisa dipakai pada menu yang dipilih.</p>}
+            ) : <p class="border-t border-stone-100 px-4 py-3 text-sm text-stone-600">Pilihan ini dikelola dari Ubah Menu.</p>}
           </details>
         ))}
         <p class="text-sm text-red-800 dark:text-red-300" role="alert" data-variant-error hidden></p>
@@ -286,7 +284,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
         total.textContent = `Tersedia di ${count} menu`;
       }
       const missing = enabled.find((box) => box.checked && !options.some((choice) => choice.dataset.forMenu === box.value && choice.checked));
-      error.textContent = missing ? `Pilih minimal satu opsi untuk ${label(missing)}, atau matikan grupnya.` : "";
+      error.textContent = missing ? `Pilih minimal satu opsi untuk ${label(missing)}, atau nonaktifkan varian ini di menu tersebut.` : "";
       error.hidden = !missing;
       if (save) save.disabled = Boolean(missing);
     }
