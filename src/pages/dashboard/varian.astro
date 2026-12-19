@@ -167,7 +167,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
         <details class="card overflow-hidden" open={!!selectedMenu || activeCount === 0}>
           <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
             <span class="min-w-0">
-              <span class="block font-semibold">Grup {groupName}</span>
+              <span class="block font-semibold">{key === "ice" ? groupName + " per menu" : "Grup " + groupName}</span>
               <span class="text-xs text-stone-600" data-enabled-count>Aktif di {activeCount} menu</span>
             </span>
             <span aria-hidden="true" class="text-stone-500">⌄</span>
@@ -175,7 +175,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
           <div class="divide-y divide-stone-100 border-t border-stone-100 px-4">
             {editable.length > 1 && (
               <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-semibold" hidden data-bulk-control>
-                Semua menu
+                {key === "ice" ? "Centang semua menu" : "Semua menu"}
                 <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" data-enable-all />
               </label>
             )}
@@ -188,7 +188,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
                   </label>
                   {key === "ice" && (
                     <fieldset class="min-w-0 pb-3" data-ice-mode={menu.id} hidden={!assignment.enabled} disabled={!assignment.enabled}>
-                      <legend class="label">Cara tampil<span class="sr-only"> Ice Level untuk {menu.name}</span></legend>
+                      <legend class="sr-only">Cara tampil Ice Level untuk {menu.name}</legend>
                       <div class="flex flex-wrap gap-1.5">
                         <label class="chip px-3">
                           <input type="radio" class="sr-only" name={iceModeId(menu.id)} value="direct" checked={assignment.iceMode === "direct"} />
