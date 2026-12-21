@@ -68,6 +68,7 @@ const isToday = date === today;
   import type { MenuOptionGroup, OptionPriceDetail } from "../../db/schema";
   import { rupiah } from "../../lib/format";
   import { minimumEditedPrice, optionLabel, repriceEdit } from "../../lib/menuOptions";
+  import { syncOptionFields } from "../../lib/optionFields";
 
   const dateInput = document.querySelector<HTMLInputElement>("#date");
   dateInput?.addEventListener("change", () => {
@@ -96,7 +97,8 @@ const isToday = date === today;
     const syncPriceReview = () => {
       const original = data[el("id").value];
       const same = original && itemSel.value === String(original.menuItemId ?? "");
-      const chosen = [...editForm.querySelectorAll<HTMLSelectElement>("[data-options-for] select:enabled")].map((select) => select.value);
+      const activeGroup = [...editForm.querySelectorAll<HTMLElement>("[data-options-for]")].find((group) => !group.hidden);
+      const chosen = activeGroup ? [...activeGroup.querySelectorAll("select")].map((select) => select.disabled ? "" : select.value) : [];
       const result = same && original.menuItemId !== null
         ? repriceEdit(original, { id: original.menuItemId, price: original.itemPrice, options: original.optionGroups }, chosen)
         : null;
@@ -114,7 +116,7 @@ const isToday = date === today;
       editForm.querySelectorAll<HTMLFieldSetElement>("[data-options-for]").forEach((fs) => {
         const active = fs.dataset.optionsFor === itemSel.value;
         fs.hidden = !active;
-        fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
+        syncOptionFields(fs, active);
       });
       // Add on: hanya yang berlaku untuk menu terpilih.
       let anyAddon = false;
@@ -136,7 +138,11 @@ const isToday = date === today;
     };
     editForm.addEventListener("change", (e) => {
       if (e.target !== itemSel) {
-        if ((e.target as HTMLElement).matches("[data-options-for] select")) syncPriceReview();
+        const activeOptions = (e.target as HTMLElement).closest<HTMLFieldSetElement>("[data-options-for]");
+        if (activeOptions) {
+          syncOptionFields(activeOptions, !activeOptions.hidden);
+          syncPriceReview();
+        }
         return;
       }
       const same = itemSel.value === originalItem;
@@ -179,7 +185,7 @@ const isToday = date === today;
         const saved = r.options[i] ?? "";
         const group = r.optionGroups[i];
         const storedPrice = r.optionPriceDetails?.find((entry) => entry.groupId === group?.groupId && entry.choice === saved)?.price ?? null;
-        select.required = !!saved;
+        select.required = !!saved || (!!group?.requires && r.options[group.requires.index] !== group.requires.choice);
         const existing = [...select.options].find((option) => option.value === saved);
         if (existing && group) {
           existing.dataset.catalogLabel = existing.textContent ?? "";

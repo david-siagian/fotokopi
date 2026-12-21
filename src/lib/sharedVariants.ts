@@ -3,20 +3,23 @@ import type { MenuOptionGroup } from "../db/schema";
 import { withLocalOptionIds } from "./menuOptions";
 
 export const SHARED_VARIANTS_SETTING = "shared_menu_variants";
-export const SHARED_GROUPS = ["espresso", "sugar", "milk"] as const;
+const originalGroups = ["espresso", "sugar", "milk"] as const;
+export const SHARED_GROUPS = [...originalGroups, "ice"] as const;
 export type SharedGroupKey = typeof SHARED_GROUPS[number];
-export type VariantMenu = { id: number; name: string; options: MenuOptionGroup[] };
+export type VariantMenu = { id: number; options: MenuOptionGroup[] };
 
 export const SHARED_GROUP_NAMES: Record<SharedGroupKey, string> = {
   espresso: "Espresso",
   sugar: "Sugar Level",
   milk: "Milk Option",
+  ice: "Ice Level",
 };
 
 const aliases: Record<SharedGroupKey, string[]> = {
   espresso: ["espresso", "shot", "espresso shot"],
   sugar: ["sugar level", "sugar", "sugars", "gula", "kemanisan", "sweetness"],
   milk: ["milk option", "milk", "susu"],
+  ice: ["ice level", "ice", "es"],
 };
 
 export const sharedGroupKey = (name: string) =>
@@ -27,10 +30,13 @@ export const sharedChoiceSchema = z.object({
   price: z.number().int().min(0).max(10_000_000),
 });
 
+export const iceModeSchema = z.enum(["direct", "iced"]);
+
 const assignmentSchema = z.object({
   enabled: z.boolean(),
   choices: z.array(z.number().int().nonnegative()),
   source: z.string().optional(),
+  iceMode: iceModeSchema.optional(),
 });
 
 const configSchema = z.object({
@@ -39,28 +45,51 @@ const configSchema = z.object({
     espresso: z.array(sharedChoiceSchema).min(1),
     sugar: z.array(sharedChoiceSchema).min(1),
     milk: z.array(sharedChoiceSchema).min(1),
+    ice: z.array(sharedChoiceSchema).min(1).optional(),
   }),
-  menus: z.record(z.string(), z.partialRecord(z.enum(SHARED_GROUPS), assignmentSchema)),
+  menus: z.record(z.string(), z.partialRecord(z.enum(originalGroups), assignmentSchema)),
+  iceMenus: z.record(z.string(), assignmentSchema).optional(),
 });
 
 export type SharedChoice = z.infer<typeof sharedChoiceSchema>;
 export type SharedAssignment = z.infer<typeof assignmentSchema>;
-export type SharedVariants = z.infer<typeof configSchema>;
+export type StoredSharedVariants = Omit<z.infer<typeof configSchema>, "menus" | "iceMenus"> & {
+  menus: Record<string, Partial<Record<SharedGroupKey, SharedAssignment>>>;
+};
+export type SharedVariants = StoredSharedVariants & { groups: Record<SharedGroupKey, SharedChoice[]> };
 
-export function parseSharedVariants(raw: string | undefined): SharedVariants | undefined {
+export function parseSharedVariants(raw: string | undefined): StoredSharedVariants | undefined {
   if (raw === undefined) return undefined;
   try {
     const config = configSchema.safeParse(JSON.parse(raw));
-    return config.success ? config.data : undefined;
+    if (!config.success) return undefined;
+    const { iceMenus, menus, ...rest } = config.data;
+    const assignments: StoredSharedVariants["menus"] = { ...menus };
+    for (const [id, ice] of Object.entries(iceMenus ?? {})) {
+      assignments[id] = { ...assignments[id], ice };
+    }
+    return { ...rest, menus: assignments };
   } catch {
     return undefined;
   }
+}
+
+/** Simpan hubungan Ice Level terpisah agar aplikasi lama tetap bisa membaca tiga grup awal. */
+export function serializeSharedVariants(config: SharedVariants): string {
+  const menus: z.infer<typeof configSchema>["menus"] = {};
+  const iceMenus: Record<string, SharedAssignment> = {};
+  for (const [id, { ice, ...menu }] of Object.entries(config.menus)) {
+    if (ice) iceMenus[id] = ice;
+    if (Object.keys(menu).length) menus[id] = menu;
+  }
+  return JSON.stringify({ revision: config.revision, groups: config.groups, menus, iceMenus });
 }
 
 const defaults: Record<SharedGroupKey, SharedChoice[]> = {
   espresso: [{ name: "Normal Shot", price: 0 }, { name: "+1 Shot", price: 7000 }, { name: "+2 Shot", price: 14000 }],
   sugar: [{ name: "Normal Sugar", price: 0 }, { name: "Less Sugar", price: 0 }, { name: "No Sugar", price: 0 }],
   milk: [{ name: "Regular Milk", price: 0 }, { name: "Oat Milk", price: 5000 }, { name: "Almond Milk", price: 7000 }],
+  ice: [{ name: "Normal Ice", price: 0 }, { name: "Less Ice", price: 0 }, { name: "No Ice", price: 0 }],
 };
 
 const doubleShotIndex = 2;
@@ -75,8 +104,8 @@ type CatalogMenu = VariantMenu & { beanNames?: string[]; isActive: boolean };
 const addonName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
 
 export function newAddonConflict(
-  before: { menu: CatalogMenu; addons: CatalogAddon[]; config?: SharedVariants },
-  after: { menu: CatalogMenu; addons: CatalogAddon[]; config?: SharedVariants },
+  before: { menu: CatalogMenu; addons: CatalogAddon[]; config?: StoredSharedVariants },
+  after: { menu: CatalogMenu; addons: CatalogAddon[]; config?: StoredSharedVariants },
 ): CatalogAddon | undefined {
   function conflicts({ menu, addons, config }: typeof before) {
     if (!menu.isActive) return new Map<CatalogAddon, string[]>();
@@ -105,8 +134,9 @@ export function newAddonConflict(
     for (const key of SHARED_GROUPS) {
       const assignment = config?.menus[menu.id]?.[key];
       if (!assignment?.enabled) continue;
+      if (key === "ice" && iceModeOf(menu, assignment) === "iced" && !hasIcedServing(menu)) continue;
       for (const index of assignment.choices) {
-        const label = config?.groups[key][index]?.name;
+        const label = config?.groups[key]?.[index]?.name;
         if (!label) continue;
         const identity = `${key}:${index}`;
         addMatch(label, identity);
@@ -128,17 +158,32 @@ export function newAddonConflict(
   return [...conflicts(after)].find(([, identities]) => identities.some((identity) => !existing.has(identity)))?.[0];
 }
 
-const isJosjis = (name: string) => name.trim().toLowerCase() === "es kopi josjis";
+const normalized = (value: string) => value.trim().toLowerCase();
+
+function icedChoice(options: MenuOptionGroup[]): MenuOptionGroup["requires"] {
+  for (const [index, group] of options.entries()) {
+    if (!["penyajian", "temperature", "suhu"].includes(normalized(group.name))) continue;
+    const choice = group.choices.find((name) => ["iced", "ice", "dingin", "es"].includes(normalized(name)));
+    if (choice) return { index, choice };
+  }
+}
+
+export const hasIcedServing = (menu: VariantMenu) => Boolean(icedChoice(menu.options));
+
+/** Pertahankan cara tampil untuk pengaturan yang disimpan sebelum mode dapat dipilih. */
+const iceModeOf = (menu: VariantMenu, assignment: SharedAssignment) =>
+  assignment.iceMode ?? (assignment.source && !hasIcedServing(menu) ? "direct" : "iced");
 
 /** Opsi lokal yang berbeda harga tetap bisa dikelola di menu asal. */
 export function getSharedAssignment(config: SharedVariants, menu: VariantMenu, key: SharedGroupKey): SharedAssignment | undefined {
   const saved = config.menus[menu.id]?.[key];
-  if (saved) return saved;
+  if (saved) return key === "ice" ? { ...saved, iceMode: iceModeOf(menu, saved) } : saved;
   const local = menu.options.filter((group) => sharedGroupKey(group.name) === key);
   if (!local.length) {
     const choices = config.groups[key].flatMap((_, index) =>
-      key === "espresso" && index === doubleShotIndex && !isJosjis(menu.name) ? [] : [index]
+      key === "espresso" && index === doubleShotIndex ? [] : [index]
     );
+    if (key === "ice") return { enabled: false, choices, iceMode: hasIcedServing(menu) ? "iced" : "direct" };
     return { enabled: false, choices };
   }
   const [group] = local;
@@ -147,20 +192,23 @@ export function getSharedAssignment(config: SharedVariants, menu: VariantMenu, k
     config.groups[key].findIndex((choice) => choice.name === name && choice.price === (group.extra?.[name] ?? 0))
   );
   if (choices.some((index) => index < 0)) return undefined;
-  return { enabled: true, choices, source: group.name };
+  const assignment = { enabled: true, choices, source: group.name };
+  return key === "ice" ? { ...assignment, iceMode: "direct" } : assignment;
 }
 
 export function seedSharedVariants(menus: readonly VariantMenu[]): SharedVariants {
   const groups = structuredClone(defaults);
-  const ordered = [...menus.filter((menu) => isJosjis(menu.name)), ...menus.filter((menu) => !isJosjis(menu.name))];
   for (const key of SHARED_GROUPS) {
     const seen = new Map<string, SharedChoice>();
-    for (const menu of ordered) {
-      for (const group of menu.options.filter((option) => sharedGroupKey(option.name) === key)) {
-        for (const name of group.choices) {
-          const choice = sharedChoiceSchema.safeParse({ name, price: group.extra?.[name] ?? 0 });
-          if (choice.success && choice.data.name === name && !seen.has(name)) seen.set(name, choice.data);
-        }
+    // Pakai katalog yang sudah ada. Grup dengan pilihan paling lengkap jadi sumber harga awal.
+    const existing = menus.flatMap((menu) => menu.options
+      .filter((option) => sharedGroupKey(option.name) === key)
+      .map((group) => ({ group, menuId: menu.id })))
+      .sort((a, b) => b.group.choices.length - a.group.choices.length || a.menuId - b.menuId);
+    for (const { group } of existing) {
+      for (const name of group.choices) {
+        const choice = sharedChoiceSchema.safeParse({ name, price: group.extra?.[name] ?? 0 });
+        if (choice.success && choice.data.name === name && !seen.has(name)) seen.set(name, choice.data);
       }
     }
     groups[key] = [
@@ -172,46 +220,62 @@ export function seedSharedVariants(menus: readonly VariantMenu[]): SharedVariant
   for (const menu of menus) {
     for (const key of SHARED_GROUPS) {
       const assignment = getSharedAssignment(config, menu, key);
-      if (assignment?.source === undefined) continue;
-      const choices = key === "espresso" && !isJosjis(menu.name)
-        ? assignment.choices.filter((index) => index !== doubleShotIndex)
-        : assignment.choices;
-      (config.menus[menu.id] ??= {})[key] = { ...assignment, choices, enabled: choices.length > 0 };
+      if (assignment?.source !== undefined) (config.menus[menu.id] ??= {})[key] = assignment;
     }
   }
   return config;
 }
 
-export function sharedOptions<T extends { id: number; options: MenuOptionGroup[] }>(menu: T, config?: SharedVariants): MenuOptionGroup[] {
+/** Konfigurasi sebelum Ice Level terpusat tetap memakai pilihan tiga grup yang sudah disimpan. */
+export function sharedVariantsForAdmin(menus: readonly VariantMenu[], stored?: StoredSharedVariants): SharedVariants {
+  if (stored?.groups.ice) return { ...stored, groups: { ...stored.groups, ice: stored.groups.ice } };
+
+  const seeded = seedSharedVariants(menus);
+  if (!stored) return seeded;
+  const assignments = { ...stored.menus };
+  for (const menu of menus) {
+    const ice = seeded.menus[menu.id]?.ice;
+    if (ice) assignments[menu.id] = { ...assignments[menu.id], ice };
+  }
+  return { ...stored, groups: { ...stored.groups, ice: seeded.groups.ice }, menus: assignments };
+}
+
+function menuGroup(key: SharedGroupKey, choices: SharedChoice[], groupId: string): MenuOptionGroup {
+  const extra = Object.fromEntries(choices.filter((choice) => choice.price > 0).map((choice) => [choice.name, choice.price]));
+  return { groupId, name: SHARED_GROUP_NAMES[key], choices: choices.map((choice) => choice.name), ...(Object.keys(extra).length ? { extra } : {}) };
+}
+
+export function sharedOptions(menu: VariantMenu, config?: StoredSharedVariants): MenuOptionGroup[] {
   const assigned = config?.menus[menu.id];
   const localOptions = withLocalOptionIds(menu.options);
-  if (!config || !assigned) return localOptions;
+  const conditionalIce = assigned?.ice?.enabled && iceModeOf(menu, assigned.ice) === "iced";
 
   function resolve(key: SharedGroupKey, assignment: SharedAssignment, groupId = `shared:${key}`): MenuOptionGroup[] {
-    if (!config || !assignment.enabled) return [];
-    const selected = assignment.choices.map((index) => config.groups[key][index]).filter(Boolean);
-    const extra = Object.fromEntries(selected.filter((choice) => choice.price > 0).map((choice) => [choice.name, choice.price]));
-    return [{ groupId, name: SHARED_GROUP_NAMES[key], choices: selected.map((choice) => choice.name), ...(Object.keys(extra).length ? { extra } : {}) }];
+    const choices = config?.groups[key];
+    if (!choices || !assignment.enabled || (key === "ice" && conditionalIce && !hasIcedServing(menu))) return [];
+    const selected = assignment.choices.map((index) => choices[index]).filter(Boolean);
+    return [menuGroup(key, selected, groupId)];
   }
 
   const options = localOptions.flatMap((local) => {
     const key = sharedGroupKey(local.name);
-    const assignment = key && assigned[key];
+    const assignment = key && assigned?.[key];
     return key && assignment && assignment.source === local.name ? resolve(key, assignment, local.groupId) : [local];
   });
   for (const key of SHARED_GROUPS) {
-    const assignment = assigned[key];
+    const assignment = assigned?.[key];
     if (assignment && !menu.options.some((local) => local.name === assignment.source)) options.push(...resolve(key, assignment));
   }
-  return options;
+  const requires = conditionalIce && icedChoice(options);
+  return requires ? options.map((group) => group.name === SHARED_GROUP_NAMES.ice ? { ...group, requires } : group) : options;
 }
 
-export function isSharedSource(menu: VariantMenu, group: MenuOptionGroup, config?: SharedVariants): boolean {
+export function isSharedSource(menu: VariantMenu, group: MenuOptionGroup, config?: StoredSharedVariants): boolean {
   const key = sharedGroupKey(group.name);
   return key !== undefined && config?.menus[menu.id]?.[key]?.source === group.name;
 }
 
-export function preserveSharedSources(menu: VariantMenu, local: MenuOptionGroup[], config?: SharedVariants): MenuOptionGroup[] {
+export function preserveSharedSources(menu: VariantMenu, local: MenuOptionGroup[], config?: StoredSharedVariants): MenuOptionGroup[] {
   let nextLocal = 0;
   const options = menu.options.flatMap((group) => {
     if (isSharedSource(menu, group, config)) return [group];

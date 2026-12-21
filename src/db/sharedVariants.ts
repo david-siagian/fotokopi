@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { parseSharedVariants, SHARED_VARIANTS_SETTING, type SharedVariants } from "../lib/sharedVariants";
+import { parseSharedVariants, serializeSharedVariants, SHARED_VARIANTS_SETTING, type SharedVariants } from "../lib/sharedVariants";
 import type { Db } from "./client";
 import { settings } from "./schema";
 
@@ -46,7 +46,7 @@ export async function loadSharedVariants(db: Db) {
 }
 
 export async function saveSharedVariants(db: Db, revision: number, previous: string | undefined, config: SharedVariants): Promise<boolean> {
-  const value = JSON.stringify({ ...config, revision: config.revision + 1 });
+  const value = serializeSharedVariants({ ...config, revision: config.revision + 1 });
   const update = previous === undefined
     ? db.insert(settings).values({ key: SHARED_VARIANTS_SETTING, value })
     : db.update(settings).set({ value }).where(and(eq(settings.key, SHARED_VARIANTS_SETTING), eq(settings.value, previous)));

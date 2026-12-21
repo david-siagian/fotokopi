@@ -1,8 +1,8 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
-import { addons, beans, capitalExpenses, menuAddons, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory, type MenuOptionGroup } from "./schema";
+import { addons, beans, capitalExpenses, menuAddons, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory } from "./schema";
 import { BEANS_GROUP } from "../lib/menuOptions";
-import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type SharedVariants } from "../lib/sharedVariants";
+import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type StoredSharedVariants, type VariantMenu } from "../lib/sharedVariants";
 import { sharedVariantsQuery } from "./sharedVariants";
 import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
 
@@ -249,8 +249,8 @@ const menuBeansLinksQuery = (db: Db) =>
     .innerJoin(beans, eq(beans.id, menuBeans.beanId))
     .orderBy(asc(beans.sortOrder), asc(beans.name));
 
-function attachMenuOptions<T extends { id: number; options: MenuOptionGroup[] }>(
-  items: T[], beanRows: BeanLinkRow[], audience: MenuAudience, shared?: SharedVariants,
+function attachMenuOptions<T extends VariantMenu>(
+  items: T[], beanRows: BeanLinkRow[], audience: MenuAudience, shared?: StoredSharedVariants,
 ): T[] {
   const beansByMenu = new Map<number, BeanLinkRow[]>();
   for (const r of beanRows) {
@@ -279,12 +279,12 @@ function attachMenuOptions<T extends { id: number; options: MenuOptionGroup[] }>
 }
 
 /** Tempelkan opsi racikan, Beans, dan daftar addonIds tanpa query tambahan. */
-export function attachMenuRelations<T extends { id: number; options: MenuOptionGroup[] }>(
+export function attachMenuRelations<T extends VariantMenu>(
   items: T[],
   beanRows: BeanLinkRow[],
   addonLinkRows: AddonLinkRow[],
   audience: MenuAudience,
-  shared?: SharedVariants,
+  shared?: StoredSharedVariants,
 ): (T & { addonIds: number[] })[] {
   const addonsByMenu = new Map<number, number[]>();
   for (const r of addonLinkRows) {
@@ -297,7 +297,7 @@ export function attachMenuRelations<T extends { id: number; options: MenuOptionG
 }
 
 /** Opsi racikan dan Beans untuk input serta edit pesanan staf. */
-export async function withBeans<T extends { id: number; options: MenuOptionGroup[] }>(db: Db, items: T[], audience: MenuAudience): Promise<T[]> {
+export async function withBeans<T extends VariantMenu>(db: Db, items: T[], audience: MenuAudience): Promise<T[]> {
   if (!items.length) return items;
   const [beanRows, settingsRows] = await db.batch([menuBeansLinksQuery(db), sharedVariantsQuery(db)]);
   return attachMenuOptions(items, beanRows, audience, parseSharedVariants(settingsRows[0]?.value));

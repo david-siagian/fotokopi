@@ -4,7 +4,7 @@ import { getOrderSubmitContext } from "../db/queries";
 import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
 import { shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
-import { newSalePrice, optionError, type SalePrice } from "./menuOptions";
+import { applicableChoices, newSalePrice, optionError, type SalePrice } from "./menuOptions";
 
 const OrderInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pemesan wajib diisi").max(80),
@@ -56,7 +56,7 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
       error = `Jumlah ${item.name} harus 1–50.`;
       break;
     }
-    const chosen = item.options.map((_, i) => String(form.get(`opt_${n}_${i}`) ?? ""));
+    const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${n}_${i}`) ?? "")));
     error = optionError(item, chosen);
     if (error) break;
     const ids = new Set(form.getAll(`addon_${n}`).map(String));
@@ -67,7 +67,7 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
     lines.push({
       item,
       qty,
-      variant: chosen.length ? chosen.join(" · ") : null,
+      variant: chosen.filter(Boolean).join(" · ") || null,
       price: newSalePrice(item, chosen),
       addons: chosenAddons,
     });

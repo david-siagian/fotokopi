@@ -360,7 +360,10 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
           m.options.length > 0 ? (
             <fieldset class="grid grid-cols-2 gap-3" data-options-for={m.id} hidden>
               {m.options.map((g, i) => (
-                <div class:list={[g.extra && "col-span-2"]}>
+                <div class:list={[g.extra && "col-span-2"]}
+                  data-option-parent={g.requires ? "e_opt_" + m.id + "_" + g.requires.index : undefined}
+                  data-option-choice={g.requires?.choice}
+                  hidden={!!g.requires}>
                   <label class="label" for={`e_opt_${m.id}_${i}`}>
                     {g.name}
                   </label>

@@ -9,7 +9,7 @@ import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
-import { editedVariant, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
+import { applicableChoices, editedVariant, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
 
 const db = getDb();
 const today = todayWIB();
@@ -112,7 +112,7 @@ if (Astro.request.method === "POST") {
         variant = null;
       }
       if (item && item.options.length && (swap || form.has(`opt_${r.id}_0`))) {
-        const chosen = item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? ""));
+        const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? "")));
         // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
         const saved = swap ? [] : savedVariantChoices(r.variant, item.options, r.optionPriceDetails);
         const bad = optionError(item, chosen, swap ? undefined : saved);
@@ -209,6 +209,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 </Layout>
 
 <script>
+  import { syncOptionFields } from "../../lib/optionFields";
   import { defaultChoice, minimumEditedPrice, optionLabel, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
   import type { MenuOptionGroup as Opt, OptionPriceDetail } from "../../db/schema";
   type EditRow = {
@@ -236,8 +237,12 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
         const storedPrice = details?.find((entry) => entry.groupId === g.groupId && entry.choice === cur)?.price ?? null;
         const legacyPrice = storedPrice ? ` — +${rp.format(storedPrice)}` : "";
         const legacy = cur && !g.choices.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)} (lama)${legacyPrice}</option>` : "";
-        return `<div${g.extra ? ' class="col-span-2"' : ""}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
-          <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}"${unrecorded ? "" : " required"}>
+        const condition = g.requires
+          ? ' data-option-parent="opt_' + rowId + '_' + g.requires.index + '" data-option-choice="' + esc(g.requires.choice) + '" hidden'
+          : "";
+        const required = !unrecorded || (g.requires && parts?.[g.requires.index] !== g.requires.choice);
+        return `<div${g.extra ? ' class="col-span-2"' : ""}${condition}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
+          <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}"${required ? " required" : ""}>
             ${unrecorded}${legacy}${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(optionLabel(g, c, parts && c === cur ? storedPrice : undefined))}</option>`).join("")}
           </select></div>`;
       })
@@ -293,6 +298,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     d.dispatchEvent(new Event("input", { bubbles: true }));
     (editForm.elements.namedItem("notes") as HTMLTextAreaElement).value = o.notes;
     editForm.querySelector("#edit-rows")!.innerHTML = o.rows.map(rowHtml).join("");
+    editForm.querySelectorAll<HTMLElement>("[data-variants]").forEach((group) => syncOptionFields(group));
     document.querySelectorAll<HTMLDialogElement>("dialog.sheet[open]").forEach((d) => d.close());
     editSheet.showModal();
   });
@@ -315,7 +321,9 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     }
     const review = row.querySelector<HTMLElement>("[data-price-review]")!;
     const field = review.querySelector("input")!;
-    const chosen = [...row.querySelectorAll<HTMLSelectElement>("[data-variants] select")].map((select) => select.value);
+    const variants = row.querySelector<HTMLElement>("[data-variants]")!;
+    syncOptionFields(variants);
+    const chosen = [...variants.querySelectorAll("select")].map((select) => select.disabled ? "" : select.value);
     const result = same && m ? repriceEdit(orig, m, chosen) : null;
     const needsReview = !!result && "needsConfirmation" in result;
     review.hidden = !needsReview;
