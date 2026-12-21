@@ -6,10 +6,12 @@ import { addons, menuItems, saleAddons, sales } from "../../db/schema";
 import { isIsoDate, rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
 import { FILTERS, matchesBuyerName, normalizeBuyerName, ORDER_SEARCH_MAX_LENGTH, pesananUrl, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
-import { setFlash, takeFlash } from "../../lib/flash";
+import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
+import type { FieldRef } from "../../lib/formErrors";
+import { checkOrderEditBasics } from "../../lib/saleForm";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
-import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
+import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionErrorAt, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
 import { addonsToDrop } from "../../lib/editAddons";
 
 const db = getDb();
@@ -29,8 +31,10 @@ if (Astro.request.method === "POST") {
   const intent = String(form.get("intent") ?? "");
   if (intent === "create_sale") {
     const result = await createSale(db, form);
+    const next = pesananUrl(result.redirectDate ?? date);
+    if (result.flash?.type === "error" && !result.stale) return rejectForm(Astro, result.flash.message, next, result.at);
     if (result.flash) setFlash(Astro.cookies, result.flash);
-    return Astro.redirect(pesananUrl(result.redirectDate ?? date));
+    return Astro.redirect(next);
   }
   const ids = String(form.get("ids") ?? "")
     .split(",")
@@ -72,18 +76,20 @@ if (Astro.request.method === "POST") {
     const buyerName = String(form.get("buyer_name") ?? "").trim();
     const notes = String(form.get("notes") ?? "").trim();
     const rawDate = String(form.get("sale_date") ?? "");
-    const fail = (message: string) => {
-      setFlash(Astro.cookies, { type: "error", message });
-      return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
-    };
-    if (!buyerName || buyerName.length > 80) return fail("Nama pemesan wajib diisi (maks. 80 huruf).");
-    if (notes.length > 200) return fail("Keterangan maksimal 200 huruf.");
-    if (!isIsoDate(rawDate) || rawDate > tomorrow) return fail("Tanggal pesanan tidak valid.");
+    const back = `${pageUrl(date)}${anchor ? `#${anchor}` : ""}`;
+    // Isian salah: dialog Edit tetap terbuka dengan pesan di dekat kolomnya.
+    const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, back, at);
+    const basic = checkOrderEditBasics({ buyerName, notes, saleDate: rawDate }, tomorrow);
+    if (basic) return fail(basic.message, basic.field ? { field: basic.field } : undefined);
     const newDate = rawDate;
 
     const existing = await db.select().from(sales).where(liveRows);
     const keep = existing;
-    if (keep.length === 0) return fail("Pesanan tidak ditemukan.");
+    if (keep.length === 0) {
+      // Kartu sudah usang (dibatalkan di tab lain): muat ulang halaman.
+      setFlash(Astro.cookies, { type: "error", message: "Pesanan tidak ditemukan." });
+      return Astro.redirect(back);
+    }
 
     const [menuRows, activeAddons, currentAddons, addonMap] = await Promise.all([
       db.select().from(menuItems).then((rows) => withBeans(db, rows, "staff")),
@@ -98,7 +104,7 @@ if (Astro.request.method === "POST") {
     const plans: { id: number; qty: number; variant: string | null; item: { menuItemId: number; itemName: string } | null; price: SalePrice | null; drop: number[]; add: typeof activeAddons }[] = [];
     for (const r of keep) {
       const qty = Number(form.get(`qty_${r.id}`));
-      if (!Number.isInteger(qty) || qty < 1 || qty > 100) return fail(`Jumlah ${r.itemName} harus 1–100.`);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 100) return fail(`Jumlah ${r.itemName} harus 1–100.`, { field: `qty_${r.id}` });
       let variant = r.variant;
       // Ganti menu: harus item aktif; harga mengikuti menu baru. Item lama (walau nonaktif) boleh tetap.
       const pickedId = Number(form.get(`item_${r.id}`) || 0) || null;
@@ -107,7 +113,7 @@ if (Astro.request.method === "POST") {
       let item = r.menuItemId !== null ? menuById.get(r.menuItemId) : undefined;
       if (pickedId !== r.menuItemId) {
         const next = pickedId !== null ? menuById.get(pickedId) : undefined;
-        if (!next || !next.isActive) return fail("Menu yang dipilih tidak ditemukan atau tidak aktif.");
+        if (!next || !next.isActive) return fail("Menu yang dipilih tidak ditemukan atau tidak aktif.", { field: `item_${r.id}` });
         swap = { menuItemId: next.id, itemName: next.name };
         price = newSalePrice(next, []);
         item = next;
@@ -117,11 +123,11 @@ if (Astro.request.method === "POST") {
         const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? "")));
         // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
         const saved = swap ? [] : savedVariantChoices(r.variant, item.options, r.optionPriceDetails);
-        const bad = optionError(item, chosen, swap ? undefined : saved);
-        if (bad) return fail(bad);
+        const bad = optionErrorAt(item, chosen, swap ? undefined : saved);
+        if (bad) return fail(bad.message, { field: `opt_${r.id}_${bad.index}` });
         const result = repriceEdit(r, item, chosen, form.get(`confirmed_item_price_${r.id}`));
         if (result && "needsConfirmation" in result) {
-          return fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(r.itemPrice)} tanpa add-on.`);
+          return fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(r.itemPrice)} tanpa add-on.`, { field: `confirmed_item_price_${r.id}` });
         }
         variant = editedSaleVariant(r, item, chosen, saved, result);
         price = result;

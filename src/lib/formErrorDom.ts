@@ -21,7 +21,8 @@ export function showFormError(form: HTMLFormElement, err: FormError, target?: HT
   const msg = document.createElement("p");
   msg.setAttribute(MARK, "");
   msg.setAttribute("role", "alert");
-  msg.className = "rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700";
+  // Jarak gulir: pesan tidak tertutup bilah tombol Simpan yang menempel di bawah lembar isian.
+  msg.className = "scroll-mt-4 scroll-mb-28 rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700";
   msg.textContent = err.message;
   if (!el) {
     msg.classList.add("mb-3");
@@ -30,16 +31,18 @@ export function showFormError(form: HTMLFormElement, err: FormError, target?: HT
     return;
   }
   msg.classList.add("mt-1.5");
-  // Baris bahan: pesan di bawah barisnya; field biasa: di bawah pembungkus label + field.
-  const box = el.closest("[data-row]") ?? el.closest("div:has(> .label)") ?? el;
+  // Pesan di bawah pembungkus terdekat: penanda data-error-after, label + field, atau baris (bahan/pesanan).
+  const box = el.closest("[data-error-after], div:has(> .label), [data-row]") ?? el;
   box.after(msg);
-  el.setAttribute("aria-invalid", "true");
+  // Dropdown & tanggal kustom: elemen aslinya tak terlihat; tandai dan fokuskan tombol tampilannya.
+  const shown = el.getAttribute("aria-hidden") === "true" ? (el.parentElement?.querySelector<HTMLElement>(":scope > .input") ?? el) : el;
+  shown.setAttribute("aria-invalid", "true");
   const clear = () => {
     msg.remove();
-    el.removeAttribute("aria-invalid");
+    shown.removeAttribute("aria-invalid");
   };
   el.addEventListener("input", clear, { once: true });
   el.addEventListener("change", clear, { once: true });
-  if (el.offsetParent !== null) el.focus({ preventScroll: true });
+  if (shown.offsetParent !== null) shown.focus({ preventScroll: true });
   msg.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }

@@ -1,0 +1,87 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+
+// Izinkan file .ts di src/lib yang mengimpor modul relatif tanpa ekstensi (mis. "./format").
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    try {
+      return nextResolve(specifier, context);
+    } catch (err) {
+      if (specifier.startsWith(".") && !specifier.endsWith(".ts")) return nextResolve(`${specifier}.ts`, context);
+      throw err;
+    }
+  },
+});
+
+const variantForm = (groups) => {
+  const form = new FormData();
+  form.set("variant_editor_ready", "2");
+  groups.forEach(([name, choices], key) => {
+    form.append("variant_group", String(key));
+    form.set(`variant_group_name_${key}`, name);
+    for (const [choice, price] of choices) {
+      form.append(`variant_choice_name_${key}`, choice);
+      form.append(`variant_choice_price_${key}`, price);
+    }
+  });
+  return form;
+};
+
+test("kesalahan varian menu menunjuk ke kolom grup atau pilihan yang salah", async () => {
+  const { readMenuVariantFormAt } = await import("../src/lib/menuVariantForm.ts");
+  assert.deepEqual(readMenuVariantFormAt(variantForm([["", [["Normal", ""]]]])), {
+    message: "Isi nama setiap grup varian.",
+    field: "variant_group_name_0",
+  });
+  assert.deepEqual(readMenuVariantFormAt(variantForm([["Gula", [["Normal", ""], ["", ""]]]])), {
+    message: 'Isi nama pilihan untuk "Gula".',
+    field: "variant_choice_name_0",
+    index: 1,
+  });
+  assert.deepEqual(readMenuVariantFormAt(variantForm([["Gula", [["Normal", ""]]], ["Es", [["Less", "abc"]]]])), {
+    message: 'Tambahan harga "Less" harus antara Rp0 dan Rp10.000.000.',
+    field: "variant_choice_price_1",
+    index: 0,
+  });
+  assert.deepEqual(readMenuVariantFormAt(variantForm([["Gula", [["Normal", "0"], ["Normal", "500"]]]])), {
+    message: 'Pilihan "Normal" punya dua tambahan harga berbeda.',
+    field: "variant_choice_price_0",
+    index: 1,
+  });
+  assert.deepEqual(readMenuVariantFormAt(new FormData()), { message: "Muat ulang halaman Menu sebelum menyimpan pengaturan varian." });
+  assert.ok(Array.isArray(readMenuVariantFormAt(variantForm([["Gula", [["Normal", "1000"]]]]))));
+});
+
+test("pilihan racikan yang kosong menunjuk ke select-nya", async () => {
+  const { optionErrorAt, optionError } = await import("../src/lib/menuOptions.ts");
+  const item = { name: "Latte", options: [{ name: "Gula", choices: ["Normal", "Less"] }, { name: "Es", choices: ["Normal"] }] };
+  assert.deepEqual(optionErrorAt(item, ["Normal", ""]), { message: "Pilih es untuk Latte.", index: 1 });
+  assert.equal(optionError(item, ["Normal", ""]), "Pilih es untuk Latte.");
+  assert.equal(optionErrorAt(item, ["Less", "Normal"]), null);
+});
+
+test("isian penjualan yang salah menyebut nama kolom form", async () => {
+  const { readSaleForm } = await import("../src/lib/saleForm.ts");
+  const form = (over) => {
+    const f = new FormData();
+    const base = { buyer_name: "Rina", menu_item_id: "3", qty: "2", sale_date: "2026-12-21" };
+    for (const [k, v] of Object.entries({ ...base, ...over })) f.set(k, v);
+    return f;
+  };
+  const max = "2026-12-22";
+  assert.deepEqual(readSaleForm(form({ buyer_name: " " }), max).error, { message: "Nama pembeli wajib diisi", field: "buyer_name" });
+  assert.deepEqual(readSaleForm(form({ qty: "0" }), max).error, { message: "Jumlah minimal 1", field: "qty" });
+  assert.deepEqual(readSaleForm(form({ sale_date: "2026-12-30" }), max).error, { message: "Tanggal tidak valid", field: "sale_date" });
+  assert.equal(readSaleForm(form({}), max).data?.buyerName, "Rina");
+});
+
+test("isian dasar Edit Pesanan menyebut nama kolom form", async () => {
+  const { checkOrderEditBasics } = await import("../src/lib/saleForm.ts");
+  const max = "2026-12-22";
+  const ok = { buyerName: "Rina", notes: "", saleDate: "2026-12-21" };
+  assert.equal(checkOrderEditBasics(ok, max), null);
+  assert.deepEqual(checkOrderEditBasics({ ...ok, buyerName: "" }, max), { message: "Nama pemesan wajib diisi (maks. 80 huruf).", field: "buyer_name" });
+  assert.deepEqual(checkOrderEditBasics({ ...ok, notes: "x".repeat(201) }, max), { message: "Keterangan maksimal 200 huruf.", field: "notes" });
+  assert.deepEqual(checkOrderEditBasics({ ...ok, saleDate: "2026-12-23" }, max), { message: "Tanggal pesanan tidak valid.", field: "sale_date" });
+});

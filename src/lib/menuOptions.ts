@@ -56,15 +56,20 @@ export const isSoldOut = (item: { options: MenuOptionGroup[] }) => item.options.
  * `keep`: varian lama yang boleh dipertahankan saat edit walau pilihannya sudah tidak ada.
  */
 export function optionError(item: { name: string; options: MenuOptionGroup[] }, chosen: string[], keep?: string[]): string | null {
+  return optionErrorAt(item, chosen, keep)?.message ?? null;
+}
+
+/** Seperti optionError, ditambah urutan grup yang salah (untuk menandai select opt_<id>_<index>). */
+export function optionErrorAt(item: { name: string; options: MenuOptionGroup[] }, chosen: string[], keep?: string[]): { message: string; index: number } | null {
   const i = item.options.findIndex((g, gi) => optionApplies(g, chosen) && !g.choices.includes(chosen[gi]) &&
     !(keep && optionApplies(g, keep) && keep[gi] === chosen[gi]));
   if (i < 0) return null;
   const g = item.options[i];
   const c = chosen[i];
-  if (g.choices.length === 0) return `${item.name} sedang habis.`;
-  if (!c) return `Pilih ${g.name.toLowerCase()} untuk ${item.name}.`;
+  if (g.choices.length === 0) return { message: `${item.name} sedang habis.`, index: i };
+  if (!c) return { message: `Pilih ${g.name.toLowerCase()} untuk ${item.name}.`, index: i };
   const why = g.soldOut?.includes(c) ? "sedang habis" : "sudah tidak tersedia";
-  return `${c} ${why}. Pilih ${g.name.toLowerCase()} lain untuk ${item.name}.`;
+  return { message: `${c} ${why}. Pilih ${g.name.toLowerCase()} lain untuk ${item.name}.`, index: i };
 }
 
 /** Cocokkan pilihan tersimpan saat grup baru ditambahkan. Pilihan ambigu tetap perlu diperiksa. */
