@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuAddons, menuItems } from "../../db/schema";
-import { loadSharedVariants, saveSharedVariants } from "../../db/sharedVariants";
+import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveSharedVariants } from "../../db/sharedVariants";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { rupiah } from "../../lib/format";
 import {
@@ -12,6 +12,7 @@ import {
 } from "../../lib/sharedVariants";
 
 const db = getDb();
+const catalogRevision = Astro.request.method === "POST" ? await readCatalogRevision(db) : 0;
 const [menus, stored] = await Promise.all([
   db.select({ id: menuItems.id, name: menuItems.name, options: menuItems.options, isActive: menuItems.isActive })
     .from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
@@ -90,8 +91,8 @@ if (Astro.request.method === "POST") {
       return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} di Ubah Menu sebelum menawarkan pilihan yang sama.`);
     }
   }
-  if (!(await saveSharedVariants(db, stored.raw, config))) {
-    return fail("Ada perubahan varian dari sesi lain. Periksa isian terbaru sebelum menyimpan ulang.");
+  if (!(await saveSharedVariants(db, catalogRevision, stored.raw, config))) {
+    return fail(catalogChangedMessage);
   }
   setFlash(Astro.cookies, { type: "success", message: priceView ? "Nama dan harga varian tersimpan." : "Pilihan menu tersimpan." });
   return Astro.redirect(pathFor(key));

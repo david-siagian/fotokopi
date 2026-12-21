@@ -1,5 +1,5 @@
 ---
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import Sheet from "../../components/Sheet.astro";
@@ -14,7 +14,7 @@ import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes } from ".
 import { BEANS_GROUP } from "../../lib/menuOptions";
 import { readMenuVariantForm } from "../../lib/menuVariantForm";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
-import { loadSharedVariants } from "../../db/sharedVariants";
+import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveCatalog } from "../../db/sharedVariants";
 import { isSharedSource, newAddonConflict, preserveSharedSources, seedSharedVariants, sharedGroupKey, sharedOptions } from "../../lib/sharedVariants";
 
 const db = getDb();
@@ -41,6 +41,11 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const intent = String(form.get("intent"));
   const id = Number(form.get("id"));
+  const revision = await readCatalogRevision(db);
+  const fail = (message: string) => {
+    setFlash(Astro.cookies, { type: "error", message });
+    return Astro.redirect("/dashboard/menu");
+  };
 
   if (intent === "save_menu" || intent === "create_menu") {
     const parsed = MenuInput.safeParse({
@@ -52,10 +57,10 @@ if (Astro.request.method === "POST") {
     });
     const options = parsed.success ? readMenuVariantForm(form) : [];
     const update = intent === "save_menu";
-    const [currentMenus, stored] = update && parsed.success && typeof options !== "string"
+    const [currentMenus, stored] = parsed.success && typeof options !== "string"
       ? await Promise.all([db.select().from(menuItems), loadSharedVariants(db)])
       : [[], undefined] as const;
-    const current = currentMenus.find((menu) => menu.id === id);
+    const current = update ? currentMenus.find((menu) => menu.id === id) : undefined;
     const shared = stored?.config ?? seedSharedVariants(currentMenus);
     const invalidShared = typeof options !== "string" && options.some((group) => {
       const key = sharedGroupKey(group.name);
@@ -100,19 +105,22 @@ if (Astro.request.method === "POST") {
           addons: selectedAddons, config: stored?.config },
       );
       if (duplicate) {
-        setFlash(Astro.cookies, { type: "error", message: `Lepas add-on "${duplicate.name}" karena tersedia sebagai pilihan racikan di ${values.name}.` });
-        return Astro.redirect("/dashboard/menu");
+        return fail(`Lepas add-on "${duplicate.name}" karena tersedia sebagai pilihan racikan di ${values.name}.`);
       }
-      const menuId = current?.id ?? (await db.insert(menuItems).values(values).returning({ id: menuItems.id }))[0].id;
+      // Semua relasi memakai ID menu yang baru saja ditambahkan dalam batch yang sama.
+      const menuId = current?.id ?? sql<number>`(select max(id) from menu_items)`;
       const beanIds = selectedBeans.map((bean) => bean.id);
       const addonIds = selectedAddons.map((addon) => addon.id);
-      await db.batch([
-        db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId)),
-        db.delete(menuAddons).where(eq(menuAddons.menuItemId, menuId)),
-        ...(current ? [db.update(menuItems).set(values).where(eq(menuItems.id, menuId))] : []),
+      const updates = current ? [
+        db.delete(menuBeans).where(eq(menuBeans.menuItemId, current.id)),
+        db.delete(menuAddons).where(eq(menuAddons.menuItemId, current.id)),
+        db.update(menuItems).set(values).where(eq(menuItems.id, current.id)),
+      ] : [db.insert(menuItems).values(values)];
+      if (!(await saveCatalog(db, revision, [
+        ...updates,
         ...(beanIds.length ? [db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))] : []),
         ...(addonIds.length ? [db.insert(menuAddons).values(addonIds.map((addonId) => ({ menuItemId: menuId, addonId })))] : []),
-      ]);
+      ], { value: stored?.raw }))) return fail(catalogChangedMessage);
       setFlash(Astro.cookies, { type: "success", message: `Menu "${values.name}" tersimpan.` });
     }
   } else if (intent === "save_bean" || intent === "create_bean") {
@@ -125,8 +133,28 @@ if (Astro.request.method === "POST") {
     } else if (taken.length) {
       setFlash(Astro.cookies, { type: "error", message: `Beans "${parsed.data.name}" sudah ada.` });
     } else {
-      if (intent === "create_bean") await db.insert(beans).values(parsed.data);
-      else await db.update(beans).set(parsed.data).where(eq(beans.id, id));
+      if (intent === "create_bean") {
+        await db.insert(beans).values(parsed.data);
+      } else {
+        const [current, targets, activeAddons, config] = await Promise.all([
+          db.query.beans.findFirst({ where: eq(beans.id, id) }),
+          db.select({ menu: menuItems }).from(menuBeans).innerJoin(menuItems, eq(menuBeans.menuItemId, menuItems.id)).where(eq(menuBeans.beanId, id)),
+          db.select({ menuId: menuAddons.menuItemId, id: addons.id, name: addons.name, isActive: addons.isActive })
+            .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true)),
+          loadSharedVariants(db),
+        ]);
+        if (!current) return fail("Beans tidak ditemukan.");
+        for (const { menu } of targets) {
+          const linked = activeAddons.filter((addon) => addon.menuId === menu.id);
+          const duplicate = newAddonConflict(
+            { menu: { ...menu, beanNames: [current.name] }, addons: linked, config: config.config },
+            { menu: { ...menu, beanNames: [parsed.data.name] }, addons: linked, config: config.config },
+          );
+          if (duplicate) return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} sebelum memakai nama beans yang sama.`);
+        }
+        if (!(await saveCatalog(db, revision, [db.update(beans).set(parsed.data).where(eq(beans.id, id))],
+          { value: config.raw }))) return fail(catalogChangedMessage);
+      }
       setFlash(Astro.cookies, { type: "success", message: `Beans "${parsed.data.name}" tersimpan.` });
     }
   } else if (intent === "toggle_bean") {
@@ -135,8 +163,10 @@ if (Astro.request.method === "POST") {
     if (bean) await db.update(beans).set({ isAvailable: !bean.isAvailable }).where(eq(beans.id, id));
     return Astro.redirect(`/dashboard/menu#bean-${id}`);
   } else if (intent === "delete_bean") {
-    await db.delete(menuBeans).where(eq(menuBeans.beanId, id));
-    const [gone] = await db.delete(beans).where(eq(beans.id, id)).returning({ name: beans.name });
+    const gone = await db.query.beans.findFirst({ where: eq(beans.id, id) });
+    if (gone && !(await saveCatalog(db, revision, [
+      db.delete(menuBeans).where(eq(menuBeans.beanId, id)), db.delete(beans).where(eq(beans.id, id)),
+    ]))) return fail(catalogChangedMessage);
     if (gone) setFlash(Astro.cookies, { type: "success", message: `Beans "${gone.name}" dihapus. Pesanan lama tetap mencatat namanya.` });
   } else if (intent === "save_addon" || intent === "create_addon") {
     const parsed = AddonInput.safeParse({
@@ -157,8 +187,7 @@ if (Astro.request.method === "POST") {
           loadSharedVariants(db),
         ]);
         if (!current) {
-          setFlash(Astro.cookies, { type: "error", message: "Add-on tidak ditemukan." });
-          return Astro.redirect("/dashboard/menu");
+          return fail("Add-on tidak ditemukan.");
         }
         for (const { menu } of targets) {
           const target = { ...menu, beanNames: beanLinks.filter((bean) => bean.menuId === menu.id).map((bean) => bean.name) };
@@ -167,17 +196,19 @@ if (Astro.request.method === "POST") {
             { menu: target, addons: [{ ...parsed.data, id }], config: shared.config },
           );
           if (duplicate) {
-            setFlash(Astro.cookies, { type: "error", message: `Lepas add-on "${duplicate.name}" dari ${menu.name} karena tersedia sebagai pilihan racikan.` });
-            return Astro.redirect("/dashboard/menu");
+            return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} karena tersedia sebagai pilihan racikan.`);
           }
         }
-        await db.update(addons).set(parsed.data).where(eq(addons.id, id));
+        if (!(await saveCatalog(db, revision, [db.update(addons).set(parsed.data).where(eq(addons.id, id))],
+          { value: shared.raw }))) return fail(catalogChangedMessage);
       }
       setFlash(Astro.cookies, { type: "success", message: `Add on "${parsed.data.name}" tersimpan.` });
     }
   } else if (intent === "delete_addon") {
-    await db.delete(menuAddons).where(eq(menuAddons.addonId, id));
-    const [gone] = await db.delete(addons).where(eq(addons.id, id)).returning({ name: addons.name });
+    const gone = await db.query.addons.findFirst({ where: eq(addons.id, id) });
+    if (gone && !(await saveCatalog(db, revision, [
+      db.delete(menuAddons).where(eq(menuAddons.addonId, id)), db.delete(addons).where(eq(addons.id, id)),
+    ]))) return fail(catalogChangedMessage);
     if (gone) setFlash(Astro.cookies, { type: "success", message: `Add on "${gone.name}" dihapus. Penjualan lama tetap mencatat namanya.` });
   }
   return Astro.redirect("/dashboard/menu");

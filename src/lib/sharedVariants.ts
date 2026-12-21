@@ -78,33 +78,55 @@ export function newAddonConflict(
   after: { menu: CatalogMenu; addons: CatalogAddon[]; config?: SharedVariants },
 ): CatalogAddon | undefined {
   function conflicts({ menu, addons, config }: typeof before) {
-    if (!menu.isActive) return [];
+    if (!menu.isActive) return new Map<CatalogAddon, string[]>();
     const options = sharedOptions(menu, config);
-    const names = new Set(options.flatMap((group) => group.choices.map(addonName)));
-    const beanNames = new Set((menu.beanNames ?? []).map(addonName));
-    for (const key of SHARED_GROUPS) {
-      const assignment = config?.menus[menu.id]?.[key];
-      const legacy = legacyAddons[key];
-      if (assignment?.enabled) {
-        for (const index of assignment.choices) {
-          const equivalent = legacy?.[index];
-          if (equivalent) names.add(equivalent);
-        }
-      } else if (!assignment) {
-        const localNames = options.filter((group) => sharedGroupKey(group.name) === key).flatMap((group) => group.choices.map(addonName));
-        for (const [index, choice] of defaults[key].entries()) {
-          const equivalent = legacy?.[index];
-          if (equivalent && localNames.includes(addonName(choice.name))) names.add(equivalent);
-        }
+    const matches = new Map<string, Set<string>>();
+    const addMatch = (name: string, identity: string) => {
+      const normalized = addonName(name);
+      const choices = matches.get(normalized) ?? new Set<string>();
+      choices.add(identity);
+      matches.set(normalized, choices);
+    };
+    const beanNames = new Set([
+      ...(menu.beanNames ?? []),
+      ...options.filter((group) => addonName(group.name) === "beans").flatMap((group) => group.choices),
+    ].map(addonName));
+    for (const group of options) {
+      const key = sharedGroupKey(group.name);
+      const shared = key && config?.menus[menu.id]?.[key];
+      if (key && shared && group.name === SHARED_GROUP_NAMES[key]) continue;
+      for (const name of group.choices) {
+        const index = key ? defaults[key].findIndex((choice) => addonName(choice.name) === addonName(name)) : -1;
+        const identity = index < 0 ? JSON.stringify([addonName(group.name), addonName(name)]) : `${key}:${index}`;
+        addMatch(name, identity);
+        const equivalent = key && legacyAddons[key]?.[index];
+        if (equivalent) addMatch(equivalent, identity);
       }
     }
-    return addons.filter((addon) => {
+    for (const key of SHARED_GROUPS) {
+      const assignment = config?.menus[menu.id]?.[key];
+      if (!assignment?.enabled) continue;
+      for (const index of assignment.choices) {
+        const label = config?.groups[key][index]?.name;
+        if (!label) continue;
+        const identity = `${key}:${index}`;
+        addMatch(label, identity);
+        const original = defaults[key][index]?.name;
+        if (original) addMatch(original, identity);
+        const equivalent = legacyAddons[key]?.[index];
+        if (equivalent) addMatch(equivalent, identity);
+      }
+    }
+    return new Map(addons.filter((addon) => addon.isActive).map((addon) => {
       const name = addonName(addon.name);
-      return addon.isActive && (names.has(name) || beanNames.has(name.replace(/ \(untuk .+\)$/, "")));
-    });
+      const bean = name.replace(/ \(untuk .+\)$/, "");
+      const identities = [...(matches.get(name) ?? [])];
+      if (beanNames.has(bean)) identities.push(`beans:${bean}`);
+      return [addon, identities.map((identity) => JSON.stringify([addon.id, name, identity]))];
+    }));
   }
-  const existing = new Set(conflicts(before).map((addon) => addon.id));
-  return conflicts(after).find((addon) => !existing.has(addon.id));
+  const existing = new Set([...conflicts(before).values()].flat());
+  return [...conflicts(after)].find(([, identities]) => identities.some((identity) => !existing.has(identity)))?.[0];
 }
 
 const isJosjis = (name: string) => name.trim().toLowerCase() === "es kopi josjis";
