@@ -13,7 +13,8 @@ import { getDb } from "../../db/client";
 import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes } from "../../db/schema";
 import { BEANS_GROUP, withLocalOptionIds } from "../../lib/menuOptions";
 import { readMenuVariantForm } from "../../lib/menuVariantForm";
-import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+import { firstIssue, issueField, rejectForm, setFlash, takeFlash } from "../../lib/flash";
+import type { FieldRef } from "../../lib/formErrors";
 import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveCatalog } from "../../db/sharedVariants";
 import { isSharedSource, newAddonConflict, preserveSharedSources, sharedVariantsForAdmin, sharedGroupKey, sharedOptions } from "../../lib/sharedVariants";
 
@@ -42,10 +43,7 @@ if (Astro.request.method === "POST") {
   const intent = String(form.get("intent"));
   const id = Number(form.get("id"));
   const revision = await readCatalogRevision(db);
-  const fail = (message: string) => {
-    setFlash(Astro.cookies, { type: "error", message });
-    return Astro.redirect("/dashboard/menu");
-  };
+  const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, "/dashboard/menu", at);
 
   if (intent === "save_menu" || intent === "create_menu") {
     const parsed = MenuInput.safeParse({
@@ -136,9 +134,9 @@ if (Astro.request.method === "POST") {
       ? await db.select({ id: beans.id }).from(beans).where(and(eq(beans.name, parsed.data.name), ne(beans.id, intent === "save_bean" ? id : 0)))
       : [];
     if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+      return fail(firstIssue(parsed.error), issueField(parsed.error, { sortOrder: "sort_order" }));
     } else if (taken.length) {
-      setFlash(Astro.cookies, { type: "error", message: `Beans "${parsed.data.name}" sudah ada.` });
+      return fail(`Beans "${parsed.data.name}" sudah ada.`, { field: "name" });
     } else {
       if (intent === "create_bean") {
         await db.insert(beans).values(parsed.data);
@@ -182,7 +180,7 @@ if (Astro.request.method === "POST") {
       isActive: intent === "create_addon" || form.get("is_active") === "on",
     });
     if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+      return fail(firstIssue(parsed.error), issueField(parsed.error, { isActive: "is_active" }));
     } else {
       if (intent === "create_addon") {
         await db.insert(addons).values(parsed.data);

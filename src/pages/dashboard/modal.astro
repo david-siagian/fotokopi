@@ -11,7 +11,7 @@ import ModalSummary from "../../components/modal/ModalSummary.astro";
 import ModalList from "../../components/modal/ModalList.astro";
 import { isIsoDate, todayWIB } from "../../lib/format";
 import { CATEGORY_LABEL } from "../../lib/expense";
-import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+import { firstIssue, issueField, rejectForm, setFlash, takeFlash } from "../../lib/flash";
 
 const db = getDb();
 const today = todayWIB();
@@ -44,7 +44,7 @@ if (Astro.request.method === "POST") {
       notes: form.get("notes") || undefined,
     });
     if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+      return rejectForm(Astro, firstIssue(parsed.error), selfUrl, issueField(parsed.error, { expenseDate: "expense_date" }));
     } else {
       const v = parsed.data;
       await db.insert(capitalExpenses).values({
@@ -70,9 +70,9 @@ if (Astro.request.method === "POST") {
       notes: form.get("notes") || undefined,
     });
     if (!Number.isInteger(id) || id <= 0) {
-      setFlash(Astro.cookies, { type: "error", message: "Data tidak ditemukan" });
+      return rejectForm(Astro, "Data tidak ditemukan", selfUrl);
     } else if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+      return rejectForm(Astro, firstIssue(parsed.error), selfUrl, issueField(parsed.error, { expenseDate: "expense_date" }));
     } else {
       const v = parsed.data;
       await db
