@@ -85,3 +85,19 @@ test("isian dasar Edit Pesanan menyebut nama kolom form", async () => {
   assert.deepEqual(checkOrderEditBasics({ ...ok, notes: "x".repeat(201) }, max), { message: "Keterangan maksimal 200 huruf.", field: "notes" });
   assert.deepEqual(checkOrderEditBasics({ ...ok, saleDate: "2026-12-23" }, max), { message: "Tanggal pesanan tidak valid.", field: "sale_date" });
 });
+
+test("Nama & harga varian: kesalahan menunjuk ke baris pilihan yang salah", async () => {
+  const { readSharedChoices } = await import("../src/lib/sharedVariants.ts");
+  const ok = readSharedChoices(["Normal", "Double"], ["0", "5000"], 2);
+  assert.deepEqual(ok.choices, [{ name: "Normal", price: 0 }, { name: "Double", price: 5000 }]);
+  assert.deepEqual(readSharedChoices(["Normal", "Double"], ["0", "abc"], 2).error, {
+    message: "Isi tambahan harga dalam rupiah. Gunakan 0 jika sudah termasuk.", field: "choice_price", index: 1,
+  });
+  assert.deepEqual(readSharedChoices(["Normal", " "], ["0", "0"], 2).error, {
+    message: "Gunakan nama pilihan yang singkat dan harga antara Rp0 dan Rp10.000.000.", field: "choice_name", index: 1,
+  });
+  assert.deepEqual(readSharedChoices(["Normal", "normal"], ["0", "0"], 2).error, {
+    message: "Setiap pilihan dalam grup perlu nama yang berbeda.", field: "choice_name", index: 1,
+  });
+  assert.deepEqual(readSharedChoices(["Normal"], ["0"], 2).error, { message: "Lengkapi nama dan harga setiap pilihan." });
+});

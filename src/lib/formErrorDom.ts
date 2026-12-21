@@ -34,6 +34,9 @@ export function showFormError(form: HTMLFormElement, err: FormError, target?: HT
   // Pesan di bawah pembungkus terdekat: penanda data-error-after, label + field, atau baris (bahan/pesanan).
   const box = el.closest("[data-error-after], div:has(> .label), [data-row]") ?? el;
   box.after(msg);
+  // Kolom di dalam bagian lipat yang tertutup (halaman Varian): buka supaya pesannya terlihat.
+  const fold = msg.closest("details");
+  if (fold && !fold.open) fold.open = true;
   // Dropdown & tanggal kustom: elemen aslinya tak terlihat; tandai dan fokuskan tombol tampilannya.
   const shown = el.getAttribute("aria-hidden") === "true" ? (el.parentElement?.querySelector<HTMLElement>(":scope > .input") ?? el) : el;
   shown.setAttribute("aria-invalid", "true");
@@ -41,8 +44,9 @@ export function showFormError(form: HTMLFormElement, err: FormError, target?: HT
     msg.remove();
     shown.removeAttribute("aria-invalid");
   };
-  el.addEventListener("input", clear, { once: true });
-  el.addEventListener("change", clear, { once: true });
+  // Hilang begitu kolom itu (atau kolom lain di baris/pembungkus yang sama) diubah.
+  box.addEventListener("input", clear, { once: true });
+  box.addEventListener("change", clear, { once: true });
   if (shown.offsetParent !== null) shown.focus({ preventScroll: true });
   msg.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
