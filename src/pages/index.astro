@@ -749,6 +749,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const bar = $("cart-bar");
   function render(bump = false) {
+    if (!cart.length) cartReview = "";
     save();
     const total = cartTotal();
     const count = cart.reduce((s, l) => s + l.qty, 0);
@@ -995,7 +996,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   itemForm.addEventListener("click", (e) => {
     const s = (e.target as HTMLElement).closest<HTMLElement>("[data-step]");
     if (!s) return;
-    editing.qty = Math.max(1, Math.min(MAX_QTY, editing.qty + Number(s.dataset.step)));
+    const step = Number(s.dataset.step);
+    if (step < 0 || editing.qty < MAX_QTY) editing.qty = Math.max(1, editing.qty + step);
     refreshItemPrice();
   });
   itemForm.addEventListener("submit", (e) => {
