@@ -18,7 +18,22 @@ registerHooks({
 
 const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { dayState, orderState } = await import("../src/lib/orderHours.ts");
-const { defaultChoice, editedVariant, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
+const { defaultChoice, editedVariant, hasSubmittedOptionFields, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
+
+test("staff edit detects submitted options when Ice Level at index zero is omitted", () => {
+  const groups = [
+    { name: "Ice Level", choices: ["Normal Ice"], requires: { index: 1, choice: "Iced" } },
+    { name: "Penyajian", choices: ["Hot", "Iced"] },
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot"] },
+  ];
+  const form = new FormData();
+  form.set("opt_42_1", "Hot");
+  form.set("opt_42_2", "+1 Shot");
+  form.set("opt_43_3", "Bukan opsi yang berlaku");
+  assert.equal(hasSubmittedOptionFields(form, 42, groups), true);
+  assert.equal(hasSubmittedOptionFields(form, 43, groups), false);
+  assert.equal(hasSubmittedOptionFields(form, 42, []), false);
+});
 
 test("isIsoDate and shiftDate handle calendar edges accurately", () => {
   assert.equal(isIsoDate("2026-12-16"), true);

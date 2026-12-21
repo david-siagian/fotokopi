@@ -9,7 +9,7 @@ import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
-import { applicableChoices, editedVariant, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
+import { applicableChoices, editedVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
 import { addonsToDrop } from "../../lib/editAddons";
 
 const db = getDb();
@@ -113,7 +113,7 @@ if (Astro.request.method === "POST") {
         item = next;
         variant = null;
       }
-      if (item && item.options.length && (swap || form.has(`opt_${r.id}_0`))) {
+      if (item && item.options.length && (swap || hasSubmittedOptionFields(form, r.id, item.options))) {
         const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? "")));
         // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
         const saved = swap ? [] : savedVariantChoices(r.variant, item.options, r.optionPriceDetails);

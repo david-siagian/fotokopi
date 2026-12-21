@@ -13,6 +13,10 @@ export function applicableChoices(groups: MenuOptionGroup[], choices: string[]):
   return groups.map((group, index) => optionApplies(group, choices) ? choices[index] ?? "" : "");
 }
 
+export function hasSubmittedOptionFields(form: FormData, id: number, groups: MenuOptionGroup[]): boolean {
+  return groups.some((_, index) => form.has(`opt_${id}_${index}`));
+}
+
 /** Total tambahan harga dari pilihan yang dipilih (mis. beans premium). */
 export const optionExtra = (options: MenuOptionGroup[], chosen: string[]) =>
   options.reduce((n, g, i) => n + (optionApplies(g, chosen) ? g.extra?.[chosen[i]] ?? 0 : 0), 0);

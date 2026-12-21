@@ -5,7 +5,7 @@ import { addons, menuItems, saleAddons, sales } from "../db/schema";
 import { isIsoDate, rupiah, shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { getMenuAddonMap, withBeans } from "../db/queries";
-import { applicableChoices, editedVariant, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
+import { applicableChoices, editedVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
 
 const SaleInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pembeli wajib diisi").max(80),
@@ -104,7 +104,7 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   let price: SalePrice | null = null;
   if (!item || (changed && !item.isActive)) {
     error = "Item tidak ditemukan atau tidak aktif.";
-  } else if (item.options.length && (changed || form.has(`opt_${item.id}_0`))) {
+  } else if (item.options.length && (changed || hasSubmittedOptionFields(form, item.id, item.options))) {
     const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? "")));
     // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
     const saved = changed ? [] : savedVariantChoices(current.variant, item.options, current.optionPriceDetails);
