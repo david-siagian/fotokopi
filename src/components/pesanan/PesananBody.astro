@@ -81,6 +81,9 @@ const editData = {
           menuItemId: r.menuItemId,
           qty: r.qty,
           variant: r.variant,
+          itemPrice: r.itemPrice,
+          optionExtra: r.optionExtra,
+          optionPriceDetails: r.optionPriceDetails,
           // Item lama yang sudah nonaktif tidak ada di menu aktif: varian dibiarkan seperti semula.
           options: (r.menuItemId !== null ? menu.find((m) => m.id === r.menuItemId)?.options : undefined) ?? [],
           addonIds: r.addons.map((a) => a.id).filter((n): n is number => n !== null),
@@ -320,7 +323,7 @@ const statusStyle: Record<OrderStatus, string> = {
   <StatusConfirm />
 
   <Sheet id="edit-sheet" title="Edit Pesanan">
-    <form method="post" id="edit-form" class="space-y-4">
+    <form method="post" id="edit-form" data-native class="space-y-4">
       <input type="hidden" name="intent" value="edit_order" />
       <input type="hidden" name="ids" />
       <input type="hidden" name="anchor" />

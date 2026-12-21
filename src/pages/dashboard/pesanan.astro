@@ -3,13 +3,13 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuItems, saleAddons, sales } from "../../db/schema";
-import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
+import { isIsoDate, rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
 import { FILTERS, type Filter } from "../../lib/pesananFilters";
 import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
-import { editedVariant, optionError, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
+import { editedVariant, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
 
 const db = getDb();
 const today = todayWIB();
@@ -93,8 +93,7 @@ if (Astro.request.method === "POST") {
     const activeIds = new Set(activeAddons.map((a) => a.id));
 
     // Validasi semua baris dulu agar perubahan tidak tersimpan setengah.
-    type Price = { itemPrice: number; optionExtra: number };
-    const plans: { id: number; qty: number; variant: string | null; item: { menuItemId: number; itemName: string } | null; price: Price | null; drop: number[]; add: typeof activeAddons }[] = [];
+    const plans: { id: number; qty: number; variant: string | null; item: { menuItemId: number; itemName: string } | null; price: SalePrice | null; drop: number[]; add: typeof activeAddons }[] = [];
     for (const r of keep) {
       const qty = Number(form.get(`qty_${r.id}`));
       if (!Number.isInteger(qty) || qty < 1 || qty > 100) return fail(`Jumlah ${r.itemName} harus 1–100.`);
@@ -102,24 +101,28 @@ if (Astro.request.method === "POST") {
       // Ganti menu: harus item aktif; harga mengikuti menu baru. Item lama (walau nonaktif) boleh tetap.
       const pickedId = Number(form.get(`item_${r.id}`) || 0) || null;
       let swap: { menuItemId: number; itemName: string } | null = null;
-      let price: Price | null = null;
+      let price: SalePrice | null = null;
       let item = r.menuItemId !== null ? menuById.get(r.menuItemId) : undefined;
       if (pickedId !== r.menuItemId) {
         const next = pickedId !== null ? menuById.get(pickedId) : undefined;
         if (!next || !next.isActive) return fail("Menu yang dipilih tidak ditemukan atau tidak aktif.");
         swap = { menuItemId: next.id, itemName: next.name };
-        price = { itemPrice: next.price, optionExtra: 0 };
+        price = newSalePrice(next, []);
         item = next;
         variant = null;
       }
       if (item && item.options.length && (swap || form.has(`opt_${r.id}_0`))) {
         const chosen = item.options.map((_, i) => String(form.get(`opt_${r.id}_${i}`) ?? ""));
         // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
-        const saved = swap ? [] : savedVariantChoices(r.variant, item.options);
+        const saved = swap ? [] : savedVariantChoices(r.variant, item.options, r.optionPriceDetails);
         const bad = optionError(item, chosen, swap ? undefined : saved);
         if (bad) return fail(bad);
-        variant = editedVariant(r.variant, chosen, saved);
-        price = repriceEdit(r, item, chosen);
+        const result = repriceEdit(r, item, chosen, form.get(`confirmed_item_price_${r.id}`));
+        if (result && "needsConfirmation" in result) {
+          return fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(r.itemPrice)} tanpa add-on.`);
+        }
+        variant = editedVariant(swap || result?.optionPriceDetails === null ? null : r.variant, chosen, saved, swap ? null : r.optionPriceDetails);
+        price = result;
       }
       const allowed = (item ? addonMap.get(item.id) : undefined) ?? new Set<number>();
       const wanted = new Set(form.getAll(`addon_${r.id}`).map(Number));
@@ -206,9 +209,12 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 </Layout>
 
 <script>
-  import { defaultChoice, optionLabel, savedVariantChoices } from "../../lib/menuOptions";
-  import type { MenuOptionGroup as Opt } from "../../db/schema";
-  type EditRow = { id: number; name: string; menuItemId: number | null; qty: number; variant: string | null; options: Opt[]; addonIds: number[] };
+  import { defaultChoice, minimumEditedPrice, optionLabel, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
+  import type { MenuOptionGroup as Opt, OptionPriceDetail } from "../../db/schema";
+  type EditRow = {
+    id: number; name: string; menuItemId: number | null; qty: number; variant: string | null;
+    options: Opt[]; addonIds: number[]; itemPrice: number; optionExtra: number; optionPriceDetails: OptionPriceDetail[] | null;
+  };
   type EditData = {
     addons: { id: number; name: string; price: number }[];
     menu: { id: number; name: string; price: number; options: Opt[]; addonIds: number[] }[];
@@ -220,18 +226,19 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 
-  function variantsHtml(rowId: number, options: Opt[], variant: string | null, keepSaved = true) {
-    const parts = keepSaved ? savedVariantChoices(variant, options) : [];
+  function variantsHtml(rowId: number, options: Opt[], parts?: string[], details?: OptionPriceDetail[] | null) {
     if (!options.length) return "";
     return `<div class="grid grid-cols-2 gap-3">${options
       .map((g, i) => {
-        const cur = parts[i] ?? defaultChoice(g);
+        const cur = parts?.[i] ?? defaultChoice(g);
         // Pilihan lama yang sudah dihapus dari menu tetap ditawarkan supaya edit tidak menggantinya diam-diam.
-        const unrecorded = keepSaved && !cur ? '<option value="" selected>Belum tercatat</option>' : "";
-        const legacy = cur && !g.choices.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)} (lama)</option>` : "";
+        const unrecorded = parts && !cur ? '<option value="" selected>Belum tercatat</option>' : "";
+        const storedPrice = details?.find((entry) => entry.groupId === g.groupId && entry.choice === cur)?.price ?? null;
+        const legacyPrice = storedPrice ? ` — +${rp.format(storedPrice)}` : "";
+        const legacy = cur && !g.choices.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)} (lama)${legacyPrice}</option>` : "";
         return `<div${g.extra ? ' class="col-span-2"' : ""}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
           <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}"${unrecorded ? "" : " required"}>
-            ${unrecorded}${legacy}${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(optionLabel(g, c))}</option>`).join("")}
+            ${unrecorded}${legacy}${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(optionLabel(g, c, parts && c === cur ? storedPrice : undefined))}</option>`).join("")}
           </select></div>`;
       })
       .join("")}</div>`;
@@ -260,7 +267,12 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
         <select class="input" id="item_${r.id}" name="item_${r.id}" data-item>
           ${choices.map((m) => `<option value="${m.id ?? ""}"${m.id === r.menuItemId ? " selected" : ""}>${esc(m.name)}${"price" in m ? ` — ${rp.format(m.price)}` : ""}</option>`).join("")}
         </select></div>
-      <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, r.variant)}</div>
+      <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, savedVariantChoices(r.variant, r.options, r.optionPriceDetails), r.optionPriceDetails)}</div>
+      <div data-price-review class="rounded-xl border border-stone-200 p-3" hidden>
+        <label class="label" for="confirmed_item_price_${r.id}">Konfirmasi harga per gelas</label>
+        <p class="mb-2 text-sm text-stone-600" id="price_hint_${r.id}">Harga sebelumnya ${rp.format(r.itemPrice)} per gelas sebelum add-on.${r.variant ? ` Racikan sebelumnya ${esc(r.variant)}.` : ""} Pilihan di atas akan disimpan. Isi harga yang disepakati sebelum add-on, minimal ${rp.format(minimumEditedPrice(r))}.</p>
+        <input class="input" id="confirmed_item_price_${r.id}" name="confirmed_item_price_${r.id}" type="text" inputmode="numeric" pattern="[0-9]+" aria-describedby="price_hint_${r.id}" disabled />
+      </div>
       <div><label class="label" for="qty_${r.id}">Jumlah</label>
         <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
       <div data-addons>${addonsHtml(r.id, r.menuItemId, r.addonIds)}</div>
@@ -288,14 +300,28 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   // Ganti menu: tampilkan pilihan varian milik menu baru.
   editForm.addEventListener("change", (e) => {
     const sel = e.target as HTMLSelectElement;
-    if (!sel.matches("[data-item]")) return;
+    if (!sel.matches("[data-item], [data-variants] select")) return;
     const row = sel.closest<HTMLElement>("[data-row]")!;
     const rowId = Number(row.dataset.row);
     const orig = Object.values(editData.orders).flatMap((o) => o.rows).find((r) => r.id === rowId)!;
-    const m = editData.menu.find((x) => String(x.id) === sel.value);
-    const same = sel.value === String(orig.menuItemId ?? "");
-    row.querySelector("[data-variants]")!.innerHTML = m ? variantsHtml(rowId, m.options, same ? orig.variant : null, same) : "";
-    row.querySelector("[data-addons]")!.innerHTML = m ? addonsHtml(rowId, m.id, same ? orig.addonIds : []) : "";
+    const itemId = row.querySelector<HTMLSelectElement>("[data-item]")!.value;
+    const m = editData.menu.find((x) => String(x.id) === itemId);
+    const same = itemId === String(orig.menuItemId ?? "");
+    if (sel.matches("[data-item]")) {
+      row.querySelector("[data-variants]")!.innerHTML = m
+        ? variantsHtml(rowId, m.options, same ? savedVariantChoices(orig.variant, m.options, orig.optionPriceDetails) : undefined, same ? orig.optionPriceDetails : undefined)
+        : "";
+      row.querySelector("[data-addons]")!.innerHTML = m ? addonsHtml(rowId, m.id, same ? orig.addonIds : []) : "";
+    }
+    const review = row.querySelector<HTMLElement>("[data-price-review]")!;
+    const field = review.querySelector("input")!;
+    const chosen = [...row.querySelectorAll<HTMLSelectElement>("[data-variants] select")].map((select) => select.value);
+    const result = same && m ? repriceEdit(orig, m, chosen) : null;
+    const needsReview = !!result && "needsConfirmation" in result;
+    review.hidden = !needsReview;
+    field.disabled = !needsReview;
+    field.required = needsReview;
+    field.value = "";
   });
 
   // Checklist siap per menu: dikirim berurutan di belakang layar, lalu angka disegarkan dari server.

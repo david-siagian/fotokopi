@@ -267,6 +267,7 @@ function attachMenuOptions<T extends { id: number; options: MenuOptionGroup[] }>
             ...recipeOptions,
             {
               name: BEANS_GROUP,
+              groupId: "beans",
               choices: linked.filter((r) => audience === "staff" || r.available).map((r) => r.name),
               extra: Object.fromEntries(linked.filter((r) => r.surcharge > 0).map((r) => [r.name, r.surcharge])),
               soldOut: linked.filter((r) => !r.available).map((r) => r.name),

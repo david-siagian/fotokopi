@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { MenuOptionGroup } from "../db/schema";
+import { withLocalOptionIds } from "./menuOptions";
 
 export const SHARED_VARIANTS_SETTING = "shared_menu_variants";
 export const SHARED_GROUPS = ["espresso", "sugar", "milk"] as const;
@@ -69,8 +70,62 @@ const legacyAddons: Partial<Record<SharedGroupKey, Record<number, string>>> = {
   milk: { 1: "oat milk", 2: "almond milk" },
 };
 
-export function sharedChoiceAddon(key: SharedGroupKey, choice: number): string | undefined {
-  return legacyAddons[key]?.[choice];
+type CatalogAddon = { id: number; name: string; isActive: boolean };
+type CatalogMenu = VariantMenu & { beanNames?: string[]; isActive: boolean };
+const addonName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+
+export function newAddonConflict(
+  before: { menu: CatalogMenu; addons: CatalogAddon[]; config?: SharedVariants },
+  after: { menu: CatalogMenu; addons: CatalogAddon[]; config?: SharedVariants },
+): CatalogAddon | undefined {
+  function conflicts({ menu, addons, config }: typeof before) {
+    if (!menu.isActive) return new Map<CatalogAddon, string[]>();
+    const matches = new Map<string, Set<string>>();
+    const addMatch = (name: string, identity: string) => {
+      const normalized = addonName(name);
+      const choices = matches.get(normalized) ?? new Set<string>();
+      choices.add(identity);
+      matches.set(normalized, choices);
+    };
+    const beanNames = new Set([
+      ...(menu.beanNames ?? []),
+      ...menu.options.filter((group) => addonName(group.name) === "beans").flatMap((group) => group.choices),
+    ].map(addonName));
+    for (const group of menu.options) {
+      if (isSharedSource(menu, group, config)) continue;
+      const key = sharedGroupKey(group.name);
+      for (const name of group.choices) {
+        const index = key ? defaults[key].findIndex((choice) => addonName(choice.name) === addonName(name)) : -1;
+        const identity = index < 0 ? JSON.stringify([addonName(group.name), addonName(name)]) : `${key}:${index}`;
+        addMatch(name, identity);
+        const equivalent = key && legacyAddons[key]?.[index];
+        if (equivalent) addMatch(equivalent, identity);
+      }
+    }
+    for (const key of SHARED_GROUPS) {
+      const assignment = config?.menus[menu.id]?.[key];
+      if (!assignment?.enabled) continue;
+      for (const index of assignment.choices) {
+        const label = config?.groups[key][index]?.name;
+        if (!label) continue;
+        const identity = `${key}:${index}`;
+        addMatch(label, identity);
+        const original = defaults[key][index]?.name;
+        if (original) addMatch(original, identity);
+        const equivalent = legacyAddons[key]?.[index];
+        if (equivalent) addMatch(equivalent, identity);
+      }
+    }
+    return new Map(addons.filter((addon) => addon.isActive).map((addon) => {
+      const name = addonName(addon.name);
+      const bean = name.replace(/ \(untuk .+\)$/, "");
+      const identities = [...(matches.get(name) ?? [])];
+      if (beanNames.has(bean)) identities.push(`beans:${bean}`);
+      return [addon, identities.map((identity) => JSON.stringify([addon.id, name, identity]))];
+    }));
+  }
+  const existing = new Set([...conflicts(before).values()].flat());
+  return [...conflicts(after)].find(([, identities]) => identities.some((identity) => !existing.has(identity)))?.[0];
 }
 
 const isJosjis = (name: string) => name.trim().toLowerCase() === "es kopi josjis";
@@ -129,19 +184,20 @@ export function seedSharedVariants(menus: readonly VariantMenu[]): SharedVariant
 
 export function sharedOptions<T extends { id: number; options: MenuOptionGroup[] }>(menu: T, config?: SharedVariants): MenuOptionGroup[] {
   const assigned = config?.menus[menu.id];
-  if (!config || !assigned) return menu.options;
+  const localOptions = withLocalOptionIds(menu.options);
+  if (!config || !assigned) return localOptions;
 
-  function resolve(key: SharedGroupKey, assignment: SharedAssignment): MenuOptionGroup[] {
+  function resolve(key: SharedGroupKey, assignment: SharedAssignment, groupId = `shared:${key}`): MenuOptionGroup[] {
     if (!config || !assignment.enabled) return [];
     const selected = assignment.choices.map((index) => config.groups[key][index]).filter(Boolean);
     const extra = Object.fromEntries(selected.filter((choice) => choice.price > 0).map((choice) => [choice.name, choice.price]));
-    return [{ name: SHARED_GROUP_NAMES[key], choices: selected.map((choice) => choice.name), ...(Object.keys(extra).length ? { extra } : {}) }];
+    return [{ groupId, name: SHARED_GROUP_NAMES[key], choices: selected.map((choice) => choice.name), ...(Object.keys(extra).length ? { extra } : {}) }];
   }
 
-  const options = menu.options.flatMap((local) => {
+  const options = localOptions.flatMap((local) => {
     const key = sharedGroupKey(local.name);
     const assignment = key && assigned[key];
-    return key && assignment && assignment.source === local.name ? resolve(key, assignment) : [local];
+    return key && assignment && assignment.source === local.name ? resolve(key, assignment, local.groupId) : [local];
   });
   for (const key of SHARED_GROUPS) {
     const assignment = assigned[key];

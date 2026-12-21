@@ -2,10 +2,10 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { addons, menuItems, saleAddons, sales } from "../db/schema";
-import { isIsoDate, shiftDate, todayWIB } from "./format";
+import { isIsoDate, rupiah, shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { getMenuAddonMap, withBeans } from "../db/queries";
-import { editedVariant, optionError, optionExtra, repriceEdit, savedVariantChoices } from "./menuOptions";
+import { editedVariant, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
 
 const SaleInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pembeli wajib diisi").max(80),
@@ -49,7 +49,6 @@ export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
   const chosen = item.options.map((_, i) => String(form.get(`opt_${input.menuItemId}_${i}`) ?? ""));
   const badOption = optionError(item, chosen);
   if (badOption) return { ...fail(badOption), redirectDate };
-  const extra = optionExtra(item.options, chosen);
 
   const chosenAddons = input.addonIds.length
     ? await db
@@ -67,8 +66,7 @@ export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
       menuItemId: item.id,
       itemName: item.name,
       variant: chosen.length ? chosen.join(" · ") : null,
-      itemPrice: item.price + extra,
-      optionExtra: extra,
+      ...newSalePrice(item, chosen),
       qty: input.qty,
       notes: input.notes ?? null,
       saleDate: input.saleDate,
@@ -103,19 +101,23 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   const item = found ? (await withBeans(db, [found], "staff"))[0] : undefined;
   let error: string | null = null;
   let variant = current.variant;
-  let price: { itemPrice: number; optionExtra: number } | null = null;
+  let price: SalePrice | null = null;
   if (!item || (changed && !item.isActive)) {
     error = "Item tidak ditemukan atau tidak aktif.";
   } else if (item.options.length && (changed || form.has(`opt_${item.id}_0`))) {
     const chosen = item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? ""));
     // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
-    const saved = changed ? [] : savedVariantChoices(current.variant, item.options);
+    const saved = changed ? [] : savedVariantChoices(current.variant, item.options, current.optionPriceDetails);
     error = optionError(item, chosen, changed ? undefined : saved);
-    variant = editedVariant(current.variant, chosen, saved);
-    price = repriceEdit(current, item, chosen);
+    const result = repriceEdit(current, item, chosen, form.get("confirmed_item_price"));
+    if (result && "needsConfirmation" in result) {
+      return { ...fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(current.itemPrice)} tanpa add-on.`), redirectDate };
+    }
+    variant = editedVariant(changed || result?.optionPriceDetails === null ? null : current.variant, chosen, saved, changed ? null : current.optionPriceDetails);
+    price = result;
   } else if (changed) {
     variant = null;
-    price = { itemPrice: item.price, optionExtra: 0 };
+    price = newSalePrice(item, []);
   }
   if (error) return { ...fail(error), redirectDate };
 

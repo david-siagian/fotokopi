@@ -2,7 +2,7 @@ import type { MenuOptionGroup } from "../db/schema";
 import { BEANS_GROUP } from "./menuOptions";
 
 export function readMenuVariantForm(form: FormData): MenuOptionGroup[] | string {
-  if (form.get("variant_editor_ready") !== "1") {
+  if (form.get("variant_editor_ready") !== "2") {
     return "Muat ulang halaman Menu sebelum menyimpan pengaturan varian.";
   }
 
@@ -35,7 +35,9 @@ export function readMenuVariantForm(form: FormData): MenuOptionGroup[] | string 
     }
 
     const extra = [...choices].filter(([, price]) => price > 0);
-    groups.push({ name, choices: [...choices.keys()], ...(extra.length > 0 && { extra: Object.fromEntries(extra) }) });
+    const groupId = form.get("variant_group_id_" + key);
+    if (groupId !== null && typeof groupId !== "string") return "Grup varian tidak valid.";
+    groups.push({ name, choices: [...choices.keys()], ...(groupId && { groupId }), ...(extra.length > 0 && { extra: Object.fromEntries(extra) }) });
   }
 
   return groups;
