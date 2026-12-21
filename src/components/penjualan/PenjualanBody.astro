@@ -9,6 +9,7 @@ import OptionSelect from "./OptionSelect.astro";
 import DateField from "../DateField.astro";
 import { getDb } from "../../db/client";
 import { addonDistribution, getActiveAddons, getActiveMenu, getSalesByDate, getUnpaidCount, getUnpaidSales, itemDistribution } from "../../db/queries";
+import { ORDER_DAYS_AHEAD } from "../../lib/orderHours";
 import { number, percent, rupiah, shiftDate, shortDate, timeWIB, todayWIB } from "../../lib/format";
 
 import { savedVariantChoices } from "../../lib/menuOptions";
@@ -22,7 +23,7 @@ const { date, unpaid = false } = Astro.props;
 const db = getDb();
 const today = todayWIB();
 // Pre-order boleh dicatat sampai besok.
-const maxDate = shiftDate(today, 1);
+const maxDate = shiftDate(today, ORDER_DAYS_AHEAD);
 const [rows, menu, addonList, unpaidCount] = await Promise.all([
   unpaid ? getUnpaidSales(db) : getSalesByDate(db, date),
   getActiveMenu(db, "staff"),

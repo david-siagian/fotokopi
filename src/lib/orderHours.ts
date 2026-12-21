@@ -1,4 +1,7 @@
-import { shiftDate, TIMEZONE, todayWIB } from "./format";
+import { isIsoDate, shiftDate, shortDate, TIMEZONE, todayWIB, weekdayName } from "./format";
+import { holidayOn } from "./holidays";
+
+export const ORDER_DAYS_AHEAD = 7;
 
 /** Batas jam pesan besok (WIB). Buka sejak 00.00 sampai `close`; bila `enabled` false, terbuka sepanjang waktu. */
 export type OrderHours = { enabled: boolean; close: string };
@@ -35,32 +38,83 @@ export const openDaysText = (openDays: number[]) => DAY_ORDER.filter((d) => open
 /** Hari yang dipesan: "today" = dibuat hari ini, "tomorrow" = dibuat besok. */
 export type OrderDay = "today" | "tomorrow";
 
-export type DayState = { open: true } | { open: false; title: string; detail: string };
+export type DayState = { open: true } | { open: false; title: string; detail: string; holiday?: true };
+export type OrderDateSettings = {
+  hours: OrderHours;
+  todayCutoff: { enabled: boolean; time: string };
+  openDays: number[];
+  closeOnHolidays: boolean;
+};
+
+export function orderDateInRange(date: string | null | undefined, today: string): date is string {
+  return isIsoDate(date) && date >= today && date <= shiftDate(today, ORDER_DAYS_AHEAD);
+}
+
+export function resolveOrderDate(date: FormDataEntryValue | null, legacyDay: FormDataEntryValue | null, today: string) {
+  if (date === null) {
+    if (legacyDay === "today") return today;
+    if (legacyDay === "tomorrow") return shiftDate(today, 1);
+  }
+  return typeof date === "string" && orderDateInRange(date, today) ? date : null;
+}
+
+export function orderDateLabel(date: string, today: string) {
+  if (date === today) return "hari ini";
+  if (date === shiftDate(today, 1)) return "besok";
+  return `${weekdayName(date)}, ${shortDate(date)}`;
+}
 
 function nowMinutes(now: Date) {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: TIMEZONE, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(now);
   return Number(parts.find((p) => p.type === "hour")!.value) * 60 + Number(parts.find((p) => p.type === "minute")!.value);
 }
 
-/**
- * Status pemesanan untuk satu hari. Baik hari ini maupun besok buka sejak 00.00
- * sampai batas jam masing-masing (atau selalu buka bila dinonaktifkan).
- */
-export function dayState(day: OrderDay, h: OrderHours, todayCutoff: string | null, now = new Date(), openDays: number[] = ALL_DAYS): DayState {
-  const date = shiftDate(todayWIB(now), day === "today" ? 0 : 1);
-  if (!isOpenDay(date, openDays)) {
+/** Hari ini dan besok memakai batas jam masing-masing. Tanggal lain hanya mengikuti kalender toko. */
+export function dateState(date: string, settings: OrderDateSettings, now = new Date()): DayState {
+  const today = todayWIB(now);
+  if (!orderDateInRange(date, today)) {
     return {
       open: false,
-      title: `Toko tutup ${day === "today" ? "hari ini" : "besok"} (${DAY_NAMES[weekdayOf(date)]})`,
-      detail: `Toko buka hari ${openDaysText(openDays)}.`,
+      title: "Tanggal pesanan tidak valid",
+      detail: `Pilih tanggal dari hari ini sampai ${ORDER_DAYS_AHEAD} hari ke depan.`,
     };
   }
-  if (day === "tomorrow") {
-    if (!h.enabled || nowMinutes(now) < toMin(h.close)) return { open: true };
-    return { open: false, title: "Pesanan untuk besok sudah ditutup", detail: `Pesanan besok ditutup jam ${dotTime(h.close)} WIB.` };
+  if (!isOpenDay(date, settings.openDays)) {
+    const relative = date === today || date === shiftDate(today, 1);
+    return {
+      open: false,
+      title: relative
+        ? `Toko tutup ${orderDateLabel(date, today)} (${weekdayName(date)})`
+        : `Toko tutup ${orderDateLabel(date, today)}`,
+      detail: `Toko buka hari ${openDaysText(settings.openDays)}.`,
+    };
   }
-  if (todayCutoff === null || nowMinutes(now) < toMin(todayCutoff)) return { open: true };
-  return { open: false, title: "Pesanan untuk hari ini sudah ditutup", detail: `Pesanan hari ini ditutup jam ${dotTime(todayCutoff)} WIB.` };
+  const holiday = settings.closeOnHolidays ? holidayOn(date) : undefined;
+  if (holiday) {
+    return {
+      open: false,
+      title: `Kedai libur ${weekdayName(date)}, ${shortDate(date)} (${holiday.name})`,
+      detail: holiday.kind === "libur" ? "Libur nasional." : "Cuti bersama.",
+      holiday: true,
+    };
+  }
+  const { hours, todayCutoff } = settings;
+  if (date === today && todayCutoff.enabled && nowMinutes(now) >= toMin(todayCutoff.time)) {
+    return { open: false, title: "Pesanan untuk hari ini sudah ditutup", detail: `Pesanan hari ini ditutup jam ${dotTime(todayCutoff.time)} WIB.` };
+  }
+  if (date === shiftDate(today, 1) && !orderState(hours, now).open) {
+    return { open: false, title: "Pesanan untuk besok sudah ditutup", detail: `Pesanan besok ditutup jam ${dotTime(hours.close)} WIB.` };
+  }
+  return { open: true };
+}
+
+export function dayState(day: OrderDay, hours: OrderHours, todayCutoff: string | null, now = new Date(), openDays: number[] = ALL_DAYS): DayState {
+  return dateState(shiftDate(todayWIB(now), day === "today" ? 0 : 1), {
+    hours,
+    todayCutoff: { enabled: todayCutoff !== null, time: todayCutoff ?? DEFAULT_TODAY_CUTOFF },
+    openDays,
+    closeOnHolidays: false,
+  }, now);
 }
 
 export const dayClosedMessage = (s: Extract<DayState, { open: false }>) => `${s.title}. ${s.detail}`;

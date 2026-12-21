@@ -17,7 +17,8 @@ registerHooks({
 });
 
 const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
-const { dayState, orderState } = await import("../src/lib/orderHours.ts");
+const { ALL_DAYS, dateState, dayState, orderDateLabel, orderState, resolveOrderDate } = await import("../src/lib/orderHours.ts");
+const { HOLIDAYS, HOLIDAYS_COVER_UNTIL, holidayOn } = await import("../src/lib/holidays.ts");
 const { defaultChoice, editedSaleVariant, editedVariant, hasSubmittedOptionFields, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
 
 test("staff edit detects submitted options when Ice Level at index zero is omitted", () => {
@@ -70,6 +71,73 @@ test("orderState and dayState handle tomorrow and today cutoff windows in WIB", 
   const noToday = [0, 1, 2, 3, 4, 5, 6].filter((d) => d !== new Date(morningWib.getTime() + 7 * 3600e3).getUTCDay());
   assert.equal(dayState("today", tomorrowLimit, null, morningWib, noToday).open, false);
   assert.equal(dayState("tomorrow", tomorrowLimit, null, morningWib, noToday).open, true);
+});
+
+test("holiday calendar includes all national and collective days off for 2026 and 2027", () => {
+  const count = (year, kind) => Object.entries(HOLIDAYS)
+    .filter(([date, holiday]) => date.startsWith(year) && holiday.kind === kind).length;
+  assert.equal(count("2026", "libur"), 17);
+  assert.equal(count("2026", "cuti"), 8);
+  assert.equal(count("2027", "libur"), 18);
+  assert.equal(count("2027", "cuti"), 8);
+  assert.equal(HOLIDAYS_COVER_UNTIL, "2027-12-31");
+  assert.deepEqual(holidayOn("2026-12-24"), { name: "Kelahiran Yesus Kristus", kind: "cuti" });
+  assert.deepEqual(holidayOn("2026-12-25"), { name: "Kelahiran Yesus Kristus", kind: "libur" });
+  assert.deepEqual(holidayOn("2027-12-26"), { name: "Isra Mikraj Nabi Muhammad SAW", kind: "libur" });
+  assert.equal(holidayOn("2026-12-23"), undefined);
+});
+
+const dateSettings = {
+  hours: { enabled: true, close: "21:00" },
+  todayCutoff: { enabled: true, time: "10:00" },
+  openDays: ALL_DAYS,
+  closeOnHolidays: true,
+};
+
+test("dateState applies weekly closures before national holidays and honors the holiday switch", () => {
+  const now = new Date("2026-12-21T01:00:00Z");
+  for (const [date, weekday] of [["2026-12-24", "Kamis"], ["2026-12-25", "Jumat"]]) {
+    const closed = dateState(date, dateSettings, now);
+    assert.equal(closed.open, false);
+    assert.equal(closed.holiday, true);
+    assert.equal(closed.title, `Kedai libur ${weekday}, ${Number(date.slice(-2))} Des 2026 (Kelahiran Yesus Kristus)`);
+    assert.deepEqual(dateState(date, { ...dateSettings, closeOnHolidays: false }, now), { open: true });
+  }
+  const weekdays = { ...dateSettings, openDays: [1, 2, 3, 6] };
+  assert.equal(dateState("2026-12-24", weekdays, now).title, "Toko tutup Kamis, 24 Des 2026");
+  assert.equal(dateState("2026-12-21", { ...weekdays, openDays: [2] }, now).title, "Toko tutup hari ini (Senin)");
+});
+
+test("dateState uses WIB cutoffs for today and tomorrow, with no cutoff for H+2 through H+7", () => {
+  const today = "2026-12-21";
+  const settings = { ...dateSettings, closeOnHolidays: false };
+  const beforeToday = new Date("2026-12-21T02:59:00Z");
+  const atToday = new Date("2026-12-21T03:00:00Z");
+  const atTomorrow = new Date("2026-12-21T14:00:00Z");
+  assert.equal(dateState(today, settings, beforeToday).open, true);
+  assert.equal(dateState(today, settings, atToday).open, false);
+  assert.equal(dateState(shiftDate(today, 1), settings, atToday).open, true);
+  assert.equal(dateState(shiftDate(today, 1), settings, atTomorrow).open, false);
+  for (let offset = 2; offset <= 7; offset++) {
+    assert.deepEqual(dateState(shiftDate(today, offset), settings, atTomorrow), { open: true });
+  }
+  for (const date of [shiftDate(today, -1), shiftDate(today, 8), "2026-12-32", "besok"]) {
+    assert.equal(dateState(date, settings, atTomorrow).title, "Tanggal pesanan tidak valid");
+  }
+});
+
+test("resolveOrderDate maps legacy order_day only when order_date is absent", () => {
+  const today = "2026-12-31";
+  assert.equal(resolveOrderDate(null, "today", today), today);
+  assert.equal(resolveOrderDate(null, "tomorrow", today), "2027-01-01");
+  assert.equal(resolveOrderDate(null, "other", today), null);
+  assert.equal(resolveOrderDate("2027-01-07", "today", today), "2027-01-07");
+  assert.equal(resolveOrderDate("2027-01-08", "tomorrow", today), null);
+  assert.equal(resolveOrderDate("2027-02-30", "tomorrow", today), null);
+  assert.equal(resolveOrderDate("", "tomorrow", today), null);
+  assert.equal(orderDateLabel(today, today), "hari ini");
+  assert.equal(orderDateLabel("2027-01-01", today), "besok");
+  assert.equal(orderDateLabel("2027-01-02", today), "Sabtu, 2 Jan 2027");
 });
 
 test("menuOptions picks cheapest default, validates sold-out choices, and preserves base price on edit", () => {

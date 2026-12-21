@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "../db/client";
 import { addons, menuItems, saleAddons, sales } from "../db/schema";
 import { isIsoDate, rupiah, shiftDate, todayWIB } from "./format";
+import { ORDER_DAYS_AHEAD } from "./orderHours";
 import { firstIssue, type Flash } from "./flash";
 import { getMenuAddonMap, withBeans } from "../db/queries";
 import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
@@ -12,7 +13,7 @@ const SaleInput = z.object({
   menuItemId: z.coerce.number().int().positive("Pilih item"),
   qty: z.coerce.number().int().min(1, "Jumlah minimal 1").max(100),
   notes: z.string().trim().max(200).optional(),
-  saleDate: z.string().refine((s) => isIsoDate(s) && s <= shiftDate(todayWIB(), 1), "Tanggal tidak valid"),
+  saleDate: z.string().refine((s) => isIsoDate(s) && s <= shiftDate(todayWIB(), ORDER_DAYS_AHEAD), "Tanggal tidak valid"),
   addonIds: z.array(z.coerce.number().int().positive()).max(20),
   paid: z.boolean(),
   ready: z.boolean(),
