@@ -107,7 +107,7 @@ const isToday = date === today;
       confirmation.value = "";
       if (needsReview) {
         editForm.querySelector("#edit_price_hint")!.textContent =
-          `Harga sebelumnya ${rupiah(original.itemPrice)}. Rincian harga varian lama belum tersedia. Isi harga yang disepakati setelah mengganti pilihan di atas, sebelum add-on. Minimal ${rupiah(minimumEditedPrice(original))}.`;
+          `Harga sebelumnya ${rupiah(original.itemPrice)} per gelas sebelum add-on.${original.variant ? ` Racikan sebelumnya ${original.variant}.` : ""} Pilihan di atas akan disimpan. Isi harga yang disepakati sebelum add-on, minimal ${rupiah(minimumEditedPrice(original))}.`;
       }
     };
     const sync = () => {

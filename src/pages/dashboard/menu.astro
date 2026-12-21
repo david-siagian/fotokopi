@@ -88,7 +88,7 @@ if (Astro.request.method === "POST") {
         description: parsed.data.description ?? null,
         price: parsed.data.price,
         sortOrder: parsed.data.sortOrder,
-        options: current ? preserveSharedSources(current, local, shared) : local,
+        options: current ? preserveSharedSources({ ...current, options: withLocalOptionIds(current.options) }, local, shared) : local,
         isActive: parsed.data.isActive,
       };
       const wantedBeans = new Set(form.getAll("bean_ids").map(Number));

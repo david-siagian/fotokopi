@@ -80,7 +80,6 @@ export function newAddonConflict(
 ): CatalogAddon | undefined {
   function conflicts({ menu, addons, config }: typeof before) {
     if (!menu.isActive) return new Map<CatalogAddon, string[]>();
-    const options = sharedOptions(menu, config);
     const matches = new Map<string, Set<string>>();
     const addMatch = (name: string, identity: string) => {
       const normalized = addonName(name);
@@ -90,12 +89,11 @@ export function newAddonConflict(
     };
     const beanNames = new Set([
       ...(menu.beanNames ?? []),
-      ...options.filter((group) => addonName(group.name) === "beans").flatMap((group) => group.choices),
+      ...menu.options.filter((group) => addonName(group.name) === "beans").flatMap((group) => group.choices),
     ].map(addonName));
-    for (const group of options) {
+    for (const group of menu.options) {
+      if (isSharedSource(menu, group, config)) continue;
       const key = sharedGroupKey(group.name);
-      const shared = key && config?.menus[menu.id]?.[key];
-      if (key && shared && group.name === SHARED_GROUP_NAMES[key]) continue;
       for (const name of group.choices) {
         const index = key ? defaults[key].findIndex((choice) => addonName(choice.name) === addonName(name)) : -1;
         const identity = index < 0 ? JSON.stringify([addonName(group.name), addonName(name)]) : `${key}:${index}`;

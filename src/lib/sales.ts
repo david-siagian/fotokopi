@@ -109,11 +109,11 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
     // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
     const saved = changed ? [] : savedVariantChoices(current.variant, item.options, current.optionPriceDetails);
     error = optionError(item, chosen, changed ? undefined : saved);
-    variant = editedVariant(changed ? null : current.variant, chosen, saved, changed ? null : current.optionPriceDetails);
     const result = repriceEdit(current, item, chosen, form.get("confirmed_item_price"));
     if (result && "needsConfirmation" in result) {
       return { ...fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(current.itemPrice)} tanpa add-on.`), redirectDate };
     }
+    variant = editedVariant(changed || result?.optionPriceDetails === null ? null : current.variant, chosen, saved, changed ? null : current.optionPriceDetails);
     price = result;
   } else if (changed) {
     variant = null;

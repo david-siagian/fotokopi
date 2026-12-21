@@ -117,11 +117,11 @@ if (Astro.request.method === "POST") {
         const saved = swap ? [] : savedVariantChoices(r.variant, item.options, r.optionPriceDetails);
         const bad = optionError(item, chosen, swap ? undefined : saved);
         if (bad) return fail(bad);
-        variant = editedVariant(swap ? null : r.variant, chosen, saved, swap ? null : r.optionPriceDetails);
         const result = repriceEdit(r, item, chosen, form.get(`confirmed_item_price_${r.id}`));
         if (result && "needsConfirmation" in result) {
           return fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(r.itemPrice)} tanpa add-on.`);
         }
+        variant = editedVariant(swap || result?.optionPriceDetails === null ? null : r.variant, chosen, saved, swap ? null : r.optionPriceDetails);
         price = result;
       }
       const allowed = (item ? addonMap.get(item.id) : undefined) ?? new Set<number>();
@@ -270,7 +270,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, savedVariantChoices(r.variant, r.options, r.optionPriceDetails), r.optionPriceDetails)}</div>
       <div data-price-review class="rounded-xl border border-stone-200 p-3" hidden>
         <label class="label" for="confirmed_item_price_${r.id}">Konfirmasi harga per gelas</label>
-        <p class="mb-2 text-sm text-stone-600" id="price_hint_${r.id}">Harga sebelumnya ${rp.format(r.itemPrice)}. Rincian harga varian lama belum tersedia. Isi harga yang disepakati setelah mengganti pilihan di atas, sebelum add-on. Minimal ${rp.format(minimumEditedPrice(r))}.</p>
+        <p class="mb-2 text-sm text-stone-600" id="price_hint_${r.id}">Harga sebelumnya ${rp.format(r.itemPrice)} per gelas sebelum add-on.${r.variant ? ` Racikan sebelumnya ${esc(r.variant)}.` : ""} Pilihan di atas akan disimpan. Isi harga yang disepakati sebelum add-on, minimal ${rp.format(minimumEditedPrice(r))}.</p>
         <input class="input" id="confirmed_item_price_${r.id}" name="confirmed_item_price_${r.id}" type="text" inputmode="numeric" pattern="[0-9]+" aria-describedby="price_hint_${r.id}" disabled />
       </div>
       <div><label class="label" for="qty_${r.id}">Jumlah</label>
