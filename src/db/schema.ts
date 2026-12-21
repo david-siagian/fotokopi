@@ -11,6 +11,8 @@ export type MenuOptionGroup = {
   soldOut?: string[];
 };
 
+export type OptionPriceDetail = { group: string; choice: string; price: number };
+
 const createdAt = () =>
   integer("created_at", { mode: "timestamp" })
     .notNull()
@@ -155,6 +157,7 @@ export const sales = sqliteTable(
     readyAt: integer("ready_at", { mode: "timestamp" }),
     /** Tambahan harga varian (mis. beans premium) yang sudah termasuk di itemPrice. */
     optionExtra: integer("option_extra").notNull().default(0),
+    optionPriceDetails: text("option_price_details", { mode: "json" }).$type<OptionPriceDetail[]>(),
     /** Waktu pesanan dibatalkan; null = aktif. Pesanan batal tidak dihitung di mana pun. */
     cancelledAt: integer("cancelled_at", { mode: "timestamp" }),
     createdAt: createdAt(),

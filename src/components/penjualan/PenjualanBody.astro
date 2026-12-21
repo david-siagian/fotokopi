@@ -45,7 +45,12 @@ const editData = Object.fromEntries(
       buyerName: r.buyerName,
       menuItemId: r.menuItemId,
       itemName: r.itemName,
-      options: savedVariantChoices(r.variant, menu.find((m) => m.id === r.menuItemId)?.options ?? []),
+      options: savedVariantChoices(r.variant, menu.find((m) => m.id === r.menuItemId)?.options ?? [], r.optionPriceDetails),
+      optionGroups: menu.find((m) => m.id === r.menuItemId)?.options ?? [],
+      variant: r.variant,
+      itemPrice: r.itemPrice,
+      optionExtra: r.optionExtra,
+      optionPriceDetails: r.optionPriceDetails,
       qty: r.qty,
       notes: r.notes ?? "",
       saleDate: r.saleDate,
@@ -366,6 +371,11 @@ const unpaidTotal = rows.reduce((n, r) => n + (r.paidAt ? 0 : r.total), 0);
           ) : null,
         )
       }
+      <div data-price-review class="rounded-xl border border-stone-200 p-3" hidden>
+        <label class="label" for="confirmed_item_price">Konfirmasi harga per gelas</label>
+        <p class="mb-2 text-sm text-stone-600" id="edit_price_hint"></p>
+        <input class="input" id="confirmed_item_price" name="confirmed_item_price" type="text" inputmode="numeric" pattern="[0-9]+" aria-describedby="edit_price_hint" disabled />
+      </div>
       {
         addonList.length > 0 && (
           <fieldset data-addons hidden>

@@ -73,7 +73,9 @@ test("menuOptions picks cheapest default, validates sold-out choices, and preser
   const oldRow = { menuItemId: 1, variant: "House Blend", itemPrice: 17000, optionExtra: 0 };
   const catalogItem = { id: 1, price: 20000, options: [beansGroup] };
   assert.equal(repriceEdit(oldRow, catalogItem, ["House Blend"]), null);
-  assert.deepEqual(repriceEdit(oldRow, catalogItem, ["Premium"]), { itemPrice: 22000, optionExtra: 5000 });
+  assert.deepEqual(repriceEdit(oldRow, catalogItem, ["Premium"]), {
+    itemPrice: 22000, optionExtra: 5000, optionPriceDetails: [{ group: "Beans", choice: "Premium", price: 5000 }],
+  });
 });
 
 test("menu variant fields preserve group order and optional surcharges", async () => {
@@ -120,7 +122,40 @@ test("adding recipe groups preserves missing historical selections and prices", 
   assert.equal(optionError(item, saved, saved), null);
   assert.equal(editedVariant(old.variant, saved, saved), old.variant);
   assert.equal(repriceEdit(old, item, saved), null);
-  assert.equal(repriceEdit(old, item, ["No Sugar", "Normal Shot", "Blueberry Waves"]), null);
+  assert.equal(repriceEdit(old, item, ["No Sugar", "Normal Shot", "Blueberry Waves"]).itemPrice, 30000);
+});
+
+test("an edit only adopts catalog prices for changed options", () => {
+  const beans = { group: "Beans", choice: "Blueberry Waves", price: 10000 };
+  const milk = { group: "Milk Option", choice: "Oat Milk", price: 4000 };
+  const row = {
+    menuItemId: 1, variant: "Blueberry Waves · Oat Milk", itemPrice: 34000, optionExtra: 14000, optionPriceDetails: [beans, milk],
+  };
+  const groups = [
+    { name: "Milk Option", choices: ["Oat Milk", "Almond Milk"], extra: { "Oat Milk": 5000, "Almond Milk": 7000 } },
+    { name: "Beans", choices: ["Standar", "Blueberry Waves"], extra: { "Blueberry Waves": 12000 } },
+  ];
+  const item = { id: 1, price: 25000, options: groups };
+  const current = savedVariantChoices(row.variant, groups, row.optionPriceDetails);
+  assert.deepEqual(current, ["Oat Milk", "Blueberry Waves"]);
+  assert.equal(repriceEdit(row, item, current), null);
+  const changed = { group: "Milk Option", choice: "Almond Milk", price: 7000 };
+  assert.deepEqual(repriceEdit(row, item, ["Almond Milk", "Blueberry Waves"]), {
+    itemPrice: 37000, optionExtra: 17000, optionPriceDetails: [changed, beans],
+  });
+  assert.deepEqual(repriceEdit(row, { ...item, options: groups.slice(0, 1) }, ["Almond Milk"]), {
+    itemPrice: 37000, optionExtra: 17000, optionPriceDetails: [changed, beans],
+  });
+  assert.equal(editedVariant(row.variant, ["Almond Milk"], ["Oat Milk"]), "Almond Milk · Blueberry Waves");
+
+  const legacy = { ...row, optionPriceDetails: null };
+  assert.deepEqual(savedVariantChoices(legacy.variant, groups), current);
+  assert.equal(repriceEdit(legacy, item, current), null);
+  assert.deepEqual(repriceEdit(legacy, item, ["Almond Milk", "Blueberry Waves"]), { needsConfirmation: true });
+  assert.deepEqual(repriceEdit(legacy, item, ["Almond Milk", "Blueberry Waves"], "19999"), { needsConfirmation: true });
+  assert.deepEqual(repriceEdit(legacy, item, ["Almond Milk", "Blueberry Waves"], "37000"), {
+    itemPrice: 37000, optionExtra: 17000, optionPriceDetails: null,
+  });
 });
 
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {

@@ -4,7 +4,7 @@ import { getOrderSubmitContext } from "../db/queries";
 import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
 import { shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
-import { optionError, optionExtra } from "./menuOptions";
+import { newSalePrice, optionError, type SalePrice } from "./menuOptions";
 
 const OrderInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pemesan wajib diisi").max(80),
@@ -36,7 +36,7 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
 
-  type Line = { item: (typeof menu)[number]; qty: number; variant: string | null; extra: number; addons: typeof addonList };
+  type Line = { item: (typeof menu)[number]; qty: number; variant: string | null; price: SalePrice; addons: typeof addonList };
   const lines: Line[] = [];
   const qtyByRecipe = new Map<string, { name: string; qty: number }>();
   let error: string | null = parsed.success ? null : firstIssue(parsed.error);
@@ -68,7 +68,7 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
       item,
       qty,
       variant: chosen.length ? chosen.join(" · ") : null,
-      extra: optionExtra(item.options, chosen),
+      price: newSalePrice(item, chosen),
       addons: chosenAddons,
     });
   }
@@ -84,7 +84,7 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
 
   if (error || !parsed.success) return { type: "error", message: error ?? "Input tidak valid" };
 
-  const amount = lines.reduce((s, l) => s + (l.item.price + l.extra + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
+  const amount = lines.reduce((s, l) => s + (l.price.itemPrice + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
   const quoted = form.get("quoted_total");
   const matchesQuote = typeof quoted === "string" && /^\d+$/.test(quoted) && Number(quoted) === amount;
   if (menuWithChangedAddons || !matchesQuote) {
@@ -104,16 +104,17 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
     stmts.push(
       db.$client
         .prepare(
-          `INSERT INTO sales (buyer_name, menu_item_id, item_name, variant, item_price, option_extra, qty, notes, sale_date, source)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'order')`,
+          `INSERT INTO sales (buyer_name, menu_item_id, item_name, variant, item_price, option_extra, option_price_details, qty, notes, sale_date, source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'order')`,
         )
         .bind(
           parsed.data.buyerName,
           l.item.id,
           l.item.name,
           l.variant,
-          l.item.price + l.extra,
-          l.extra,
+          l.price.itemPrice,
+          l.price.optionExtra,
+          JSON.stringify(l.price.optionPriceDetails),
           l.qty,
           parsed.data.notes ?? null,
           saleDate,

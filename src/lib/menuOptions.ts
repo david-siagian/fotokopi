@@ -1,4 +1,4 @@
-import type { MenuOptionGroup } from "../db/schema";
+import type { MenuOptionGroup, OptionPriceDetail } from "../db/schema";
 import { rupiah } from "./format";
 
 /** Nama grup pilihan yang diisi dari daftar beans. */
@@ -7,6 +7,9 @@ export const BEANS_GROUP = "Beans";
 /** Total tambahan harga dari pilihan yang dipilih (mis. beans premium). */
 export const optionExtra = (options: MenuOptionGroup[], chosen: string[]) =>
   options.reduce((n, g, i) => n + (g.extra?.[chosen[i]] ?? 0), 0);
+
+export const optionPriceDetails = (options: MenuOptionGroup[], chosen: string[]): OptionPriceDetail[] =>
+  options.flatMap((group, i) => chosen[i] ? [{ group: group.name, choice: chosen[i], price: group.extra?.[chosen[i]] ?? 0 }] : []);
 
 /** Pilihan bawaan: yang tambahan harganya paling kecil, supaya beans premium tidak terpilih tanpa sengaja. */
 export const defaultChoice = (g: MenuOptionGroup) =>
@@ -45,34 +48,83 @@ export function alignOptionChoices(groups: MenuOptionGroup[], choices: string[])
   });
 }
 
-export const savedVariantChoices = (variant: string | null, groups: MenuOptionGroup[]) =>
-  alignOptionChoices(groups, variant ? variant.split(" · ") : []);
+type SavedVariant = { variant: string | null; optionPriceDetails?: OptionPriceDetail[] | null };
+
+export function savedVariantChoices(variant: string | null, groups: MenuOptionGroup[], details?: OptionPriceDetail[] | null): string[] {
+  if (details) return groups.map((group) => details.find((option) => option.group === group.name)?.choice ?? "");
+  const parts = variant ? variant.split(" · ") : [];
+  const hasChoice = (group: MenuOptionGroup, choice: string) => group.choices.includes(choice) || group.soldOut?.includes(choice);
+  return groups.map((group, i) => {
+    const positional = parts.length === groups.length ? parts[i] : undefined;
+    if (positional !== undefined && hasChoice(group, positional)) return positional;
+    const matches = parts.filter((choice) => hasChoice(group, choice) && groups.filter((other) => hasChoice(other, choice)).length === 1);
+    if (matches.length === 1) return matches[0];
+    return positional !== undefined && !groups.some((other) => hasChoice(other, positional)) ? positional : "";
+  });
+}
 
 /** Simpan bentuk lama bila staf hanya mengubah data lain pada pesanan. */
 export function editedVariant(variant: string | null, chosen: string[], saved: string[]): string | null {
   if (chosen.every((value, i) => value === saved[i])) return variant;
-  return chosen.filter(Boolean).join(" · ") || null;
+  const remaining = variant?.split(" · ") ?? [];
+  for (const value of saved) {
+    const i = remaining.indexOf(value);
+    if (i >= 0) remaining.splice(i, 1);
+  }
+  return [...chosen.filter(Boolean), ...remaining].join(" · ") || null;
 }
 
-type PricedRow = { menuItemId: number | null; variant: string | null; itemPrice: number; optionExtra: number };
+type PricedRow = SavedVariant & { menuItemId: number | null; itemPrice: number; optionExtra: number };
+export type SalePrice = { itemPrice: number; optionExtra: number; optionPriceDetails: OptionPriceDetail[] | null };
+
+type PriceEdit = SalePrice | { needsConfirmation: true } | null;
+
+export function newSalePrice(item: { price: number; options: MenuOptionGroup[] }, chosen: string[]): SalePrice {
+  const details = optionPriceDetails(item.options, chosen);
+  const extra = details.reduce((sum, option) => sum + option.price, 0);
+  return { itemPrice: item.price + extra, optionExtra: extra, optionPriceDetails: details };
+}
+
+export const minimumEditedPrice = (row: PricedRow) => row.itemPrice - row.optionExtra;
 
 /**
  * Harga baru saat baris pesanan diedit, atau null bila harga tetap.
- * Tambahan harga lama dipertahankan selama pilihan bertarif (beans) tidak diganti.
+ * Pilihan yang dipertahankan memakai harga saat dibeli. Riwayat yang hanya
+ * menyimpan total tambahan perlu konfirmasi bila rinciannya tak bisa diketahui.
  */
-export function repriceEdit(row: PricedRow, item: { id: number; price: number; options: MenuOptionGroup[] }, chosen: string[]) {
-  const extra = optionExtra(item.options, chosen);
-  if (item.id !== row.menuItemId) return { itemPrice: item.price + extra, optionExtra: extra };
-  const old = savedVariantChoices(row.variant, item.options);
-  const changedPrice = item.options.some((group, i) => {
-    const before = old[i];
-    const after = chosen[i];
-    if (!group.extra || before === after) return false;
-    // Mengisi varian gratis yang sebelumnya kosong tidak mengubah biaya beans lama.
-    return !!group.extra[after] || !!group.extra[before] || (!!before && !group.choices.includes(before));
-  });
-  if (!changedPrice) return null;
-  return { itemPrice: row.itemPrice - row.optionExtra + extra, optionExtra: extra };
+export function repriceEdit(
+  row: PricedRow, item: { id: number; price: number; options: MenuOptionGroup[] }, chosen: string[], confirmation?: FormDataEntryValue | null,
+): PriceEdit {
+  if (item.id !== row.menuItemId) return newSalePrice(item, chosen);
+  const previous = savedVariantChoices(row.variant, item.options, row.optionPriceDetails);
+  if (chosen.every((choice, i) => choice === previous[i])) return null;
+
+  const base = minimumEditedPrice(row);
+  const known = optionPriceDetails(item.options, previous);
+  const recorded = row.variant?.split(" · ").length ?? 0;
+  const complete = known.length === recorded;
+  const snapshot = row.optionPriceDetails ?? (complete && (row.optionExtra === 0 || known.length === 1)
+    ? known.map((option) => ({ ...option, price: row.optionExtra }))
+    : null);
+  const next = optionPriceDetails(item.options, chosen);
+  if (snapshot) {
+    const originalGroups = new Set(item.options.map((group) => group.name));
+    const details = [
+      ...next.map((option) => snapshot.find((old) => old.group === option.group && old.choice === option.choice) ?? option),
+      ...snapshot.filter((option) => !originalGroups.has(option.group)),
+    ];
+    const extra = details.reduce((sum, option) => sum + option.price, 0);
+    return { itemPrice: base + extra, optionExtra: extra, optionPriceDetails: details };
+  }
+
+  if (complete && previous.every((choice, i) => !choice || choice === chosen[i])) {
+    const extra = row.optionExtra + item.options.reduce((sum, group, i) => sum + (previous[i] ? 0 : group.extra?.[chosen[i]] ?? 0), 0);
+    return extra === row.optionExtra ? null : { itemPrice: base + extra, optionExtra: extra, optionPriceDetails: null };
+  }
+
+  const confirmed = typeof confirmation === "string" && /^\d+$/.test(confirmation) ? Number(confirmation) : NaN;
+  if (!Number.isSafeInteger(confirmed) || confirmed < base || confirmed > 100_000_000) return { needsConfirmation: true };
+  return { itemPrice: confirmed, optionExtra: confirmed - base, optionPriceDetails: null };
 }
 
 /** Teks opsi dropdown dashboard. " — " memisahkan harga yang ditaruh SelectEnhance di kanan. */

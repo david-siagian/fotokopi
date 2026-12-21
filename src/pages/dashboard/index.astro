@@ -65,6 +65,10 @@ const isToday = date === today;
 </Layout>
 
 <script>
+  import type { MenuOptionGroup, OptionPriceDetail } from "../../db/schema";
+  import { rupiah } from "../../lib/format";
+  import { minimumEditedPrice, repriceEdit } from "../../lib/menuOptions";
+
   const dateInput = document.querySelector<HTMLInputElement>("#date");
   dateInput?.addEventListener("change", () => {
     if (dateInput.value) location.replace(`/dashboard?date=${encodeURIComponent(dateInput.value)}`);
@@ -77,12 +81,35 @@ const isToday = date === today;
   if (editDataEl && editForm && editSheet) {
     const data = JSON.parse(editDataEl.textContent!) as Record<
       string,
-      { buyerName: string; menuItemId: number | null; itemName: string; options: string[]; qty: number; notes: string; saleDate: string; paid: boolean; ready: boolean; addonIds: number[] }
+      {
+        buyerName: string; menuItemId: number | null; itemName: string; options: string[]; qty: number; notes: string;
+        saleDate: string; paid: boolean; ready: boolean; addonIds: number[]; optionGroups: MenuOptionGroup[];
+        variant: string | null; itemPrice: number; optionExtra: number; optionPriceDetails: OptionPriceDetail[] | null;
+      }
     >;
     const el = (n: string) => editForm.elements.namedItem(n) as HTMLInputElement;
     const itemSel = editForm.querySelector<HTMLSelectElement>("#e_menu_item_id")!;
+    const review = editForm.querySelector<HTMLElement>("[data-price-review]")!;
+    const confirmation = el("confirmed_item_price");
     let originalItem = "";
     let originalAddons: number[] = [];
+    const syncPriceReview = () => {
+      const original = data[el("id").value];
+      const same = original && itemSel.value === String(original.menuItemId ?? "");
+      const chosen = [...editForm.querySelectorAll<HTMLSelectElement>("[data-options-for] select:enabled")].map((select) => select.value);
+      const result = same && original.menuItemId !== null
+        ? repriceEdit(original, { id: original.menuItemId, price: original.itemPrice, options: original.optionGroups }, chosen)
+        : null;
+      const needsReview = !!result && "needsConfirmation" in result;
+      review.hidden = !needsReview;
+      confirmation.required = needsReview;
+      confirmation.disabled = !needsReview;
+      confirmation.value = "";
+      if (needsReview) {
+        editForm.querySelector("#edit_price_hint")!.textContent =
+          `Harga sebelumnya ${rupiah(original.itemPrice)}. Rincian harga varian lama belum tersedia. Isi harga yang disepakati setelah mengganti pilihan di atas, sebelum add-on. Minimal ${rupiah(minimumEditedPrice(original))}.`;
+      }
+    };
     const sync = () => {
       editForm.querySelectorAll<HTMLFieldSetElement>("[data-options-for]").forEach((fs) => {
         const active = fs.dataset.optionsFor === itemSel.value;
@@ -108,12 +135,16 @@ const isToday = date === today;
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     };
     editForm.addEventListener("change", (e) => {
-      if (e.target !== itemSel) return;
+      if (e.target !== itemSel) {
+        if ((e.target as HTMLElement).matches("[data-options-for] select")) syncPriceReview();
+        return;
+      }
       const same = itemSel.value === originalItem;
       editForm.querySelectorAll<HTMLSelectElement>("[data-options-for] select").forEach((select) => {
         select.required = !same || !select.querySelector('option[data-legacy-choice][value=""]');
       });
       sync();
+      syncPriceReview();
     });
     document.addEventListener("click", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-edit]");
@@ -150,6 +181,7 @@ const isToday = date === today;
         }
         setSelect(select, saved);
       });
+      syncPriceReview();
       const d = el("sale_date");
       d.value = r.saleDate;
       d.dispatchEvent(new Event("input", { bubbles: true }));
