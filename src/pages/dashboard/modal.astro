@@ -99,7 +99,7 @@ if (Astro.request.method === "POST") {
   return Astro.redirect(selfUrl);
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 // Query dimulai sekarang tapi TIDAK ditunggu di sini: rangka halaman langsung terkirim,
 // lalu ModalSummary/ModalList menunggu hasilnya (streaming). Ringkasan tidak mengikuti filter.
 const monthRows = getExpenses(db, {});

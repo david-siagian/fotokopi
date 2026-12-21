@@ -97,7 +97,7 @@ if (Astro.request.method === "POST") {
   return Astro.redirect("/dashboard/resep");
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 const [menu, items, trials, trialRows] = await Promise.all([
   db.select().from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
   db.select().from(recipeItems).orderBy(asc(recipeItems.sortOrder), asc(recipeItems.id)),

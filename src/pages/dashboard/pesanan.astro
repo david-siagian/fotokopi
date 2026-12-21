@@ -157,7 +157,7 @@ if (Astro.request.method === "POST") {
   return Astro.redirect(`${pageUrl(date)}${anchor ? `#${anchor}` : ""}`);
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : weekdayName(date);
 ---
 
