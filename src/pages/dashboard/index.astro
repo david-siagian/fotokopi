@@ -67,7 +67,7 @@ const isToday = date === today;
 <script>
   import type { MenuOptionGroup, OptionPriceDetail } from "../../db/schema";
   import { rupiah } from "../../lib/format";
-  import { minimumEditedPrice, repriceEdit } from "../../lib/menuOptions";
+  import { minimumEditedPrice, optionLabel, repriceEdit } from "../../lib/menuOptions";
 
   const dateInput = document.querySelector<HTMLInputElement>("#date");
   dateInput?.addEventListener("change", () => {
@@ -171,11 +171,22 @@ const isToday = date === today;
       sync();
       const groups = editForm.querySelectorAll<HTMLSelectElement>('[data-options-for="' + itemSel.value + '"] select');
       editForm.querySelectorAll("option[data-legacy-choice]").forEach((o) => o.remove());
+      editForm.querySelectorAll<HTMLOptionElement>("option[data-catalog-label]").forEach((option) => {
+        option.textContent = option.dataset.catalogLabel!;
+        delete option.dataset.catalogLabel;
+      });
       groups.forEach((select, i) => {
         const saved = r.options[i] ?? "";
+        const group = r.optionGroups[i];
+        const storedPrice = r.optionPriceDetails?.find((entry) => entry.groupId === group?.groupId && entry.choice === saved)?.price ?? null;
         select.required = !!saved;
-        if (![...select.options].some((option) => option.value === saved)) {
-          const option = new Option(saved ? saved + " (lama)" : "Belum tercatat", saved);
+        const existing = [...select.options].find((option) => option.value === saved);
+        if (existing && group) {
+          existing.dataset.catalogLabel = existing.textContent ?? "";
+          existing.textContent = optionLabel(group, saved, storedPrice);
+        } else if (!existing) {
+          const price = storedPrice ? ` — +${rupiah(storedPrice)}` : "";
+          const option = new Option(saved ? saved + " (lama)" + price : "Belum tercatat", saved);
           option.dataset.legacyChoice = "";
           select.prepend(option);
         }

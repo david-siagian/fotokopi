@@ -74,14 +74,14 @@ test("menuOptions picks cheapest default, validates sold-out choices, and preser
   const catalogItem = { id: 1, price: 20000, options: [beansGroup] };
   assert.equal(repriceEdit(oldRow, catalogItem, ["House Blend"]), null);
   assert.deepEqual(repriceEdit(oldRow, catalogItem, ["Premium"]), {
-    itemPrice: 22000, optionExtra: 5000, optionPriceDetails: [{ group: "Beans", choice: "Premium", price: 5000 }],
+    itemPrice: 22000, optionExtra: 5000, optionPriceDetails: [{ groupId: "local:0:Beans", group: "Beans", choice: "Premium", price: 5000 }],
   });
 });
 
 test("menu variant fields preserve group order and optional surcharges", async () => {
   const { readMenuVariantForm } = await import("../src/lib/menuVariantForm.ts");
   const form = new FormData();
-  form.set("variant_editor_ready", "1");
+  form.set("variant_editor_ready", "2");
   form.append("variant_group", "4");
   form.append("variant_group", "1");
   form.set("variant_group_name_4", " Espresso ");
@@ -126,20 +126,20 @@ test("adding recipe groups preserves missing historical selections and prices", 
 });
 
 test("an edit only adopts catalog prices for changed options", () => {
-  const beans = { group: "Beans", choice: "Blueberry Waves", price: 10000 };
-  const milk = { group: "Milk Option", choice: "Oat Milk", price: 4000 };
+  const beans = { groupId: "beans", group: "Beans", choice: "Blueberry Waves", price: 10000 };
+  const milk = { groupId: "milk", group: "Dairy choice", choice: "Oat Milk", price: 4000 };
   const row = {
     menuItemId: 1, variant: "Blueberry Waves · Oat Milk", itemPrice: 34000, optionExtra: 14000, optionPriceDetails: [beans, milk],
   };
   const groups = [
-    { name: "Milk Option", choices: ["Oat Milk", "Almond Milk"], extra: { "Oat Milk": 5000, "Almond Milk": 7000 } },
-    { name: "Beans", choices: ["Standar", "Blueberry Waves"], extra: { "Blueberry Waves": 12000 } },
+    { groupId: "milk", name: "Cream choice", choices: ["Oat Milk", "Almond Milk"], extra: { "Oat Milk": 5000, "Almond Milk": 7000 } },
+    { groupId: "beans", name: "Beans", choices: ["Standar", "Blueberry Waves"], extra: { "Blueberry Waves": 12000 } },
   ];
   const item = { id: 1, price: 25000, options: groups };
   const current = savedVariantChoices(row.variant, groups, row.optionPriceDetails);
   assert.deepEqual(current, ["Oat Milk", "Blueberry Waves"]);
   assert.equal(repriceEdit(row, item, current), null);
-  const changed = { group: "Milk Option", choice: "Almond Milk", price: 7000 };
+  const changed = { groupId: "milk", group: "Cream choice", choice: "Almond Milk", price: 7000 };
   assert.deepEqual(repriceEdit(row, item, ["Almond Milk", "Blueberry Waves"]), {
     itemPrice: 37000, optionExtra: 17000, optionPriceDetails: [changed, beans],
   });
@@ -156,6 +156,15 @@ test("an edit only adopts catalog prices for changed options", () => {
   assert.deepEqual(repriceEdit(legacy, item, ["Almond Milk", "Blueberry Waves"], "37000"), {
     itemPrice: 37000, optionExtra: 17000, optionPriceDetails: null,
   });
+  const legacyMilkOnly = { ...legacy, variant: "Oat Milk", itemPrice: 24000, optionExtra: 4000 };
+  const beansOnly = { ...item, options: groups.slice(1) };
+  assert.deepEqual(savedVariantChoices(legacyMilkOnly.variant, beansOnly.options), [""]);
+  assert.deepEqual(repriceEdit(legacyMilkOnly, beansOnly, ["Blueberry Waves"]), { needsConfirmation: true });
+  const sameLabels = groups.map((group) => ({ ...group, name: "Pilihan" }));
+  assert.deepEqual(savedVariantChoices(row.variant, sameLabels, row.optionPriceDetails), current);
+  assert.equal(editedVariant("A · B · Oat Milk", ["A · B", "Almond Milk"], ["A · B", "Oat Milk"], [
+    { ...beans, choice: "A · B" }, milk,
+  ]), "A · B · Almond Milk");
 });
 
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {
@@ -182,6 +191,7 @@ test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes ar
 test("shared recipes inherit prices and keep menu options and legacy recipes distinct", async () => {
   const { getSharedAssignment, parseSharedVariants, preserveSharedSources, seedSharedVariants, sharedOptions } =
     await import("../src/lib/sharedVariants.ts");
+  const { withLocalOptionIds } = await import("../src/lib/menuOptions.ts");
   const espresso = {
     name: "Espresso",
     choices: ["Normal Shot", "+1 Shot", "+2 Shot"],
@@ -196,7 +206,7 @@ test("shared recipes inherit prices and keep menu options and legacy recipes dis
   const config = seedSharedVariants([dirtyLatte, josjis, americano]);
 
   assert.deepEqual(parseSharedVariants(JSON.stringify(config)), config);
-  assert.deepEqual(sharedOptions(josjis, config), josjis.options);
+  assert.deepEqual(sharedOptions(josjis, config), withLocalOptionIds(josjis.options));
   assert.deepEqual(sharedOptions(americano, config)[0].choices, ["Normal Shot", "+1 Shot"]);
 
   config.groups.espresso[1].price = 8000;
@@ -204,10 +214,10 @@ test("shared recipes inherit prices and keep menu options and legacy recipes dis
   assert.deepEqual(getSharedAssignment(config, dirtyLatte, "espresso"), { enabled: false, choices: [0, 1] });
   assert.equal(sharedOptions(americano, config)[0].extra["+1 Shot"], 8000);
   assert.equal(sharedOptions(josjis, config)[1].extra["Double Shot"], 14000);
-  assert.deepEqual(sharedOptions(americano, config)[1], legacyMilk);
+  assert.deepEqual(sharedOptions(americano, config)[1], withLocalOptionIds(americano.options)[1]);
 
   config.menus[josjis.id].espresso.enabled = false;
-  assert.deepEqual(sharedOptions(josjis, config), [ice, milk]);
+  assert.deepEqual(sharedOptions(josjis, config), withLocalOptionIds(josjis.options).filter((group) => group.name !== "Espresso"));
   assert.deepEqual(preserveSharedSources(josjis, [ice], config), [ice, espresso, milk]);
-  assert.deepEqual(sharedOptions(josjis), [ice, espresso, milk]);
+  assert.deepEqual(sharedOptions(josjis), withLocalOptionIds(josjis.options));
 });

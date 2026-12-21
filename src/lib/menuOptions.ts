@@ -8,8 +8,14 @@ export const BEANS_GROUP = "Beans";
 export const optionExtra = (options: MenuOptionGroup[], chosen: string[]) =>
   options.reduce((n, g, i) => n + (g.extra?.[chosen[i]] ?? 0), 0);
 
+const optionGroupId = (group: MenuOptionGroup, index: number) => group.groupId ?? `local:${index}:${group.name}`;
+export const withLocalOptionIds = (groups: MenuOptionGroup[]) =>
+  groups.map((group, i) => ({ ...group, groupId: optionGroupId(group, i) }));
+
 export const optionPriceDetails = (options: MenuOptionGroup[], chosen: string[]): OptionPriceDetail[] =>
-  options.flatMap((group, i) => chosen[i] ? [{ group: group.name, choice: chosen[i], price: group.extra?.[chosen[i]] ?? 0 }] : []);
+  options.flatMap((group, i) => chosen[i] ? [{
+    groupId: optionGroupId(group, i), group: group.name, choice: chosen[i], price: group.extra?.[chosen[i]] ?? 0,
+  }] : []);
 
 /** Pilihan bawaan: yang tambahan harganya paling kecil, supaya beans premium tidak terpilih tanpa sengaja. */
 export const defaultChoice = (g: MenuOptionGroup) =>
@@ -51,7 +57,7 @@ export function alignOptionChoices(groups: MenuOptionGroup[], choices: string[])
 type SavedVariant = { variant: string | null; optionPriceDetails?: OptionPriceDetail[] | null };
 
 export function savedVariantChoices(variant: string | null, groups: MenuOptionGroup[], details?: OptionPriceDetail[] | null): string[] {
-  if (details) return groups.map((group) => details.find((option) => option.group === group.name)?.choice ?? "");
+  if (details) return groups.map((group, i) => details.find((option) => option.groupId === optionGroupId(group, i))?.choice ?? "");
   const parts = variant ? variant.split(" · ") : [];
   const hasChoice = (group: MenuOptionGroup, choice: string) => group.choices.includes(choice) || group.soldOut?.includes(choice);
   return groups.map((group, i) => {
@@ -59,14 +65,14 @@ export function savedVariantChoices(variant: string | null, groups: MenuOptionGr
     if (positional !== undefined && hasChoice(group, positional)) return positional;
     const matches = parts.filter((choice) => hasChoice(group, choice) && groups.filter((other) => hasChoice(other, choice)).length === 1);
     if (matches.length === 1) return matches[0];
-    return positional !== undefined && !groups.some((other) => hasChoice(other, positional)) ? positional : "";
+    return "";
   });
 }
 
 /** Simpan bentuk lama bila staf hanya mengubah data lain pada pesanan. */
-export function editedVariant(variant: string | null, chosen: string[], saved: string[]): string | null {
+export function editedVariant(variant: string | null, chosen: string[], saved: string[], details?: OptionPriceDetail[] | null): string | null {
   if (chosen.every((value, i) => value === saved[i])) return variant;
-  const remaining = variant?.split(" · ") ?? [];
+  const remaining = details?.map((option) => option.choice) ?? variant?.split(" · ") ?? [];
   for (const value of saved) {
     const i = remaining.indexOf(value);
     if (i >= 0) remaining.splice(i, 1);
@@ -108,10 +114,13 @@ export function repriceEdit(
     : null);
   const next = optionPriceDetails(item.options, chosen);
   if (snapshot) {
-    const originalGroups = new Set(item.options.map((group) => group.name));
+    const originalGroups = new Set(item.options.map(optionGroupId));
     const details = [
-      ...next.map((option) => snapshot.find((old) => old.group === option.group && old.choice === option.choice) ?? option),
-      ...snapshot.filter((option) => !originalGroups.has(option.group)),
+      ...next.map((option) => ({
+        ...option,
+        price: snapshot.find((old) => old.groupId === option.groupId && old.choice === option.choice)?.price ?? option.price,
+      })),
+      ...snapshot.filter((option) => !originalGroups.has(option.groupId)),
     ];
     const extra = details.reduce((sum, option) => sum + option.price, 0);
     return { itemPrice: base + extra, optionExtra: extra, optionPriceDetails: details };
@@ -128,5 +137,5 @@ export function repriceEdit(
 }
 
 /** Teks opsi dropdown dashboard. " — " memisahkan harga yang ditaruh SelectEnhance di kanan. */
-export const optionLabel = (g: MenuOptionGroup, c: string) =>
-  `${c}${g.soldOut?.includes(c) ? " (habis)" : ""}${g.extra?.[c] ? ` — +${rupiah(g.extra[c])}` : ""}`;
+export const optionLabel = (g: MenuOptionGroup, c: string, price: number | null | undefined = g.extra?.[c]) =>
+  `${c}${g.soldOut?.includes(c) ? " (habis)" : ""}${price ? ` — +${rupiah(price)}` : ""}`;

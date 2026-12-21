@@ -3,6 +3,7 @@ import { integer, primaryKey, real, sqliteTable, text, index, uniqueIndex } from
 
 /** Grup pilihan untuk sebuah menu, mis. { name: "Penyajian", choices: ["Hot", "Iced"] }. */
 export type MenuOptionGroup = {
+  groupId?: string;
   name: string;
   choices: string[];
   /** Tambahan harga per pilihan dalam rupiah. */
@@ -11,7 +12,7 @@ export type MenuOptionGroup = {
   soldOut?: string[];
 };
 
-export type OptionPriceDetail = { group: string; choice: string; price: number };
+export type OptionPriceDetail = { groupId: string; group: string; choice: string; price: number };
 
 const createdAt = () =>
   integer("created_at", { mode: "timestamp" })

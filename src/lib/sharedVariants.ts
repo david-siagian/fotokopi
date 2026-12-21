@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { MenuOptionGroup } from "../db/schema";
+import { withLocalOptionIds } from "./menuOptions";
 
 export const SHARED_VARIANTS_SETTING = "shared_menu_variants";
 export const SHARED_GROUPS = ["espresso", "sugar", "milk"] as const;
@@ -185,19 +186,20 @@ export function seedSharedVariants(menus: readonly VariantMenu[]): SharedVariant
 
 export function sharedOptions<T extends { id: number; options: MenuOptionGroup[] }>(menu: T, config?: SharedVariants): MenuOptionGroup[] {
   const assigned = config?.menus[menu.id];
-  if (!config || !assigned) return menu.options;
+  const localOptions = withLocalOptionIds(menu.options);
+  if (!config || !assigned) return localOptions;
 
-  function resolve(key: SharedGroupKey, assignment: SharedAssignment): MenuOptionGroup[] {
+  function resolve(key: SharedGroupKey, assignment: SharedAssignment, groupId = `shared:${key}`): MenuOptionGroup[] {
     if (!config || !assignment.enabled) return [];
     const selected = assignment.choices.map((index) => config.groups[key][index]).filter(Boolean);
     const extra = Object.fromEntries(selected.filter((choice) => choice.price > 0).map((choice) => [choice.name, choice.price]));
-    return [{ name: SHARED_GROUP_NAMES[key], choices: selected.map((choice) => choice.name), ...(Object.keys(extra).length ? { extra } : {}) }];
+    return [{ groupId, name: SHARED_GROUP_NAMES[key], choices: selected.map((choice) => choice.name), ...(Object.keys(extra).length ? { extra } : {}) }];
   }
 
-  const options = menu.options.flatMap((local) => {
+  const options = localOptions.flatMap((local) => {
     const key = sharedGroupKey(local.name);
     const assignment = key && assigned[key];
-    return key && assignment && assignment.source === local.name ? resolve(key, assignment) : [local];
+    return key && assignment && assignment.source === local.name ? resolve(key, assignment, local.groupId) : [local];
   });
   for (const key of SHARED_GROUPS) {
     const assignment = assigned[key];
