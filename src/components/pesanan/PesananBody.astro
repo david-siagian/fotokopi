@@ -86,7 +86,7 @@ const editData = {
           optionPriceDetails: r.optionPriceDetails,
           // Item lama yang sudah nonaktif tidak ada di menu aktif: varian dibiarkan seperti semula.
           options: (r.menuItemId !== null ? menu.find((m) => m.id === r.menuItemId)?.options : undefined) ?? [],
-          addonIds: r.addons.map((a) => a.id).filter((n): n is number => n !== null),
+          addons: r.addons,
         })),
       },
     ]),

@@ -6,8 +6,10 @@ import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type Store
 import { sharedVariantsQuery } from "./sharedVariants";
 import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
 
+export type SavedSaleAddon = { saleAddonId: number; id: number | null; name: string; price: number };
+
 export type SaleRow = typeof sales.$inferSelect & {
-  addons: { id: number | null; name: string; price: number }[];
+  addons: SavedSaleAddon[];
   addonsTotal: number;
   /** (harga item + add on) × qty */
   total: number;
@@ -34,17 +36,17 @@ async function salesWhere(db: Db, where: ReturnType<typeof and>): Promise<SaleRo
   const [rows, addonRows] = await db.batch([
     db.select().from(sales).where(where).orderBy(asc(sales.saleDate), asc(sales.createdAt), asc(sales.id)),
     db
-      .select({ saleId: saleAddons.saleId, id: saleAddons.addonId, name: saleAddons.addonName, price: saleAddons.addonPrice })
+      .select({ saleId: saleAddons.saleId, saleAddonId: saleAddons.id, id: saleAddons.addonId, name: saleAddons.addonName, price: saleAddons.addonPrice })
       .from(saleAddons)
       .innerJoin(sales, eq(sales.id, saleAddons.saleId))
       .where(where),
   ]);
 
-  const bySale = new Map<number, { id: number | null; name: string; price: number }[]>();
-  for (const a of addonRows) {
-    const list = bySale.get(a.saleId) ?? [];
-    list.push({ id: a.id, name: a.name, price: a.price });
-    bySale.set(a.saleId, list);
+  const bySale = new Map<number, SavedSaleAddon[]>();
+  for (const { saleId, ...addon } of addonRows) {
+    const list = bySale.get(saleId) ?? [];
+    list.push(addon);
+    bySale.set(saleId, list);
   }
 
   return rows.map((s) => {
