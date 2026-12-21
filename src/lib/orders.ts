@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Db } from "../db/client";
 import { getOrderSubmitContext } from "../db/queries";
 import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
-import { shiftDate, todayWIB } from "./format";
+import { rupiah, shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { optionError, optionExtra } from "./menuOptions";
 
@@ -40,7 +40,9 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
   const lines: Line[] = [];
   let error: string | null = parsed.success ? null : firstIssue(parsed.error);
 
-  const indices = [...new Set([...form.keys()].map((k) => /^item_(\d+)$/.exec(k)?.[1]).filter((v): v is string => !!v))].slice(0, 20);
+  const indices = [...new Set([...form.keys()].map((k) => /^item_(\d+)$/.exec(k)?.[1]).filter((v): v is string => !!v))];
+  if (indices.length > 20) return { type: "error", message: "Maksimal 20 racikan berbeda dalam satu pesanan." };
+  let menuWithChangedAddons: string | undefined;
   for (const n of indices) {
     if (error) break;
     const item = menu.find((m) => String(m.id) === String(form.get(`item_${n}`)));
@@ -48,8 +50,8 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
       error = "Menu tidak ditemukan atau sudah tidak tersedia.";
       break;
     }
-    const qty = Math.floor(Number(form.get(`qty_${n}`) || 1));
-    if (!Number.isFinite(qty) || qty < 1 || qty > 50) {
+    const qty = Number(form.get(`qty_${n}`) || 1);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 50) {
       error = `Jumlah ${item.name} harus 1–50.`;
       break;
     }
@@ -57,12 +59,8 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
     error = optionError(item, chosen);
     if (error) break;
     const ids = new Set(form.getAll(`addon_${n}`).map(String));
-    const chosenAddons = addonList.filter((a) => ids.has(String(a.id)));
-    const badAddon = chosenAddons.find((a) => !item.addonIds.includes(a.id));
-    if (badAddon) {
-      error = `Add on "${badAddon.name}" tidak tersedia untuk ${item.name}.`;
-      break;
-    }
+    const chosenAddons = addonList.filter((a) => ids.has(String(a.id)) && item.addonIds.includes(a.id));
+    if (chosenAddons.length !== ids.size) menuWithChangedAddons ??= item.name;
     lines.push({
       item,
       qty,
@@ -82,6 +80,17 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
   }
 
   if (error || !parsed.success) return { type: "error", message: error ?? "Input tidak valid" };
+
+  const amount = lines.reduce((s, l) => s + (l.item.price + l.extra + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
+  const quoted = form.get("quoted_total");
+  const matchesQuote = typeof quoted === "string" && /^\d+$/.test(quoted) && Number(quoted) === amount;
+  if (menuWithChangedAddons || !matchesQuote) {
+    const total = rupiah(amount);
+    const message = menuWithChangedAddons
+      ? `Ada tambahan yang sudah tidak tersedia untuk ${menuWithChangedAddons}. Periksa isi keranjang dan total terbaru (${total}) sebelum mengirim ulang.`
+      : `Periksa total terbaru (${total}) sebelum mengirim ulang pesanan.`;
+    return { type: "error", message, reviewCart: true };
+  }
 
   // Tulis seluruh item, add-on, dan pengecekan kuota dalam 1 batch (1 transaksi SQLite atomik).
   const stmts: ReturnType<Db["$client"]["prepare"]>[] = [];
@@ -137,7 +146,6 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
     throw e;
   }
 
-  const amount = lines.reduce((s, l) => s + (l.item.price + l.extra + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
   const summary = lines.map(
     (l) => `${l.qty}× ${l.item.name}${l.variant ? ` (${l.variant})` : ""}${l.addons.length ? ` + ${l.addons.map((a) => a.name).join(", ")}` : ""}`,
   );
