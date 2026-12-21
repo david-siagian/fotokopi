@@ -33,8 +33,6 @@ export const sharedChoiceSchema = z.object({
 
 export const iceModeSchema = z.enum(["direct", "iced"]);
 
-type SharedChoice = z.infer<typeof sharedChoiceSchema>;
-
 /** Baca form Nama & harga satu grup varian. Kesalahan menyebut baris (choice_name/choice_price + urutan). */
 export function readSharedChoices(
   names: (FormDataEntryValue | string)[], prices: (FormDataEntryValue | string)[], expected: number,
