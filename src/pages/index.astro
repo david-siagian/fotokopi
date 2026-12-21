@@ -7,7 +7,7 @@ import { getPublicOrderPageData, groupOrders } from "../db/queries";
 import { handleOrderForm } from "../lib/orders";
 import { notifyAdmins } from "../lib/pushNotify";
 import { dateState, ORDER_DAYS_AHEAD, orderDateInRange, orderDateLabel, resolveOrderDate } from "../lib/orderHours";
-import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
+import { rupiah, shiftDate, todayWIB } from "../lib/format";
 import { setFlash, takeFlash } from "../lib/flash";
 import { isSoldOut, startingPrice } from "../lib/menuOptions";
 import { qrisSvg } from "../lib/qris";
@@ -896,7 +896,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     laterDates.hidden = !open;
     laterToggle.setAttribute("aria-expanded", String(open));
   }
-  laterToggle.addEventListener("click", () => showLaterDates(laterDates.hidden));
+  laterToggle.addEventListener("click", () => showLaterDates(laterDates.hasAttribute("hidden")));
 
   function setDay(d: string) {
     DAY = d;
