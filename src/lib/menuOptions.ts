@@ -25,10 +25,12 @@ const optionGroupId = (group: MenuOptionGroup, index: number) => group.groupId ?
 export const withLocalOptionIds = (groups: MenuOptionGroup[]) =>
   groups.map((group, i) => ({ ...group, groupId: optionGroupId(group, i) }));
 
+const optionPriceDetail = (group: MenuOptionGroup, index: number, choice: string): OptionPriceDetail => ({
+  groupId: optionGroupId(group, index), group: group.name, choice, price: group.extra?.[choice] ?? 0,
+});
+
 export const optionPriceDetails = (options: MenuOptionGroup[], chosen: string[]): OptionPriceDetail[] =>
-  options.flatMap((group, i) => chosen[i] && optionApplies(group, chosen) ? [{
-    groupId: optionGroupId(group, i), group: group.name, choice: chosen[i], price: group.extra?.[chosen[i]] ?? 0,
-  }] : []);
+  options.flatMap((group, i) => chosen[i] && optionApplies(group, chosen) ? [optionPriceDetail(group, i, chosen[i])] : []);
 
 /** Pilihan bawaan: yang tambahan harganya paling kecil, supaya beans premium tidak terpilih tanpa sengaja. */
 export const defaultChoice = (g: MenuOptionGroup) =>
@@ -85,15 +87,13 @@ export function alignOptionChoices(groups: MenuOptionGroup[], choices: string[])
 
 type SavedVariant = { variant: string | null; optionPriceDetails?: OptionPriceDetail[] | null };
 
-export function savedVariantChoices(variant: string | null, groups: MenuOptionGroup[], details?: OptionPriceDetail[] | null): string[] {
-  if (details) return applicableChoices(groups, groups.map((group, i) =>
-    details.find((option) => option.groupId === optionGroupId(group, i))?.choice ?? ""));
-  const parts = variant ? variant.split(" · ") : [];
-  const hasChoice = (group: MenuOptionGroup, choice: string) => group.choices.includes(choice) || group.soldOut?.includes(choice);
+const hasChoice = (group: MenuOptionGroup, choice: string) => group.choices.includes(choice) || group.soldOut?.includes(choice);
+
+function matchLegacyChoices(parts: string[], groups: MenuOptionGroup[]): string[] {
   const withoutConditional = groups.filter((group) => !group.requires);
   const canPlaceOldBeans = withoutConditional.length < groups.length && parts.length === withoutConditional.length &&
     withoutConditional.every((group, index) => group.name === BEANS_GROUP || hasChoice(group, parts[index]));
-  const choices = groups.map((group, i) => {
+  return groups.map((group, i) => {
     const positional = parts.length === groups.length ? parts[i] : undefined;
     if (positional !== undefined && hasChoice(group, positional)) return positional;
     const matches = parts.filter((choice) => hasChoice(group, choice) && groups.filter((other) => hasChoice(other, choice)).length === 1);
@@ -104,6 +104,12 @@ export function savedVariantChoices(variant: string | null, groups: MenuOptionGr
     }
     return "";
   });
+}
+
+export function savedVariantChoices(variant: string | null, groups: MenuOptionGroup[], details?: OptionPriceDetail[] | null): string[] {
+  const choices = details
+    ? groups.map((group, i) => details.find((option) => option.groupId === optionGroupId(group, i))?.choice ?? "")
+    : matchLegacyChoices(variant ? variant.split(" · ") : [], groups);
   return applicableChoices(groups, choices);
 }
 
@@ -123,6 +129,30 @@ export type SalePrice = { itemPrice: number; optionExtra: number; optionPriceDet
 
 type PriceEdit = SalePrice | { needsConfirmation: true } | null;
 
+function hiddenLegacyOptions(groups: MenuOptionGroup[], legacy: string[], saved: string[]) {
+  return legacy.flatMap((choice, index) => {
+    const group = groups[index];
+    const parent = group.requires?.index;
+    return parent !== undefined && !optionApplies(group, saved) && choice && hasChoice(group, choice)
+      ? [{ parent, detail: optionPriceDetail(group, index, choice) }]
+      : [];
+  });
+}
+
+export function editedSaleVariant(
+  row: PricedRow, item: { options: MenuOptionGroup[] }, chosen: string[], saved: string[], price: SalePrice | null,
+): string | null {
+  if (!price) return editedVariant(row.variant, chosen, saved, row.optionPriceDetails);
+  if (price.optionPriceDetails) return price.optionPriceDetails.map((detail) => detail.choice).join(" · ") || null;
+
+  const legacy = matchLegacyChoices(row.variant?.split(" · ") ?? [], item.options);
+  // Opsi yang sekarang tersembunyi tetap menjadi bagian riwayat jika penyajian tidak berubah.
+  const retained = hiddenLegacyOptions(item.options, legacy, saved)
+    .filter(({ parent }) => saved[parent] === chosen[parent])
+    .map(({ detail }) => detail.choice);
+  return [...chosen.filter(Boolean), ...retained].join(" · ") || null;
+}
+
 export function newSalePrice(item: { price: number; options: MenuOptionGroup[] }, chosen: string[]): SalePrice {
   const details = optionPriceDetails(item.options, chosen);
   const extra = details.reduce((sum, option) => sum + option.price, 0);
@@ -141,17 +171,22 @@ export function repriceEdit(
 ): PriceEdit {
   if (item.id !== row.menuItemId) return newSalePrice(item, chosen);
   chosen = applicableChoices(item.options, chosen);
-  const previous = savedVariantChoices(row.variant, item.options, row.optionPriceDetails);
+  const recorded = !row.optionPriceDetails && row.variant ? row.variant.split(" · ") : [];
+  const legacyChoices = row.optionPriceDetails ? [] : matchLegacyChoices(recorded, item.options);
+  const previous = row.optionPriceDetails
+    ? savedVariantChoices(row.variant, item.options, row.optionPriceDetails)
+    : applicableChoices(item.options, legacyChoices);
   if (chosen.every((choice, i) => choice === previous[i])) return null;
 
   const base = minimumEditedPrice(row);
-  const known = optionPriceDetails(item.options, previous);
-  const recorded = row.variant?.split(" · ").length ?? 0;
-  const complete = known.length === recorded && item.options.every((group, i) =>
-    !previous[i] || group.choices.includes(previous[i]) || group.soldOut?.includes(previous[i]));
+  const hidden = hiddenLegacyOptions(item.options, legacyChoices, previous);
+  const known = [...optionPriceDetails(item.options, previous), ...hidden.map(({ detail }) => detail)];
+  const complete = known.length === recorded.length && item.options.every((group, i) =>
+    !previous[i] || hasChoice(group, previous[i]));
   // Riwayat lama: rincian bisa ditebak bila satu pilihan, semua gratis, atau harga katalog belum berubah.
   const knownExtra = known.reduce((sum, option) => sum + option.price, 0);
-  const snapshot = row.optionPriceDetails ?? (complete && knownExtra === row.optionExtra
+  // Kecocokan total katalog tidak membuktikan pembagian biaya dengan opsi lama yang tersembunyi.
+  const snapshot = row.optionPriceDetails ?? (complete && !hidden.length && knownExtra === row.optionExtra
     ? known
     : complete && (row.optionExtra === 0 || known.length === 1) ? known.map((option) => ({ ...option, price: row.optionExtra })) : null);
   const next = optionPriceDetails(item.options, chosen);
@@ -174,11 +209,13 @@ export function repriceEdit(
     return { itemPrice: base + extra, optionExtra: extra, optionPriceDetails: details };
   }
 
+  // Mengganti penyajian bisa membuang harga opsi lama yang tidak terlihat di form.
+  const replacesHiddenChoice = hidden.some(({ parent }) => previous[parent] !== chosen[parent]);
   // Hanya pilihan gratis yang diganti: total tambahan lama tetap berlaku.
   const free = (group: MenuOptionGroup, choice: string) => !choice || (group.choices.includes(choice) && !group.extra?.[choice]);
-  if (item.options.every((group, i) => chosen[i] === previous[i] || (free(group, previous[i]) && free(group, chosen[i])))) return null;
+  if (!replacesHiddenChoice && item.options.every((group, i) => chosen[i] === previous[i] || (free(group, previous[i]) && free(group, chosen[i])))) return null;
 
-  if (complete && previous.every((choice, i) => !choice || choice === chosen[i])) {
+  if (!replacesHiddenChoice && complete && previous.every((choice, i) => !choice || choice === chosen[i])) {
     const extra = row.optionExtra + item.options.reduce((sum, group, i) => sum + (previous[i] ? 0 : group.extra?.[chosen[i]] ?? 0), 0);
     return extra === row.optionExtra ? null : { itemPrice: base + extra, optionExtra: extra, optionPriceDetails: null };
   }

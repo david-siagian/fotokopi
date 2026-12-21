@@ -5,7 +5,7 @@ import { addons, menuItems, saleAddons, sales } from "../db/schema";
 import { isIsoDate, rupiah, shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { getMenuAddonMap, withBeans } from "../db/queries";
-import { applicableChoices, editedVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
+import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
 
 const SaleInput = z.object({
   buyerName: z.string().trim().min(1, "Nama pembeli wajib diisi").max(80),
@@ -113,7 +113,7 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
     if (result && "needsConfirmation" in result) {
       return { ...fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(current.itemPrice)} tanpa add-on.`), redirectDate };
     }
-    variant = editedVariant(changed || result?.optionPriceDetails === null ? null : current.variant, chosen, saved, changed ? null : current.optionPriceDetails);
+    variant = editedSaleVariant(current, item, chosen, saved, result);
     price = result;
   } else if (changed) {
     variant = null;

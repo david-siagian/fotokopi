@@ -18,7 +18,7 @@ registerHooks({
 
 const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { dayState, orderState } = await import("../src/lib/orderHours.ts");
-const { defaultChoice, editedVariant, hasSubmittedOptionFields, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
+const { defaultChoice, editedSaleVariant, editedVariant, hasSubmittedOptionFields, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
 
 test("staff edit detects submitted options when Ice Level at index zero is omitted", () => {
   const groups = [
@@ -197,6 +197,81 @@ test("legacy orders keep their price when only free options change", () => {
       { groupId: "local:1:Beans", group: "Beans", choice: "Standar", price: 0 },
     ],
   });
+});
+
+const americanoWithConditionalIce = {
+  id: 1,
+  price: 15000,
+  options: [
+    { name: "Penyajian", choices: ["Hot", "Iced"] },
+    { name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } },
+    { name: "Ice Level", choices: ["Normal Ice", "Less Ice"], extra: { "Less Ice": 1500 }, requires: { index: 0, choice: "Iced" } },
+  ],
+};
+
+test("legacy Hot orders keep their hidden Ice Level when repricing Espresso", () => {
+  const item = americanoWithConditionalIce;
+  const chosen = ["Hot", "+1 Shot", ""];
+  const row = { menuItemId: item.id, variant: "Hot · Normal Shot · Normal Ice", itemPrice: 15000, optionExtra: 0, optionPriceDetails: null };
+  const result = repriceEdit(row, item, chosen);
+  assert.equal(result?.itemPrice, 22000);
+  assert.equal(result.optionExtra, 7000);
+  assert.equal(result.optionPriceDetails.find((detail) => detail.choice === "Normal Ice")?.price, 0);
+  const saved = savedVariantChoices(row.variant, item.options);
+  assert.equal(editedVariant(row.variant, chosen, saved), "Hot · +1 Shot · Normal Ice");
+  assert.equal(editedSaleVariant(row, item, chosen, saved, result), "Hot · +1 Shot · Normal Ice");
+});
+
+test("legacy paid hidden Ice Level retains its label when the historic subtotal needs confirmation", () => {
+  const item = {
+    ...americanoWithConditionalIce,
+    options: americanoWithConditionalIce.options.map((group) => group.name === "Ice Level" ? { ...group, extra: { "Less Ice": 500 } }
+      : group.name === "Espresso" ? { ...group, extra: { "Normal Shot": 1000, "+1 Shot": 7000 } } : group),
+  };
+  const row = { menuItemId: item.id, variant: "Hot · Normal Shot · Less Ice", itemPrice: 16500, optionExtra: 1500, optionPriceDetails: null };
+  const chosen = ["Hot", "+1 Shot", ""];
+  const saved = savedVariantChoices(row.variant, item.options);
+  assert.deepEqual(repriceEdit(row, item, chosen), { needsConfirmation: true });
+  const confirmed = repriceEdit(row, item, chosen, "23500");
+  assert.deepEqual(confirmed, { itemPrice: 23500, optionExtra: 8500, optionPriceDetails: null });
+  const hotVariant = editedSaleVariant(row, item, chosen, saved, confirmed);
+  assert.equal(hotVariant, "Hot · +1 Shot · Less Ice");
+
+  const hot = { ...row, ...confirmed, variant: hotVariant };
+  const iced = ["Iced", "+1 Shot", "Normal Ice"];
+  assert.deepEqual(repriceEdit(hot, item, iced), { needsConfirmation: true });
+  const confirmedIced = repriceEdit(hot, item, iced, "22000");
+  assert.equal(confirmedIced.itemPrice, 22000);
+  const hotChoices = savedVariantChoices(hot.variant, item.options);
+  assert.equal(editedSaleVariant(hot, item, iced, hotChoices, confirmedIced), "Iced · +1 Shot · Normal Ice");
+});
+
+test("changing a repriced Hot order to Iced saves only the new Ice Level choice", () => {
+  const item = americanoWithConditionalIce;
+  const legacy = { menuItemId: item.id, variant: "Hot · Normal Shot · Normal Ice", itemPrice: 15000, optionExtra: 0, optionPriceDetails: null };
+  const hotChoice = ["Hot", "+1 Shot", ""];
+  const hotPrice = repriceEdit(legacy, item, hotChoice);
+  const hotVariant = editedSaleVariant(legacy, item, hotChoice, savedVariantChoices(legacy.variant, item.options), hotPrice);
+  const hot = { menuItemId: item.id, variant: hotVariant, ...hotPrice };
+  const icedChoice = ["Iced", "+1 Shot", "Less Ice"];
+  const icedPrice = repriceEdit(hot, item, icedChoice);
+  assert.equal(icedPrice.itemPrice, 23500);
+  const old = savedVariantChoices(hot.variant, item.options, hot.optionPriceDetails);
+  assert.equal(editedSaleVariant(hot, item, icedChoice, old, icedPrice), "Iced · +1 Shot · Less Ice");
+});
+
+test("legacy options unknown to the catalog still require price confirmation with conditional Ice Level", () => {
+  const item = {
+    ...americanoWithConditionalIce,
+    options: [...americanoWithConditionalIce.options, { name: "Beans", choices: ["Standar"] }],
+  };
+  const row = {
+    menuItemId: item.id, variant: "Hot · Normal Shot · Normal Ice · Former Beans", itemPrice: 25000,
+    optionExtra: 10000, optionPriceDetails: null,
+  };
+  assert.deepEqual(repriceEdit(row, item, ["Hot", "+1 Shot", "", "Standar"]), { needsConfirmation: true });
+  assert.deepEqual(repriceEdit({ ...row, variant: "Hot · Normal Shot · Former Ice · Standar" }, item, ["Hot", "+1 Shot", "", "Standar"]),
+    { needsConfirmation: true });
 });
 
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {

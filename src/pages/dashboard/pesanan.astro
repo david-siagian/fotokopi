@@ -9,7 +9,7 @@ import PesananBody from "../../components/pesanan/PesananBody.astro";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
-import { applicableChoices, editedVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
+import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
 import { addonsToDrop } from "../../lib/editAddons";
 
 const db = getDb();
@@ -123,7 +123,7 @@ if (Astro.request.method === "POST") {
         if (result && "needsConfirmation" in result) {
           return fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(r.itemPrice)} tanpa add-on.`);
         }
-        variant = editedVariant(swap || result?.optionPriceDetails === null ? null : r.variant, chosen, saved, swap ? null : r.optionPriceDetails);
+        variant = editedSaleVariant(r, item, chosen, saved, result);
         price = result;
       }
       const allowed = (item ? addonMap.get(item.id) : undefined) ?? new Set<number>();
