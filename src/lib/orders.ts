@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Db } from "../db/client";
 import { getOrderSubmitContext } from "../db/queries";
 import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
-import { rupiah, shiftDate, todayWIB } from "./format";
+import { shiftDate, todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { optionError, optionExtra } from "./menuOptions";
 
@@ -38,6 +38,7 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
 
   type Line = { item: (typeof menu)[number]; qty: number; variant: string | null; extra: number; addons: typeof addonList };
   const lines: Line[] = [];
+  const qtyByRecipe = new Map<string, { name: string; qty: number }>();
   let error: string | null = parsed.success ? null : firstIssue(parsed.error);
 
   const indices = [...new Set([...form.keys()].map((k) => /^item_(\d+)$/.exec(k)?.[1]).filter((v): v is string => !!v))];
@@ -61,6 +62,8 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
     const ids = new Set(form.getAll(`addon_${n}`).map(String));
     const chosenAddons = addonList.filter((a) => ids.has(String(a.id)) && item.addonIds.includes(a.id));
     if (chosenAddons.length !== ids.size) menuWithChangedAddons ??= item.name;
+    const recipe = JSON.stringify([item.id, chosen, chosenAddons.map((a) => a.id).sort((a, b) => a - b)]);
+    qtyByRecipe.set(recipe, { name: item.name, qty: (qtyByRecipe.get(recipe)?.qty ?? 0) + qty });
     lines.push({
       item,
       qty,
@@ -85,11 +88,14 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
   const quoted = form.get("quoted_total");
   const matchesQuote = typeof quoted === "string" && /^\d+$/.test(quoted) && Number(quoted) === amount;
   if (menuWithChangedAddons || !matchesQuote) {
-    const total = rupiah(amount);
     const message = menuWithChangedAddons
-      ? `Ada tambahan yang sudah tidak tersedia untuk ${menuWithChangedAddons}. Periksa isi keranjang dan total terbaru (${total}) sebelum mengirim ulang.`
-      : `Periksa total terbaru (${total}) sebelum mengirim ulang pesanan.`;
+      ? `Ada tambahan yang sudah tidak tersedia untuk ${menuWithChangedAddons}. Periksa isi keranjang dan totalnya sebelum mengirim ulang.`
+      : "Harga pesanan perlu dikonfirmasi lagi. Periksa total yang tertera sebelum mengirim.";
     return { type: "error", message, reviewCart: true };
+  }
+  const oversized = [...qtyByRecipe.values()].find((recipe) => recipe.qty > 50);
+  if (oversized) {
+    return { type: "error", message: `Maksimal 50 gelas untuk racikan ${oversized.name} yang sama. Kurangi jumlahnya.`, reviewCart: true };
   }
 
   // Tulis seluruh item, add-on, dan pengecekan kuota dalam 1 batch (1 transaksi SQLite atomik).

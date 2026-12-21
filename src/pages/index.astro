@@ -632,7 +632,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     return { ...line, opts, addons, notices: [...notices] };
   }
 
-  const key = (l: Line) => `${l.id}|${l.opts.join("|")}|${[...l.addons].sort().join(",")}`;
+  const key = (l: Line) => JSON.stringify([l.id, l.opts, [...l.addons].sort((a, b) => a - b)]);
   const detail = (l: Line) => [...l.opts, ...l.addons.map((a) => addonById(a)?.name ?? "")].filter(Boolean).join(" · ");
 
   // Pencarian nama hanya menyaring daftar publik yang sudah ditampilkan.
@@ -678,7 +678,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   // ---------- Keranjang (disimpan di sessionStorage agar tidak hilang saat validasi gagal) ----------
   let cart: Line[] = [];
   let cartReview = cat.cartReview ?? "";
-  let cartLimit = "";
   // Keranjang milik satu hari saja: bila hari halaman berbeda dengan hari keranjang, kosongkan.
   const cartDay = sessionStorage.getItem(CART_DAY_KEY);
   if (cartDay && cartDay !== DAY) sessionStorage.removeItem(CART_KEY);
@@ -697,9 +696,14 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   };
 
   const quantityLimit = `Maksimal ${MAX_QTY} gelas untuk satu racikan.`;
+  const matchingQty = (line: Line, except?: number | null) => {
+    const recipe = key(line);
+    return cart.reduce((qty, candidate, i) => i !== except && key(candidate) === recipe ? qty + candidate.qty : qty, 0);
+  };
+  const isBlocked = (line: Line) => problem(line) !== null || matchingQty(line) > MAX_QTY;
   function addLine(line: Line, source: number | null): string | null {
     const same = cart.find((c, index) => index !== source && key(c) === key(line));
-    if ((same?.qty ?? 0) + line.qty > MAX_QTY) return quantityLimit;
+    if (matchingQty(line, source) + line.qty > MAX_QTY) return quantityLimit;
     if (source === null && !same && cart.length >= MAX_LINES) return `Maksimal ${MAX_LINES} racikan berbeda dalam satu pesanan.`;
     if (same) {
       same.qty += line.qty;
@@ -738,7 +742,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     $("cart-count").textContent = String(count);
     tween($("cart-total"), total);
     $("sheet-total").textContent = rp.format(total);
-    $("cart-review").textContent = [cartReview, cartLimit].filter(Boolean).join(" ");
+    $("cart-review").textContent = cartReview;
     $("submit-label").textContent = cartReview || cart.some((l) => l.notices?.length) ? "Setujui dan kirim" : "Kirim pesanan";
     bar.toggleAttribute("data-show", count > 0);
     if (bump) {
@@ -772,15 +776,22 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       .map((l, i) => {
         const m = itemById(l.id)!;
         const d = detail(l);
+        const oversized = matchingQty(l) > MAX_QTY;
         const warn = problem(l);
+        const notices = l.notices ?? [];
         return `<li class="flex items-center gap-3 py-4" data-i="${i}">
-          <button type="button" data-edit class="min-w-0 flex-1 text-left" aria-label="Ubah ${esc(m.name)}">
+          <div class="min-w-0 flex-1">
+          <button type="button" data-edit class="block w-full text-left" aria-label="Ubah ${esc(m.name)}"${warn || oversized || notices.length ? ` aria-describedby="cart-line-note-${i}"` : ""}>
             <span class="block font-semibold leading-snug">${esc(m.name)}</span>
             ${d ? `<span class="mt-0.5 block text-sm text-stone-500">${esc(d)}</span>` : ""}
-            ${warn ? `<span class="mt-1.5 flex items-start gap-1.5 rounded-xl bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-700"><span aria-hidden="true">!</span>${esc(warn)}</span>` : ""}
-            ${(l.notices ?? []).map((notice) => `<span class="mt-1 block text-sm text-stone-600">${esc(notice)}</span>`).join("")}
             <span class="mt-1 block text-sm font-semibold text-maroon-700 tabular-nums">${rp.format(unit(l) * l.qty)}</span>
           </button>
+          <div id="cart-line-note-${i}">
+            ${warn ? `<p class="mt-1 text-sm font-medium text-red-700">${esc(warn)}</p>` : ""}
+            ${notices.map((notice) => `<p class="mt-1 text-sm text-stone-600">${esc(notice)}</p>`).join("")}
+            <p class="mt-1 text-sm font-medium text-red-700 empty:hidden" data-line-limit role="status">${oversized ? quantityLimit + " Kurangi jumlahnya." : ""}</p>
+          </div>
+          </div>
           <div class="flex shrink-0 items-center rounded-full bg-stone-100 p-1">
             <button type="button" data-line-step="-1" class="grid size-9 place-items-center rounded-full transition hover:bg-white active:scale-90" aria-label="${l.qty === 1 ? "Hapus" : "Kurangi"} ${esc(m.name)}">
               ${l.qty === 1 ? TRASH : "−"}
@@ -791,9 +802,10 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </li>`;
       })
       .join("");
-    const blocked = cart.some((l) => problem(l));
+    const blocked = cart.some(isBlocked);
     $<HTMLButtonElement>("submit").disabled = blocked;
     $("cart-blocked").hidden = !blocked;
+    $("cart-blocked").textContent = "Periksa item yang ditandai sebelum mengirim pesanan.";
     if (!cart.length && cartSheet.open) closeSheet(cartSheet);
   }
 
@@ -863,6 +875,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   );
   $("switch-ok").addEventListener("click", () => {
     cart = [];
+    cartReview = "";
     sessionStorage.removeItem(CART_KEY);
     closeSheet(switchSheet, () => setDay(switchTo));
   });
@@ -982,7 +995,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       $("is-required").textContent = `${limit} ${fromCart ? "Perubahan belum disimpan." : "Gelas belum ditambahkan."}`;
       return;
     }
-    cartLimit = "";
     navigator.vibrate?.(10);
     closeSheet(itemSheet, () => {
       if (fromCart) cartSheet.showModal();
@@ -1017,12 +1029,10 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     const step = t.closest<HTMLElement>("[data-line-step]");
     if (step) {
       const qty = cart[i].qty + Number(step.dataset.lineStep);
-      if (qty > MAX_QTY) {
-        cartLimit = quantityLimit;
-        $("cart-review").textContent = [cartReview, cartLimit].filter(Boolean).join(" ");
+      if (qty > cart[i].qty && matchingQty(cart[i], i) + qty > MAX_QTY) {
+        li.querySelector("[data-line-limit]")!.textContent = quantityLimit;
         return;
       }
-      cartLimit = "";
       cart[i].qty = qty;
       if (cart[i].qty < 1) cart.splice(i, 1);
       render();
@@ -1038,7 +1048,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const orderForm = $<HTMLFormElement>("order-form");
   orderForm.addEventListener("submit", (e) => {
-    if (!cart.length || cart.some((l) => problem(l))) {
+    if (!cart.length || cart.some(isBlocked)) {
       e.preventDefault();
       return;
     }
