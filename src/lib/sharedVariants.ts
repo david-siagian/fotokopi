@@ -69,8 +69,42 @@ const legacyAddons: Partial<Record<SharedGroupKey, Record<number, string>>> = {
   milk: { 1: "oat milk", 2: "almond milk" },
 };
 
-export function sharedChoiceAddon(key: SharedGroupKey, choice: number): string | undefined {
-  return legacyAddons[key]?.[choice];
+type CatalogAddon = { id: number; name: string; isActive: boolean };
+type CatalogMenu = VariantMenu & { beanNames?: string[]; isActive: boolean };
+const addonName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+
+export function newAddonConflict(
+  before: { menu: CatalogMenu; addons: CatalogAddon[]; config?: SharedVariants },
+  after: { menu: CatalogMenu; addons: CatalogAddon[]; config?: SharedVariants },
+): CatalogAddon | undefined {
+  function conflicts({ menu, addons, config }: typeof before) {
+    if (!menu.isActive) return [];
+    const options = sharedOptions(menu, config);
+    const names = new Set(options.flatMap((group) => group.choices.map(addonName)));
+    const beanNames = new Set((menu.beanNames ?? []).map(addonName));
+    for (const key of SHARED_GROUPS) {
+      const assignment = config?.menus[menu.id]?.[key];
+      const legacy = legacyAddons[key];
+      if (assignment?.enabled) {
+        for (const index of assignment.choices) {
+          const equivalent = legacy?.[index];
+          if (equivalent) names.add(equivalent);
+        }
+      } else if (!assignment) {
+        const localNames = options.filter((group) => sharedGroupKey(group.name) === key).flatMap((group) => group.choices.map(addonName));
+        for (const [index, choice] of defaults[key].entries()) {
+          const equivalent = legacy?.[index];
+          if (equivalent && localNames.includes(addonName(choice.name))) names.add(equivalent);
+        }
+      }
+    }
+    return addons.filter((addon) => {
+      const name = addonName(addon.name);
+      return addon.isActive && (names.has(name) || beanNames.has(name.replace(/ \(untuk .+\)$/, "")));
+    });
+  }
+  const existing = new Set(conflicts(before).map((addon) => addon.id));
+  return conflicts(after).find((addon) => !existing.has(addon.id));
 }
 
 const isJosjis = (name: string) => name.trim().toLowerCase() === "es kopi josjis";

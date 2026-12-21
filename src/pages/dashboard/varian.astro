@@ -7,7 +7,7 @@ import { loadSharedVariants, saveSharedVariants } from "../../db/sharedVariants"
 import { setFlash, takeFlash } from "../../lib/flash";
 import { rupiah } from "../../lib/format";
 import {
-  getSharedAssignment, seedSharedVariants, sharedChoiceAddon, sharedChoiceSchema, SHARED_GROUP_NAMES, SHARED_GROUPS,
+  getSharedAssignment, newAddonConflict, seedSharedVariants, sharedChoiceSchema, SHARED_GROUP_NAMES, SHARED_GROUPS,
   type SharedAssignment, type SharedGroupKey,
 } from "../../lib/sharedVariants";
 
@@ -42,6 +42,7 @@ if (Astro.request.method === "POST") {
   if (form.get("revision") !== String(config.revision)) {
     return fail("Varian sudah diperbarui. Periksa pilihan terbaru sebelum menyimpan ulang.");
   }
+  const previous = structuredClone(config);
 
   if (priceView) {
     const names = form.getAll("choice_name");
@@ -66,8 +67,6 @@ if (Astro.request.method === "POST") {
     if (!submitted.length || new Set(submitted).size !== submitted.length ||
         submitted.some((id) => typeof id !== "string" || !valid.has(id)) ||
         [...enabled].some((id) => !submitted.includes(id))) return fail("Muat ulang halaman untuk melihat daftar menu terbaru.");
-    const activeAddons = key === "sugar" ? [] : await db.select({ menuId: menuAddons.menuItemId, name: addons.name })
-      .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true));
     const updates: { id: number; assignment: SharedAssignment }[] = [];
     for (const id of submitted) {
       const { menu, assignment } = valid.get(String(id))!;
@@ -78,16 +77,18 @@ if (Astro.request.method === "POST") {
       }
       const selected = [...new Set(indices.map(Number))];
       if (on && !selected.length) return fail(`Pilih minimal satu opsi ${groupName} untuk ${menu.name}, atau matikan grupnya.`);
-      const duplicate = on && activeAddons.find((addon) => addon.menuId === menu.id && selected.some((index) =>
-        (!assignment.enabled || !assignment.choices.includes(index)) &&
-        sharedChoiceAddon(key, index) === addon.name.trim().toLowerCase()
-      ));
-      if (duplicate) {
-        return fail("Lepas add-on " + duplicate.name + " dari " + menu.name + " di Ubah Menu sebelum mengaktifkan pilihan yang sama.");
-      }
       updates.push({ id: menu.id, assignment: { ...assignment, enabled: on, choices: on ? selected : assignment.choices } });
     }
     for (const { id, assignment } of updates) (config.menus[id] ??= {})[key] = assignment;
+  }
+  const links = await db.select({ menuId: menuAddons.menuItemId, id: addons.id, name: addons.name, isActive: addons.isActive })
+    .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true));
+  for (const menu of menus) {
+    const linked = links.filter((addon) => addon.menuId === menu.id);
+    const duplicate = newAddonConflict({ menu, addons: linked, config: previous }, { menu, addons: linked, config });
+    if (duplicate) {
+      return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} di Ubah Menu sebelum menawarkan pilihan yang sama.`);
+    }
   }
   if (!(await saveSharedVariants(db, stored.raw, config))) {
     return fail("Ada perubahan varian dari sesi lain. Periksa isian terbaru sebelum menyimpan ulang.");
