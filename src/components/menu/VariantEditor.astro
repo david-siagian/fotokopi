@@ -20,7 +20,7 @@ const { groups = [] } = Astro.props;
       <legend class="sr-only">Grup varian</legend>
       <input type="hidden" name="variant_group" data-variant-group-key />
       <input type="hidden" data-variant-group-id />
-      <div class="flex items-end gap-2">
+      <div class="flex items-end gap-2" data-error-after>
         <label class="min-w-0 flex-1">
           <span class="label">Nama grup</span>
           <input data-variant-group-name class="input" type="text" placeholder="Mis. Gula" required />
@@ -41,7 +41,7 @@ const { groups = [] } = Astro.props;
   </template>
 
   <template data-variant-choice-template>
-    <div data-variant-choice class="grid grid-cols-[minmax(0,1fr)_minmax(5rem,0.7fr)_2.75rem] items-center gap-1.5">
+    <div data-variant-choice data-error-after class="grid grid-cols-[minmax(0,1fr)_minmax(5rem,0.7fr)_2.75rem] items-center gap-1.5">
       <label class="min-w-0">
         <span class="sr-only">Nama pilihan</span>
         <input data-variant-choice-name class="input px-2.5" type="text" required />

@@ -1,54 +1,35 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { z } from "zod";
 import type { Db } from "../db/client";
 import { addons, menuItems, saleAddons, sales } from "../db/schema";
-import { isIsoDate, rupiah, shiftDate, todayWIB } from "./format";
-import { firstIssue, type Flash } from "./flash";
+import { rupiah } from "./format";
+import type { Flash } from "./flash";
+import type { FieldRef } from "./formErrors.ts";
+import { readSaleForm } from "./saleForm";
 import { getMenuAddonMap, withBeans } from "../db/queries";
-import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionError, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
+import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionErrorAt, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
 
-const SaleInput = z.object({
-  buyerName: z.string().trim().min(1, "Nama pembeli wajib diisi").max(80),
-  menuItemId: z.coerce.number().int().positive("Pilih item"),
-  qty: z.coerce.number().int().min(1, "Jumlah minimal 1").max(100),
-  notes: z.string().trim().max(200).optional(),
-  saleDate: z.string().refine((s) => isIsoDate(s) && s <= shiftDate(todayWIB(), 1), "Tanggal tidak valid"),
-  addonIds: z.array(z.coerce.number().int().positive()).max(20),
-  paid: z.boolean(),
-  ready: z.boolean(),
-});
+/**
+ * Hasil pemrosesan form: pesan flash (bila ada) dan tanggal tujuan redirect (bila berubah).
+ * Kesalahan isian membawa `at` (kolom yang salah); `stale`: data di halaman sudah usang, muat ulang.
+ */
+export type SaleResult = { flash: Flash | null; redirectDate?: string; at?: FieldRef; stale?: boolean };
 
-/** Hasil pemrosesan form: pesan flash (bila ada) dan tanggal tujuan redirect (bila berubah). */
-export type SaleResult = { flash: Flash | null; redirectDate?: string };
-
-const parseSaleForm = (form: FormData) =>
-  SaleInput.safeParse({
-    buyerName: form.get("buyer_name"),
-    menuItemId: form.get("menu_item_id"),
-    qty: form.get("qty") || 1,
-    notes: form.get("notes") || undefined,
-    saleDate: form.get("sale_date"),
-    addonIds: form.getAll("addon_ids"),
-    paid: form.get("paid") === "1",
-    ready: form.get("ready") === "1",
-  });
-
-const fail = (message: string): SaleResult => ({ flash: { type: "error", message } });
+const fail = (message: string, at?: FieldRef): SaleResult => ({ flash: { type: "error", message }, at });
 
 export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
-  const parsed = parseSaleForm(form);
-  if (!parsed.success) return fail(firstIssue(parsed.error));
+  const parsed = readSaleForm(form);
+  if (parsed.error) return fail(parsed.error.message, parsed.error.field ? { field: parsed.error.field } : undefined);
   const input = parsed.data;
   const redirectDate = input.saleDate;
   const found = await db.query.menuItems.findFirst({
     where: and(eq(menuItems.id, input.menuItemId), eq(menuItems.isActive, true)),
   });
-  if (!found) return { ...fail("Item tidak ditemukan atau tidak aktif."), redirectDate };
+  if (!found) return { ...fail("Item tidak ditemukan atau tidak aktif.", { field: "menu_item_id" }), redirectDate };
   // Staf boleh mencatat beans yang sedang habis untuk pembeli umum.
   const [item] = await withBeans(db, [found], "staff");
   const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${input.menuItemId}_${i}`) ?? "")));
-  const badOption = optionError(item, chosen);
-  if (badOption) return { ...fail(badOption), redirectDate };
+  const badOption = optionErrorAt(item, chosen);
+  if (badOption) return { ...fail(badOption.message, { field: `opt_${item.id}_${badOption.index}` }), redirectDate };
 
   const chosenAddons = input.addonIds.length
     ? await db
@@ -89,29 +70,30 @@ export async function createSale(db: Db, form: FormData): Promise<SaleResult> {
 
 export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   const id = Number(form.get("id"));
-  const parsed = parseSaleForm(form);
+  const parsed = readSaleForm(form);
   const current = Number.isInteger(id) && id > 0 ? await db.query.sales.findFirst({ where: and(eq(sales.id, id), isNull(sales.cancelledAt)) }) : undefined;
-  if (!parsed.success) return fail(firstIssue(parsed.error));
-  if (!current) return fail("Penjualan tidak ditemukan.");
+  if (parsed.error) return fail(parsed.error.message, parsed.error.field ? { field: parsed.error.field } : undefined);
+  if (!current) return { ...fail("Penjualan tidak ditemukan."), stale: true };
 
   const input = parsed.data;
   const redirectDate = input.saleDate;
   const changed = input.menuItemId !== current.menuItemId;
   const found = await db.query.menuItems.findFirst({ where: eq(menuItems.id, input.menuItemId) });
   const item = found ? (await withBeans(db, [found], "staff"))[0] : undefined;
-  let error: string | null = null;
+  let error: { message: string; at: FieldRef } | null = null;
   let variant = current.variant;
   let price: SalePrice | null = null;
   if (!item || (changed && !item.isActive)) {
-    error = "Item tidak ditemukan atau tidak aktif.";
+    error = { message: "Item tidak ditemukan atau tidak aktif.", at: { field: "menu_item_id" } };
   } else if (item.options.length && (changed || hasSubmittedOptionFields(form, item.id, item.options))) {
     const chosen = applicableChoices(item.options, item.options.map((_, i) => String(form.get(`opt_${item.id}_${i}`) ?? "")));
     // Varian lama boleh dipertahankan walau pilihannya sudah dihapus dari menu.
     const saved = changed ? [] : savedVariantChoices(current.variant, item.options, current.optionPriceDetails);
-    error = optionError(item, chosen, changed ? undefined : saved);
+    const bad = optionErrorAt(item, chosen, changed ? undefined : saved);
+    if (bad) error = { message: bad.message, at: { field: `opt_${item.id}_${bad.index}` } };
     const result = repriceEdit(current, item, chosen, form.get("confirmed_item_price"));
     if (result && "needsConfirmation" in result) {
-      return { ...fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(current.itemPrice)} tanpa add-on.`), redirectDate };
+      return { ...fail(`Periksa harga ${item.name} sebelum menyimpan. Harga per gelas sebelumnya ${rupiah(current.itemPrice)} tanpa add-on.`, { field: "confirmed_item_price" }), redirectDate };
     }
     variant = editedSaleVariant(current, item, chosen, saved, result);
     price = result;
@@ -119,7 +101,7 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
     variant = null;
     price = newSalePrice(item, []);
   }
-  if (error) return { ...fail(error), redirectDate };
+  if (error) return { ...fail(error.message, error.at), redirectDate };
 
   const now = new Date();
   await db
