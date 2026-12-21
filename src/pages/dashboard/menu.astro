@@ -1,5 +1,5 @@
 ---
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import Sheet from "../../components/Sheet.astro";
@@ -11,11 +11,11 @@ import AddonPicker from "../../components/menu/AddonPicker.astro";
 import { rupiah } from "../../lib/format";
 import { getDb } from "../../db/client";
 import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes } from "../../db/schema";
-import { BEANS_GROUP } from "../../lib/menuOptions";
+import { BEANS_GROUP, withLocalOptionIds } from "../../lib/menuOptions";
 import { readMenuVariantForm } from "../../lib/menuVariantForm";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
-import { loadSharedVariants } from "../../db/sharedVariants";
-import { isSharedSource, preserveSharedSources, seedSharedVariants, sharedGroupKey, sharedOptions } from "../../lib/sharedVariants";
+import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveCatalog } from "../../db/sharedVariants";
+import { isSharedSource, newAddonConflict, preserveSharedSources, sharedVariantsForAdmin, sharedGroupKey, sharedOptions } from "../../lib/sharedVariants";
 
 const db = getDb();
 
@@ -41,6 +41,11 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const intent = String(form.get("intent"));
   const id = Number(form.get("id"));
+  const revision = await readCatalogRevision(db);
+  const fail = (message: string) => {
+    setFlash(Astro.cookies, { type: "error", message });
+    return Astro.redirect("/dashboard/menu");
+  };
 
   if (intent === "save_menu" || intent === "create_menu") {
     const parsed = MenuInput.safeParse({
@@ -52,11 +57,15 @@ if (Astro.request.method === "POST") {
     });
     const options = parsed.success ? readMenuVariantForm(form) : [];
     const update = intent === "save_menu";
-    const [currentMenus, stored] = update && parsed.success && typeof options !== "string"
+    const [currentMenus, stored] = parsed.success && typeof options !== "string"
       ? await Promise.all([db.select().from(menuItems), loadSharedVariants(db)])
       : [[], undefined] as const;
-    const current = currentMenus.find((menu) => menu.id === id);
-    const shared = stored?.config ?? seedSharedVariants(currentMenus);
+    const current = update ? currentMenus.find((menu) => menu.id === id) : undefined;
+    const shared = sharedVariantsForAdmin(currentMenus, stored?.config);
+    const currentGroups = current ? withLocalOptionIds(current.options).filter((group) => !isSharedSource(current, group, shared)) : [];
+    const includedIds = typeof options === "string" ? [] : options.flatMap((group) => group.groupId ? [group.groupId] : []);
+    const invalidIds = new Set(includedIds).size !== includedIds.length ||
+      includedIds.some((groupId) => !currentGroups.some((group) => group.groupId === groupId));
     const invalidShared = typeof options !== "string" && options.some((group) => {
       const key = sharedGroupKey(group.name);
       return key !== undefined && (!current || shared.menus[id]?.[key] !== undefined ||
@@ -67,31 +76,58 @@ if (Astro.request.method === "POST") {
     } else if (typeof options === "string") {
       setFlash(Astro.cookies, { type: "error", message: options });
     } else if (invalidShared) {
-      setFlash(Astro.cookies, { type: "error", message: "Atur Espresso, Sugar Level, dan Milk Option lewat halaman Varian." });
+      setFlash(Astro.cookies, { type: "error", message: "Atur Espresso, Sugar Level, Milk Option, dan Ice Level lewat halaman Varian." });
     } else if (update && !current) {
       setFlash(Astro.cookies, { type: "error", message: "Menu tidak ditemukan." });
+    } else if (invalidIds) {
+      return fail(catalogChangedMessage);
     } else {
+      const local = options.map((group) => ({ ...group, groupId: group.groupId ?? `local:${crypto.randomUUID()}` }));
       const values = {
         name: parsed.data.name,
         description: parsed.data.description ?? null,
         price: parsed.data.price,
         sortOrder: parsed.data.sortOrder,
-        options: current ? preserveSharedSources(current, options, shared) : options,
+        options: current ? preserveSharedSources({ ...current, options: withLocalOptionIds(current.options) }, local, shared) : local,
         isActive: parsed.data.isActive,
       };
-      const menuId = intent === "create_menu" ? (await db.insert(menuItems).values(values).returning({ id: menuItems.id }))[0].id : id;
-      if (intent === "save_menu") await db.update(menuItems).set(values).where(eq(menuItems.id, id));
-      // Beans dan add on yang berlaku di menu ini: centang di form menggantikan daftar lama.
       const wantedBeans = new Set(form.getAll("bean_ids").map(Number));
-      const beanIds = (await db.select({ id: beans.id }).from(beans)).map((b) => b.id).filter((n) => wantedBeans.has(n));
       const wantedAddons = new Set(form.getAll("addon_ids").map(Number));
-      const addonIds = (await db.select({ id: addons.id }).from(addons)).map((a) => a.id).filter((n) => wantedAddons.has(n));
-      await db.batch([
-        db.delete(menuBeans).where(eq(menuBeans.menuItemId, menuId)),
-        db.delete(menuAddons).where(eq(menuAddons.menuItemId, menuId)),
+      const [allBeans, allAddons, oldBeans, oldAddons] = await Promise.all([
+        db.select().from(beans),
+        db.select().from(addons),
+        update ? db.select().from(menuBeans).where(eq(menuBeans.menuItemId, id)) : [],
+        update ? db.select().from(menuAddons).where(eq(menuAddons.menuItemId, id)) : [],
+      ]);
+      const selectedBeans = allBeans.filter((bean) => wantedBeans.has(bean.id));
+      const selectedAddons = allAddons.filter((addon) => wantedAddons.has(addon.id));
+      const duplicate = newAddonConflict(
+        {
+          menu: { ...(current ?? { id: 0, name: values.name, options: [], isActive: false }),
+            beanNames: allBeans.filter((bean) => oldBeans.some((link) => link.beanId === bean.id)).map((bean) => bean.name) },
+          addons: allAddons.filter((addon) => oldAddons.some((link) => link.addonId === addon.id)),
+          config: stored?.config,
+        },
+        { menu: { ...values, id: current?.id ?? 0, beanNames: selectedBeans.map((bean) => bean.name) },
+          addons: selectedAddons, config: stored?.config },
+      );
+      if (duplicate) {
+        return fail(`Lepas add-on "${duplicate.name}" karena tersedia sebagai pilihan racikan di ${values.name}.`);
+      }
+      // Semua relasi memakai ID menu yang baru saja ditambahkan dalam batch yang sama.
+      const menuId = current?.id ?? sql<number>`(select max(id) from menu_items)`;
+      const beanIds = selectedBeans.map((bean) => bean.id);
+      const addonIds = selectedAddons.map((addon) => addon.id);
+      const updates = current ? [
+        db.delete(menuBeans).where(eq(menuBeans.menuItemId, current.id)),
+        db.delete(menuAddons).where(eq(menuAddons.menuItemId, current.id)),
+        db.update(menuItems).set(values).where(eq(menuItems.id, current.id)),
+      ] : [db.insert(menuItems).values(values)];
+      if (!(await saveCatalog(db, revision, [
+        ...updates,
         ...(beanIds.length ? [db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))] : []),
         ...(addonIds.length ? [db.insert(menuAddons).values(addonIds.map((addonId) => ({ menuItemId: menuId, addonId })))] : []),
-      ]);
+      ], { value: stored?.raw }))) return fail(catalogChangedMessage);
       setFlash(Astro.cookies, { type: "success", message: `Menu "${values.name}" tersimpan.` });
     }
   } else if (intent === "save_bean" || intent === "create_bean") {
@@ -104,8 +140,28 @@ if (Astro.request.method === "POST") {
     } else if (taken.length) {
       setFlash(Astro.cookies, { type: "error", message: `Beans "${parsed.data.name}" sudah ada.` });
     } else {
-      if (intent === "create_bean") await db.insert(beans).values(parsed.data);
-      else await db.update(beans).set(parsed.data).where(eq(beans.id, id));
+      if (intent === "create_bean") {
+        await db.insert(beans).values(parsed.data);
+      } else {
+        const [current, targets, activeAddons, config] = await Promise.all([
+          db.query.beans.findFirst({ where: eq(beans.id, id) }),
+          db.select({ menu: menuItems }).from(menuBeans).innerJoin(menuItems, eq(menuBeans.menuItemId, menuItems.id)).where(eq(menuBeans.beanId, id)),
+          db.select({ menuId: menuAddons.menuItemId, id: addons.id, name: addons.name, isActive: addons.isActive })
+            .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true)),
+          loadSharedVariants(db),
+        ]);
+        if (!current) return fail("Beans tidak ditemukan.");
+        for (const { menu } of targets) {
+          const linked = activeAddons.filter((addon) => addon.menuId === menu.id);
+          const duplicate = newAddonConflict(
+            { menu: { ...menu, beanNames: [current.name] }, addons: linked, config: config.config },
+            { menu: { ...menu, beanNames: [parsed.data.name] }, addons: linked, config: config.config },
+          );
+          if (duplicate) return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} sebelum memakai nama beans yang sama.`);
+        }
+        if (!(await saveCatalog(db, revision, [db.update(beans).set(parsed.data).where(eq(beans.id, id))],
+          { value: config.raw }))) return fail(catalogChangedMessage);
+      }
       setFlash(Astro.cookies, { type: "success", message: `Beans "${parsed.data.name}" tersimpan.` });
     }
   } else if (intent === "toggle_bean") {
@@ -114,8 +170,10 @@ if (Astro.request.method === "POST") {
     if (bean) await db.update(beans).set({ isAvailable: !bean.isAvailable }).where(eq(beans.id, id));
     return Astro.redirect(`/dashboard/menu#bean-${id}`);
   } else if (intent === "delete_bean") {
-    await db.delete(menuBeans).where(eq(menuBeans.beanId, id));
-    const [gone] = await db.delete(beans).where(eq(beans.id, id)).returning({ name: beans.name });
+    const gone = await db.query.beans.findFirst({ where: eq(beans.id, id) });
+    if (gone && !(await saveCatalog(db, revision, [
+      db.delete(menuBeans).where(eq(menuBeans.beanId, id)), db.delete(beans).where(eq(beans.id, id)),
+    ]))) return fail(catalogChangedMessage);
     if (gone) setFlash(Astro.cookies, { type: "success", message: `Beans "${gone.name}" dihapus. Pesanan lama tetap mencatat namanya.` });
   } else if (intent === "save_addon" || intent === "create_addon") {
     const parsed = AddonInput.safeParse({
@@ -126,13 +184,38 @@ if (Astro.request.method === "POST") {
     if (!parsed.success) {
       setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
     } else {
-      if (intent === "create_addon") await db.insert(addons).values(parsed.data);
-      else await db.update(addons).set(parsed.data).where(eq(addons.id, id));
+      if (intent === "create_addon") {
+        await db.insert(addons).values(parsed.data);
+      } else {
+        const [current, targets, beanLinks, shared] = await Promise.all([
+          db.query.addons.findFirst({ where: eq(addons.id, id) }),
+          db.select({ menu: menuItems }).from(menuAddons).innerJoin(menuItems, eq(menuAddons.menuItemId, menuItems.id)).where(eq(menuAddons.addonId, id)),
+          db.select({ menuId: menuBeans.menuItemId, name: beans.name }).from(menuBeans).innerJoin(beans, eq(menuBeans.beanId, beans.id)),
+          loadSharedVariants(db),
+        ]);
+        if (!current) {
+          return fail("Add-on tidak ditemukan.");
+        }
+        for (const { menu } of targets) {
+          const target = { ...menu, beanNames: beanLinks.filter((bean) => bean.menuId === menu.id).map((bean) => bean.name) };
+          const duplicate = newAddonConflict(
+            { menu: target, addons: [current], config: shared.config },
+            { menu: target, addons: [{ ...parsed.data, id }], config: shared.config },
+          );
+          if (duplicate) {
+            return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} karena tersedia sebagai pilihan racikan.`);
+          }
+        }
+        if (!(await saveCatalog(db, revision, [db.update(addons).set(parsed.data).where(eq(addons.id, id))],
+          { value: shared.raw }))) return fail(catalogChangedMessage);
+      }
       setFlash(Astro.cookies, { type: "success", message: `Add on "${parsed.data.name}" tersimpan.` });
     }
   } else if (intent === "delete_addon") {
-    await db.delete(menuAddons).where(eq(menuAddons.addonId, id));
-    const [gone] = await db.delete(addons).where(eq(addons.id, id)).returning({ name: addons.name });
+    const gone = await db.query.addons.findFirst({ where: eq(addons.id, id) });
+    if (gone && !(await saveCatalog(db, revision, [
+      db.delete(menuAddons).where(eq(menuAddons.addonId, id)), db.delete(addons).where(eq(addons.id, id)),
+    ]))) return fail(catalogChangedMessage);
     if (gone) setFlash(Astro.cookies, { type: "success", message: `Add on "${gone.name}" dihapus. Penjualan lama tetap mencatat namanya.` });
   }
   return Astro.redirect("/dashboard/menu");
@@ -150,7 +233,7 @@ const [menu, addonList, beanList, links, addonLinks, storedShared] = await Promi
   db.select().from(menuAddons),
   loadSharedVariants(db),
 ]);
-const shared = storedShared.config ?? seedSharedVariants(menu);
+const shared = sharedVariantsForAdmin(menu, storedShared.config);
 const menusOfAddon = (addonId: number) => menu.filter((m) => addonLinks.some((l) => l.addonId === addonId && l.menuItemId === m.id));
 const addonsOfMenu = (menuId: number) => new Set(addonLinks.filter((l) => l.menuItemId === menuId).map((l) => l.addonId));
 const beansOf = (menuId: number) => new Set(links.filter((l) => l.menuItemId === menuId).map((l) => l.beanId));
@@ -273,7 +356,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
 
   <Sheet id="menu-new-sheet" title="Tambah Menu">
     <div data-autoopen={rilis ? "" : undefined} hidden></div>
-    <form method="post" class="space-y-4">
+    <form method="post" data-native class="space-y-4">
       <input type="hidden" name="intent" value="create_menu" />
       <div>
         <label class="label" for="new-name">Nama</label>
@@ -293,7 +376,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
         <label class="label" for="new-desc">Deskripsi</label>
         <input class="input" id="new-desc" name="description" maxlength="200" value={rilis?.description?.slice(0, 200) ?? ""} />
       </div>
-      <p class="text-xs text-stone-600">Setelah menu disimpan, buka Varian untuk mengatur Espresso, Sugar Level, dan Milk Option.</p>
+      <p class="text-xs text-stone-600">Setelah menu disimpan, buka Varian untuk mengatur Espresso, Sugar Level, Milk Option, dan Ice Level.</p>
       <VariantEditor />
       <BeanPicker beans={beanList} picked={new Set()} />
       <AddonPicker addons={addonList} picked={new Set(addonList.filter((a) => a.isActive).map((a) => a.id))} />
@@ -323,7 +406,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     menu.map((m) => (
       <Sheet id={`menu-sheet-${m.id}`} title="Ubah Menu">
-        <form method="post" class="space-y-4">
+        <form method="post" data-native class="space-y-4">
           <input type="hidden" name="intent" value="save_menu" />
           <input type="hidden" name="id" value={m.id} />
           <div>
@@ -346,10 +429,10 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
           </div>
           <div class="rounded-2xl border border-stone-200 p-3">
             <p class="text-sm font-semibold">Varian terpusat</p>
-            <p class="mt-1 text-sm text-stone-600">Atur Espresso, Sugar Level, dan Milk Option untuk menu ini.</p>
+            <p class="mt-1 text-sm text-stone-600">Atur Espresso, Sugar Level, Milk Option, dan Ice Level untuk menu ini.</p>
             <a href={`/dashboard/varian?menu=${m.id}`} class="btn-secondary mt-2 min-h-11 px-3 text-sm">Pilihan racikan</a>
           </div>
-          <VariantEditor groups={m.options.filter((group) => !isSharedSource(m, group, shared))} />
+          <VariantEditor groups={withLocalOptionIds(m.options).filter((group) => !isSharedSource(m, group, shared))} />
           <BeanPicker beans={beanList} picked={beansOf(m.id)} />
           <AddonPicker addons={addonList} picked={addonsOfMenu(m.id)} />
           <label class="flex items-center gap-2 text-sm">
@@ -376,7 +459,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     beanList.map((b) => (
       <Sheet id={`bean-sheet-${b.id}`} title="Ubah Beans">
-        <form method="post" class="space-y-4">
+        <form method="post" data-native class="space-y-4">
           <input type="hidden" name="intent" value="save_bean" />
           <input type="hidden" name="id" value={b.id} />
           <BeanFields id={`bean-${b.id}-f`} name={b.name} surcharge={b.surcharge} sortOrder={b.sortOrder} />
@@ -395,7 +478,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     addonList.map((a) => (
       <Sheet id={`addon-sheet-${a.id}`} title="Ubah Add On">
-        <form method="post" class="space-y-4">
+        <form method="post" data-native class="space-y-4">
           <input type="hidden" name="intent" value="save_addon" />
           <input type="hidden" name="id" value={a.id} />
           <div>

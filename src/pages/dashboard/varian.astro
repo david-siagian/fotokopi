@@ -3,21 +3,22 @@ import { asc, eq } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuAddons, menuItems } from "../../db/schema";
-import { loadSharedVariants, saveSharedVariants } from "../../db/sharedVariants";
+import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveSharedVariants } from "../../db/sharedVariants";
 import { setFlash, takeFlash } from "../../lib/flash";
 import { rupiah } from "../../lib/format";
 import {
-  getSharedAssignment, seedSharedVariants, sharedChoiceAddon, sharedChoiceSchema, SHARED_GROUP_NAMES, SHARED_GROUPS,
+  getSharedAssignment, hasIcedServing, iceModeSchema, newAddonConflict, sharedVariantsForAdmin, sharedChoiceSchema, SHARED_GROUP_NAMES, SHARED_GROUPS,
   type SharedAssignment, type SharedGroupKey,
 } from "../../lib/sharedVariants";
 
 const db = getDb();
+const catalogRevision = Astro.request.method === "POST" ? await readCatalogRevision(db) : 0;
 const [menus, stored] = await Promise.all([
   db.select({ id: menuItems.id, name: menuItems.name, options: menuItems.options, isActive: menuItems.isActive })
     .from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
   loadSharedVariants(db),
 ]);
-const config = stored.config ?? seedSharedVariants(menus);
+const config = sharedVariantsForAdmin(menus, stored.config);
 const key = SHARED_GROUPS.find((group) => group === Astro.url.searchParams.get("grup")) ?? "espresso";
 const selectedMenu = menus.find((menu) => String(menu.id) === Astro.url.searchParams.get("menu"));
 const priceView = !selectedMenu && Astro.url.searchParams.get("tampilan") === "harga";
@@ -31,7 +32,7 @@ const pathFor = (group: SharedGroupKey, viewPrices = priceView, showMenu = !!sel
 const targets = (selectedMenu ? [selectedMenu] : menus).map((menu) => ({ menu, assignment: getSharedAssignment(config, menu, key) }));
 const editable = targets.flatMap(({ menu, assignment }) => assignment ? [{ menu, assignment }] : []);
 const chosenId = (menuId: number) => "pilihan-" + menuId;
-const description = selectedMenu ? "Pilih racikan yang tersedia untuk minuman ini." : "Atur pilihan racikan untuk beberapa menu sekaligus.";
+const iceModeId = (menuId: number) => "ice-mode-" + menuId;
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -42,6 +43,7 @@ if (Astro.request.method === "POST") {
   if (form.get("revision") !== String(config.revision)) {
     return fail("Varian sudah diperbarui. Periksa pilihan terbaru sebelum menyimpan ulang.");
   }
+  const previous = structuredClone(config);
 
   if (priceView) {
     const names = form.getAll("choice_name");
@@ -66,8 +68,6 @@ if (Astro.request.method === "POST") {
     if (!submitted.length || new Set(submitted).size !== submitted.length ||
         submitted.some((id) => typeof id !== "string" || !valid.has(id)) ||
         [...enabled].some((id) => !submitted.includes(id))) return fail("Muat ulang halaman untuk melihat daftar menu terbaru.");
-    const activeAddons = key === "sugar" ? [] : await db.select({ menuId: menuAddons.menuItemId, name: addons.name })
-      .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true));
     const updates: { id: number; assignment: SharedAssignment }[] = [];
     for (const id of submitted) {
       const { menu, assignment } = valid.get(String(id))!;
@@ -77,20 +77,31 @@ if (Astro.request.method === "POST") {
         return fail("Pilihan racikan tidak valid. Muat ulang sebelum menyimpan.");
       }
       const selected = [...new Set(indices.map(Number))];
-      if (on && !selected.length) return fail(`Pilih minimal satu opsi ${groupName} untuk ${menu.name}, atau matikan grupnya.`);
-      const duplicate = on && activeAddons.find((addon) => addon.menuId === menu.id && selected.some((index) =>
-        (!assignment.enabled || !assignment.choices.includes(index)) &&
-        sharedChoiceAddon(key, index) === addon.name.trim().toLowerCase()
-      ));
-      if (duplicate) {
-        return fail("Lepas add-on " + duplicate.name + " dari " + menu.name + " di Ubah Menu sebelum mengaktifkan pilihan yang sama.");
+      if (on && !selected.length) return fail(`Pilih minimal satu opsi ${groupName} untuk ${menu.name}, atau nonaktifkan varian ini di menu tersebut.`);
+      let iceMode = assignment.iceMode;
+      if (key === "ice" && on) {
+        const mode = iceModeSchema.safeParse(form.get(iceModeId(menu.id)));
+        if (!mode.success) return fail("Pilih cara tampil Ice Level untuk " + menu.name + ".");
+        if (mode.data === "iced" && !hasIcedServing(menu) && (!assignment.enabled || assignment.iceMode !== "iced")) {
+          return fail("Tambahkan pilihan Iced di Penyajian " + menu.name + ", atau pilih Langsung tampil.");
+        }
+        iceMode = mode.data;
       }
-      updates.push({ id: menu.id, assignment: { ...assignment, enabled: on, choices: on ? selected : assignment.choices } });
+      updates.push({ id: menu.id, assignment: { ...assignment, enabled: on, choices: on ? selected : assignment.choices, ...(iceMode ? { iceMode } : {}) } });
     }
     for (const { id, assignment } of updates) (config.menus[id] ??= {})[key] = assignment;
   }
-  if (!(await saveSharedVariants(db, stored.raw, config))) {
-    return fail("Ada perubahan varian dari sesi lain. Periksa isian terbaru sebelum menyimpan ulang.");
+  const links = await db.select({ menuId: menuAddons.menuItemId, id: addons.id, name: addons.name, isActive: addons.isActive })
+    .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true));
+  for (const menu of menus) {
+    const linked = links.filter((addon) => addon.menuId === menu.id);
+    const duplicate = newAddonConflict({ menu, addons: linked, config: previous }, { menu, addons: linked, config });
+    if (duplicate) {
+      return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} di Ubah Menu sebelum menawarkan pilihan yang sama.`);
+    }
+  }
+  if (!(await saveSharedVariants(db, catalogRevision, stored.raw, config))) {
+    return fail(catalogChangedMessage);
   }
   setFlash(Astro.cookies, { type: "success", message: priceView ? "Nama dan harga varian tersimpan." : "Pilihan menu tersimpan." });
   return Astro.redirect(pathFor(key));
@@ -108,12 +119,11 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
   <section class="mx-auto max-w-xl pb-5">
     <a class="btn-secondary mb-4 min-h-11 px-3 text-sm" href="/dashboard/menu">Kembali ke Menu</a>
     <h1 class="min-w-0 text-2xl font-semibold tracking-tight">{selectedMenu ? selectedMenu.name : "Varian"}</h1>
-    <p class="mt-1 text-sm text-stone-600">{description}</p>
     {selectedMenu && (
       <a class="btn-secondary mt-3 min-h-11 px-3 text-sm" href={pathFor(key, true, false)}>Lihat nama dan harga</a>
     )}
 
-    <nav class="mt-5 grid grid-cols-3 gap-1.5" aria-label="Grup varian">
+    <nav class="mt-5 grid grid-cols-2 gap-1.5 sm:grid-cols-4" aria-label="Jenis varian">
       {SHARED_GROUPS.map((group) => (
         <a class:list={[tabClasses, "min-w-0 justify-center px-2 text-center"]} aria-current={group === key ? "page" : undefined} href={pathFor(group)}>
           {SHARED_GROUP_NAMES[group]}
@@ -148,12 +158,16 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
       <p class="card mt-4 p-4 text-sm text-stone-600">Belum ada menu. Tambahkan menu dulu untuk mengatur pilihan racikan.</p>
     ) : (
       <form method="post" data-native data-variant-assignments class="mt-4 space-y-2.5">
+        <p class="text-sm text-stone-600">Centang menu untuk mengaktifkan varian ini. Buka pilihan di bawah, lalu centang menu yang menawarkan pilihan itu.</p>
+        {key === "ice" && (
+          <p class="text-sm text-stone-600">Mode Setelah pilih Iced tersedia untuk menu yang punya opsi Iced di Penyajian.</p>
+        )}
         <input type="hidden" name="revision" value={config.revision} />
         {editable.map(({ menu }) => <input type="hidden" name="menu_id" value={menu.id} />)}
         <details class="card overflow-hidden" open={!!selectedMenu || activeCount === 0}>
           <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
             <span class="min-w-0">
-              <span class="block font-semibold">Grup {groupName}</span>
+              <span class="block font-semibold">{groupName} per menu</span>
               <span class="text-xs text-stone-600" data-enabled-count>Aktif di {activeCount} menu</span>
             </span>
             <span aria-hidden="true" class="text-stone-500">⌄</span>
@@ -161,20 +175,41 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
           <div class="divide-y divide-stone-100 border-t border-stone-100 px-4">
             {editable.length > 1 && (
               <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-semibold" hidden data-bulk-control>
-                Semua menu
+                Centang semua menu
                 <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" data-enable-all />
               </label>
             )}
             {targets.map(({ menu, assignment }) => (
               assignment ? (
-                <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm">
-                  <span class="min-w-0 wrap-anywhere">{menuLabel(menu.name, menu.isActive)}</span>
-                  <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name="enabled" value={menu.id} checked={assignment.enabled} data-enable={menu.id} />
-                </label>
+                <div>
+                  <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm">
+                    <span class="min-w-0 wrap-anywhere">{menuLabel(menu.name, menu.isActive)}</span>
+                    <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name="enabled" value={menu.id} checked={assignment.enabled} data-enable={menu.id} />
+                  </label>
+                  {key === "ice" && (
+                    <fieldset class="min-w-0 pb-3" data-ice-mode={menu.id} hidden={!assignment.enabled} disabled={!assignment.enabled}>
+                      <legend class="sr-only">Cara tampil Ice Level untuk {menu.name}</legend>
+                      <div class="flex flex-wrap gap-1.5">
+                        <label class="chip px-3">
+                          <input type="radio" class="sr-only" name={iceModeId(menu.id)} value="direct" checked={assignment.iceMode === "direct"} />
+                          Langsung tampil
+                        </label>
+                        <label class="chip px-3 has-disabled:cursor-default has-disabled:opacity-60">
+                          <input type="radio" class="sr-only" name={iceModeId(menu.id)} value="iced" checked={assignment.iceMode === "iced"}
+                            disabled={!hasIcedServing(menu) && assignment.iceMode !== "iced"} />
+                          Setelah pilih Iced
+                        </label>
+                      </div>
+                      {assignment.iceMode === "iced" && !hasIcedServing(menu) && (
+                        <p class="mt-1.5 text-xs text-stone-600">Tambahkan pilihan Iced di Penyajian, atau pilih Langsung tampil.</p>
+                      )}
+                    </fieldset>
+                  )}
+                </div>
               ) : (
                 <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
                   <span>{menuLabel(menu.name, menu.isActive)}</span>
-                  <span class="text-right text-xs text-stone-600">Memakai varian lokal</span>
+                  <span class="text-right text-xs text-stone-600">Diatur di Ubah Menu</span>
                 </div>
               )
             ))}
@@ -199,7 +234,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
                   <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm has-disabled:cursor-default has-disabled:text-stone-600">
                     <span class="min-w-0 wrap-anywhere">
                       {menuLabel(menu.name, menu.isActive)}
-                      <span class:list={["block text-xs text-stone-500", assignment.enabled && "hidden"]} data-group-off={menu.id}>Grup nonaktif</span>
+                      <span class:list={["block text-xs text-stone-500", assignment.enabled && "hidden"]} data-group-off={menu.id}>Aktifkan {groupName} di atas</span>
                     </span>
                     <input type="checkbox" class="size-4 shrink-0 accent-maroon-700"
                       name={chosenId(menu.id)} value={index} checked={assignment.choices.includes(index)}
@@ -207,7 +242,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
                   </label>
                 ))}
               </div>
-            ) : <p class="border-t border-stone-100 px-4 py-3 text-sm text-stone-600">Grup ini belum bisa dipakai pada menu yang dipilih.</p>}
+            ) : <p class="border-t border-stone-100 px-4 py-3 text-sm text-stone-600">Pilihan ini dikelola dari Ubah Menu.</p>}
           </details>
         ))}
         <p class="text-sm text-red-800 dark:text-red-300" role="alert" data-variant-error hidden></p>
@@ -227,6 +262,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
     const enabled = [...form.querySelectorAll<HTMLInputElement>("[data-enable]")];
     const options = [...form.querySelectorAll<HTMLInputElement>("[data-for-menu]")];
     const hints = form.querySelectorAll<HTMLElement>("[data-group-off]");
+    const iceModes = form.querySelectorAll<HTMLFieldSetElement>("[data-ice-mode]");
     const bulk = form.querySelector<HTMLInputElement>("[data-enable-all]");
     const error = form.querySelector<HTMLElement>("[data-variant-error]")!;
     const save = form.querySelector<HTMLButtonElement>("button[type=submit]");
@@ -240,13 +276,17 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
       }
       for (const box of options) box.disabled = !active.has(box.dataset.forMenu!);
       for (const hint of hints) hint.classList.toggle("hidden", active.has(hint.dataset.groupOff!));
+      for (const field of iceModes) {
+        field.hidden = !active.has(field.dataset.iceMode!);
+        field.disabled = field.hidden;
+      }
       form!.querySelector("[data-enabled-count]")!.textContent = `Aktif di ${active.size} menu`;
       for (const total of form!.querySelectorAll<HTMLElement>("[data-option-count]")) {
         const count = options.filter((box) => box.dataset.option === total.dataset.optionCount && box.checked && !box.disabled).length;
         total.textContent = `Tersedia di ${count} menu`;
       }
       const missing = enabled.find((box) => box.checked && !options.some((choice) => choice.dataset.forMenu === box.value && choice.checked));
-      error.textContent = missing ? `Pilih minimal satu opsi untuk ${label(missing)}, atau matikan grupnya.` : "";
+      error.textContent = missing ? `Pilih minimal satu opsi untuk ${label(missing)}, atau nonaktifkan varian ini di menu tersebut.` : "";
       error.hidden = !missing;
       if (save) save.disabled = Boolean(missing);
     }

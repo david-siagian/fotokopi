@@ -3,13 +3,18 @@ import { integer, primaryKey, real, sqliteTable, text, index, uniqueIndex } from
 
 /** Grup pilihan untuk sebuah menu, mis. { name: "Penyajian", choices: ["Hot", "Iced"] }. */
 export type MenuOptionGroup = {
+  groupId?: string;
   name: string;
   choices: string[];
   /** Tambahan harga per pilihan dalam rupiah. */
   extra?: Record<string, number>;
   /** Pilihan yang tersambung ke menu tapi sedang habis. */
   soldOut?: string[];
+  /** Tampilkan grup hanya jika pilihan ini dipilih di grup lain. */
+  requires?: { index: number; choice: string };
 };
+
+export type OptionPriceDetail = { groupId: string; group: string; choice: string; price: number };
 
 const createdAt = () =>
   integer("created_at", { mode: "timestamp" })
@@ -155,6 +160,7 @@ export const sales = sqliteTable(
     readyAt: integer("ready_at", { mode: "timestamp" }),
     /** Tambahan harga varian (mis. beans premium) yang sudah termasuk di itemPrice. */
     optionExtra: integer("option_extra").notNull().default(0),
+    optionPriceDetails: text("option_price_details", { mode: "json" }).$type<OptionPriceDetail[]>(),
     /** Waktu pesanan dibatalkan; null = aktif. Pesanan batal tidak dihitung di mana pun. */
     cancelledAt: integer("cancelled_at", { mode: "timestamp" }),
     createdAt: createdAt(),

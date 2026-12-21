@@ -65,6 +65,11 @@ const isToday = date === today;
 </Layout>
 
 <script>
+  import type { MenuOptionGroup, OptionPriceDetail } from "../../db/schema";
+  import { rupiah } from "../../lib/format";
+  import { minimumEditedPrice, optionLabel, repriceEdit } from "../../lib/menuOptions";
+  import { syncOptionFields } from "../../lib/optionFields";
+
   const dateInput = document.querySelector<HTMLInputElement>("#date");
   dateInput?.addEventListener("change", () => {
     if (dateInput.value) location.replace(`/dashboard?date=${encodeURIComponent(dateInput.value)}`);
@@ -77,17 +82,41 @@ const isToday = date === today;
   if (editDataEl && editForm && editSheet) {
     const data = JSON.parse(editDataEl.textContent!) as Record<
       string,
-      { buyerName: string; menuItemId: number | null; itemName: string; options: string[]; qty: number; notes: string; saleDate: string; paid: boolean; ready: boolean; addonIds: number[] }
+      {
+        buyerName: string; menuItemId: number | null; itemName: string; options: string[]; qty: number; notes: string;
+        saleDate: string; paid: boolean; ready: boolean; addonIds: number[]; optionGroups: MenuOptionGroup[];
+        variant: string | null; itemPrice: number; optionExtra: number; optionPriceDetails: OptionPriceDetail[] | null;
+      }
     >;
     const el = (n: string) => editForm.elements.namedItem(n) as HTMLInputElement;
     const itemSel = editForm.querySelector<HTMLSelectElement>("#e_menu_item_id")!;
+    const review = editForm.querySelector<HTMLElement>("[data-price-review]")!;
+    const confirmation = el("confirmed_item_price");
     let originalItem = "";
     let originalAddons: number[] = [];
+    const syncPriceReview = () => {
+      const original = data[el("id").value];
+      const same = original && itemSel.value === String(original.menuItemId ?? "");
+      const activeGroup = [...editForm.querySelectorAll<HTMLElement>("[data-options-for]")].find((group) => !group.hidden);
+      const chosen = activeGroup ? [...activeGroup.querySelectorAll("select")].map((select) => select.disabled ? "" : select.value) : [];
+      const result = same && original.menuItemId !== null
+        ? repriceEdit(original, { id: original.menuItemId, price: original.itemPrice, options: original.optionGroups }, chosen)
+        : null;
+      const needsReview = !!result && "needsConfirmation" in result;
+      review.hidden = !needsReview;
+      confirmation.required = needsReview;
+      confirmation.disabled = !needsReview;
+      confirmation.value = "";
+      if (needsReview) {
+        editForm.querySelector("#edit_price_hint")!.textContent =
+          `Harga sebelumnya ${rupiah(original.itemPrice)} per gelas sebelum add-on.${original.variant ? ` Racikan sebelumnya ${original.variant}.` : ""} Pilihan di atas akan disimpan. Isi harga yang disepakati sebelum add-on, minimal ${rupiah(minimumEditedPrice(original))}.`;
+      }
+    };
     const sync = () => {
       editForm.querySelectorAll<HTMLFieldSetElement>("[data-options-for]").forEach((fs) => {
         const active = fs.dataset.optionsFor === itemSel.value;
         fs.hidden = !active;
-        fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
+        syncOptionFields(fs, active);
       });
       // Add on: hanya yang berlaku untuk menu terpilih.
       let anyAddon = false;
@@ -108,12 +137,20 @@ const isToday = date === today;
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     };
     editForm.addEventListener("change", (e) => {
-      if (e.target !== itemSel) return;
+      if (e.target !== itemSel) {
+        const activeOptions = (e.target as HTMLElement).closest<HTMLFieldSetElement>("[data-options-for]");
+        if (activeOptions) {
+          syncOptionFields(activeOptions, !activeOptions.hidden);
+          syncPriceReview();
+        }
+        return;
+      }
       const same = itemSel.value === originalItem;
       editForm.querySelectorAll<HTMLSelectElement>("[data-options-for] select").forEach((select) => {
         select.required = !same || !select.querySelector('option[data-legacy-choice][value=""]');
       });
       sync();
+      syncPriceReview();
     });
     document.addEventListener("click", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-edit]");
@@ -140,16 +177,28 @@ const isToday = date === today;
       sync();
       const groups = editForm.querySelectorAll<HTMLSelectElement>('[data-options-for="' + itemSel.value + '"] select');
       editForm.querySelectorAll("option[data-legacy-choice]").forEach((o) => o.remove());
+      editForm.querySelectorAll<HTMLOptionElement>("option[data-catalog-label]").forEach((option) => {
+        option.textContent = option.dataset.catalogLabel!;
+        delete option.dataset.catalogLabel;
+      });
       groups.forEach((select, i) => {
         const saved = r.options[i] ?? "";
-        select.required = !!saved;
-        if (![...select.options].some((option) => option.value === saved)) {
-          const option = new Option(saved ? saved + " (lama)" : "Belum tercatat", saved);
+        const group = r.optionGroups[i];
+        const storedPrice = r.optionPriceDetails?.find((entry) => entry.groupId === group?.groupId && entry.choice === saved)?.price ?? null;
+        select.required = !!saved || (!!group?.requires && r.options[group.requires.index] !== group.requires.choice);
+        const existing = [...select.options].find((option) => option.value === saved);
+        if (existing && group) {
+          existing.dataset.catalogLabel = existing.textContent ?? "";
+          existing.textContent = optionLabel(group, saved, storedPrice);
+        } else if (!existing) {
+          const price = storedPrice ? ` — +${rupiah(storedPrice)}` : "";
+          const option = new Option(saved ? saved + " (lama)" + price : "Belum tercatat", saved);
           option.dataset.legacyChoice = "";
           select.prepend(option);
         }
         setSelect(select, saved);
       });
+      syncPriceReview();
       const d = el("sale_date");
       d.value = r.saleDate;
       d.dispatchEvent(new Event("input", { bubbles: true }));

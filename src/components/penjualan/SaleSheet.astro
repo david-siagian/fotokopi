@@ -43,7 +43,10 @@ const menusOf = (addonId: number) => menu.filter((m) => m.addonIds.includes(addo
           m.options.length > 0 ? (
             <fieldset class="grid grid-cols-2 gap-3" data-options-for={m.id} hidden>
               {m.options.map((g, i) => (
-                <div class:list={[g.extra && "col-span-2"]}>
+                <div class:list={[g.extra && "col-span-2"]}
+                  data-option-parent={g.requires ? "opt_" + m.id + "_" + g.requires.index : undefined}
+                  data-option-choice={g.requires?.choice}
+                  hidden={!!g.requires}>
                   <label class="label" for={`opt_${m.id}_${i}`}>
                     {g.name}
                   </label>
@@ -107,6 +110,8 @@ const menusOf = (addonId: number) => menu.filter((m) => m.addonIds.includes(addo
   </Sheet>
 
 <script>
+  import { syncOptionFields } from "../../lib/optionFields";
+
   const form = document.querySelector<HTMLFormElement>("#sale-form");
   if (form) {
     const item = form.querySelector<HTMLSelectElement>("#menu_item_id")!;
@@ -119,7 +124,7 @@ const menusOf = (addonId: number) => menu.filter((m) => m.addonIds.includes(addo
       form.querySelectorAll<HTMLFieldSetElement>("[data-options-for]").forEach((fs) => {
         const active = fs.dataset.optionsFor === item.value;
         fs.hidden = !active;
-        fs.querySelectorAll("select").forEach((s) => (s.disabled = !active));
+        syncOptionFields(fs, active);
       });
       // Add on: hanya yang berlaku untuk menu terpilih; sisanya disembunyikan, dilepas centangnya, dan tidak terkirim.
       let anyAddon = false;
