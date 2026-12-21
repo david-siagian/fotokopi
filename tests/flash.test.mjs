@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { takeFlash } from "../src/lib/flash.ts";
+import { issueField, rejectForm, takeFlash } from "../src/lib/flash.ts";
 
 function fakeCookies() {
   const jar = new Map();
@@ -32,4 +32,24 @@ test("a browser that sends no Sec-Fetch-Dest still shows the message once", () =
 
   assert.deepEqual(takeFlash(cookies, page(null)), { type: "success", message: "Tersimpan." });
   assert.equal(takeFlash(cookies, page(null)), null);
+});
+
+test("a rejected form from a dialog is answered in place and leaves no flash behind", async () => {
+  const cookies = fakeCookies();
+  const astro = {
+    request: new Request("https://x/dashboard/resep", { method: "POST", headers: { "x-form-dialog": "1" } }),
+    cookies,
+    redirect: () => assert.fail("must not redirect"),
+  };
+  const res = rejectForm(astro, "Takaran wajib diisi", "/dashboard/resep", { field: "qty", index: 0 });
+  assert.equal(res.status, 422);
+  assert.deepEqual(await res.json(), { error: "Takaran wajib diisi", field: "qty", index: 0 });
+  assert.equal(cookies.jar.size, 0);
+});
+
+test("a schema key is mapped to the form field it came from", () => {
+  const error = { issues: [{ message: "Tanggal wajib diisi", path: ["expenseDate"] }] };
+  assert.deepEqual(issueField(error, { expenseDate: "expense_date" }), { field: "expense_date" });
+  assert.deepEqual(issueField({ issues: [{ message: "x", path: ["name"] }] }), { field: "name" });
+  assert.equal(issueField({ issues: [{ message: "x", path: [] }] }), undefined);
 });

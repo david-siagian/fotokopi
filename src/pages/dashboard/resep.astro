@@ -5,89 +5,52 @@ import Sheet from "../../components/Sheet.astro";
 import { getDb } from "../../db/client";
 import { menuItems, recipeItems, trialItems, trialRecipes } from "../../db/schema";
 import DeleteButton from "../../components/DeleteButton.astro";
-import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
-import { z } from "zod";
+import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
+import { checkRecipeRows } from "../../lib/formErrors";
 
 const db = getDb();
 const UNITS = ["gram", "ml", "shot", "pcs", "sdm", "sdt", "satuan", "detik", "menit"];
 /** Satuan pengaturan (bukan jumlah bahan): tidak ikut dikali jumlah porsi. */
 const FIXED_UNITS = ["satuan", "detik", "menit"];
 
-const RowInput = z.object({
-  name: z.string().trim().min(1, "Nama bahan wajib diisi").max(60),
-  qty: z.coerce.number().positive("Takaran harus lebih dari 0").max(100_000),
-  unit: z.string().trim().min(1, "Satuan wajib diisi").max(20),
-});
-
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   if (form.get("intent") === "save_recipe") {
     const menuId = Number(form.get("menu_id"));
-    const names = form.getAll("name").map(String);
-    const qtys = form.getAll("qty").map(String);
-    const units = form.getAll("unit").map(String);
-    const rows: z.infer<typeof RowInput>[] = [];
-    let error: string | null = null;
-    for (let i = 0; i < names.length; i++) {
-      // Baris yang sama sekali kosong dilewati.
-      if (!names[i].trim() && !qtys[i].trim()) continue;
-      const r = RowInput.safeParse({ name: names[i], qty: qtys[i], unit: units[i] });
-      if (!r.success) {
-        error = firstIssue(r.error);
-        break;
-      }
-      rows.push(r.data);
-    }
+    const checked = checkRecipeRows({ names: form.getAll("name").map(String), qtys: form.getAll("qty").map(String), units: form.getAll("unit").map(String) });
+    if ("error" in checked) return rejectForm(Astro, checked.error.message, "/dashboard/resep", checked.error);
+    const rows = checked.rows;
     const [menu] = await db.select().from(menuItems).where(eq(menuItems.id, menuId));
-    if (!menu) error = "Menu tidak ditemukan.";
-    if (error) {
-      setFlash(Astro.cookies, { type: "error", message: error });
-    } else {
-      const notes = String(form.get("notes") ?? "").trim().slice(0, 1000);
-      await db.update(menuItems).set({ recipeNotes: notes || null }).where(eq(menuItems.id, menuId));
-      await db.delete(recipeItems).where(eq(recipeItems.menuItemId, menuId));
-      if (rows.length) await db.insert(recipeItems).values(rows.map((r, i) => ({ ...r, menuItemId: menuId, sortOrder: i })));
-      setFlash(Astro.cookies, { type: "success", message: `Resep "${menu.name}" tersimpan.` });
-    }
+    if (!menu) return rejectForm(Astro, "Menu tidak ditemukan.", "/dashboard/resep");
+    const notes = String(form.get("notes") ?? "").trim().slice(0, 1000);
+    await db.update(menuItems).set({ recipeNotes: notes || null }).where(eq(menuItems.id, menuId));
+    await db.delete(recipeItems).where(eq(recipeItems.menuItemId, menuId));
+    if (rows.length) await db.insert(recipeItems).values(rows.map((r, i) => ({ ...r, menuItemId: menuId, sortOrder: i })));
+    setFlash(Astro.cookies, { type: "success", message: `Resep "${menu.name}" tersimpan.` });
   }
   if (form.get("intent") === "save_trial") {
     const id = Number(form.get("trial_id")) || 0;
     const title = String(form.get("title") ?? "").trim();
-    const names = form.getAll("name").map(String);
-    const qtys = form.getAll("qty").map(String);
-    const units = form.getAll("unit").map(String);
-    const rows: z.infer<typeof RowInput>[] = [];
-    let error: string | null = null;
-    if (!title) error = "Nama menu coba-coba wajib diisi";
-    for (let i = 0; i < names.length && !error; i++) {
-      if (!names[i].trim() && !qtys[i].trim()) continue;
-      const r = RowInput.safeParse({ name: names[i], qty: qtys[i], unit: units[i] });
-      if (!r.success) {
-        error = firstIssue(r.error);
-        break;
-      }
-      rows.push(r.data);
-    }
-    if (error) {
-      setFlash(Astro.cookies, { type: "error", message: error });
+    if (!title) return rejectForm(Astro, "Nama menu coba-coba wajib diisi", "/dashboard/resep", { field: "title" });
+    const checked = checkRecipeRows({ names: form.getAll("name").map(String), qtys: form.getAll("qty").map(String), units: form.getAll("unit").map(String) });
+    if ("error" in checked) return rejectForm(Astro, checked.error.message, "/dashboard/resep", checked.error);
+    const rows = checked.rows;
+    const values = {
+      name: title.slice(0, 60),
+      description: String(form.get("description") ?? "").trim().slice(0, 500) || null,
+      notes: String(form.get("notes") ?? "").trim().slice(0, 1000) || null,
+      result: String(form.get("result") ?? "").trim().slice(0, 2000) || null,
+    };
+    let trialId = id;
+    if (id) {
+      await db.update(trialRecipes).set(values).where(eq(trialRecipes.id, id));
+      await db.delete(trialItems).where(eq(trialItems.trialId, id));
     } else {
-      const values = {
-        name: title.slice(0, 60),
-        description: String(form.get("description") ?? "").trim().slice(0, 500) || null,
-        notes: String(form.get("notes") ?? "").trim().slice(0, 1000) || null,
-        result: String(form.get("result") ?? "").trim().slice(0, 2000) || null,
-      };
-      let trialId = id;
-      if (id) {
-        await db.update(trialRecipes).set(values).where(eq(trialRecipes.id, id));
-        await db.delete(trialItems).where(eq(trialItems.trialId, id));
-      } else {
-        const [created] = await db.insert(trialRecipes).values(values).returning({ id: trialRecipes.id });
-        trialId = created.id;
-      }
-      if (rows.length) await db.insert(trialItems).values(rows.map((r, i) => ({ ...r, trialId, sortOrder: i })));
-      setFlash(Astro.cookies, { type: "success", message: `Coba-coba "${values.name}" tersimpan.` });
+      const [created] = await db.insert(trialRecipes).values(values).returning({ id: trialRecipes.id });
+      trialId = created.id;
     }
+    if (rows.length) await db.insert(trialItems).values(rows.map((r, i) => ({ ...r, trialId, sortOrder: i })));
+    setFlash(Astro.cookies, { type: "success", message: `Coba-coba "${values.name}" tersimpan.` });
   }
   if (form.get("intent") === "delete_trial") {
     const id = Number(form.get("id"));
@@ -317,6 +280,9 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
 </Layout>
 
 <script>
+  import { checkRecipeRows } from "../../lib/formErrors";
+  import { showFormError } from "../../lib/formErrorDom";
+
   const porsi = document.getElementById("porsi") as HTMLInputElement | null;
   const fmt = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
   function scale() {
@@ -326,6 +292,22 @@ for (const it of items) byMenu.set(it.menuItemId, [...(byMenu.get(it.menuItemId)
     });
   }
   porsi?.addEventListener("input", scale);
+
+  // Cek baris bahan sebelum kirim (aturan sama dengan server): pesan di bawah baris yang salah, dialog tetap terbuka.
+  document.addEventListener(
+    "submit",
+    (e) => {
+      const f = e.target;
+      if (!(f instanceof HTMLFormElement) || !f.hasAttribute("data-recipe-form")) return;
+      const values = (name: string) => [...f.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`[data-row] [name="${name}"]`)].map((el) => el.value);
+      const checked = checkRecipeRows({ names: values("name"), qtys: values("qty"), units: values("unit") });
+      if (!("error" in checked)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      showFormError(f, checked.error);
+    },
+    true,
+  );
 
   const tpl = document.getElementById("recipe-row") as HTMLTemplateElement | null;
   document.addEventListener("click", (e) => {
