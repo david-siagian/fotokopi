@@ -354,6 +354,15 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         }
       });
 
+      // Dialog ditutup (Tutup/Escape/klik latar): pesan kesalahan lama tidak ikut tampil saat dibuka lagi.
+      document.addEventListener(
+        "close",
+        (e) => {
+          if (e.target instanceof HTMLDialogElement) e.target.querySelectorAll("form").forEach(clearFormErrors);
+        },
+        true,
+      );
+
       // Cek bawaan browser (required, min, max, ...) di form dalam dialog: tampilkan pesan dengan gaya
       // sendiri di bawah field pertama yang salah, bukan gelembung bawaan browser.
       let invalidShown = false;
