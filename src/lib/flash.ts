@@ -8,7 +8,14 @@ export function setFlash(cookies: AstroCookies, flash: Flash) {
   cookies.set(COOKIE, JSON.stringify(flash), { path: "/", httpOnly: true, secure: import.meta.env.PROD, sameSite: "lax", maxAge: 60 });
 }
 
-export function takeFlash(cookies: AstroCookies): Flash | null {
+/**
+ * Pesan hanya diambil saat halaman benar-benar dimuat. Handler submit di Layout mengikuti redirect
+ * lewat fetch (Sec-Fetch-Dest: empty) lalu membuang HTML-nya dan memuat ulang halaman; GET fetch itu
+ * tidak boleh menghapus pesan. Browser tanpa header Sec-Fetch-Dest dianggap memuat halaman.
+ */
+export function takeFlash(cookies: AstroCookies, request: Request): Flash | null {
+  const dest = request.headers.get("sec-fetch-dest");
+  if (dest && dest !== "document") return null;
   const raw = cookies.get(COOKIE)?.value;
   if (!raw) return null;
   cookies.delete(COOKIE, { path: "/" });

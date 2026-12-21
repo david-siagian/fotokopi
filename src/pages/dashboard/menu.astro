@@ -221,7 +221,7 @@ if (Astro.request.method === "POST") {
   return Astro.redirect("/dashboard/menu");
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 // Dari tombol Rilis di Resep > Coba-Coba: isi form Tambah Menu dengan data coba-coba.
 const rilisId = Number(Astro.url.searchParams.get("rilis")) || 0;
 const [rilis] = rilisId ? await db.select().from(trialRecipes).where(eq(trialRecipes.id, rilisId)) : [];

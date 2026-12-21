@@ -107,7 +107,7 @@ if (Astro.request.method === "POST") {
   return Astro.redirect(pathFor(key));
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 const activeCount = editable.filter(({ assignment }) => assignment.enabled).length;
 const optionCounts = choices.map((_, index) => editable.filter(({ assignment }) => assignment.enabled && assignment.choices.includes(index)).length);
 const initialOption = optionCounts.findIndex((count) => count > 0 && count < activeCount);
