@@ -167,6 +167,23 @@ test("an edit only adopts catalog prices for changed options", () => {
   ]), "A · B · Almond Milk");
 });
 
+test("legacy orders keep their price when only free options change", () => {
+  const serving = { name: "Penyajian", choices: ["Hot", "Iced"] };
+  const beans = { name: "Beans", choices: ["Standar", "Blueberry Waves"], extra: { "Blueberry Waves": 12000 } };
+  const item = { id: 3, price: 20000, options: [serving, beans] };
+  const legacy = { menuItemId: 3, variant: "Hot · Blueberry Waves", itemPrice: 30000, optionExtra: 10000, optionPriceDetails: null };
+  assert.equal(repriceEdit(legacy, item, ["Iced", "Blueberry Waves"]), null);
+  assert.deepEqual(repriceEdit(legacy, item, ["Hot", "Standar"]), { needsConfirmation: true });
+
+  const samePrices = { ...item, options: [serving, { ...beans, extra: { "Blueberry Waves": 10000 } }] };
+  assert.deepEqual(repriceEdit(legacy, samePrices, ["Iced", "Standar"]), {
+    itemPrice: 20000, optionExtra: 0, optionPriceDetails: [
+      { groupId: "local:0:Penyajian", group: "Penyajian", choice: "Iced", price: 0 },
+      { groupId: "local:1:Beans", group: "Beans", choice: "Standar", price: 0 },
+    ],
+  });
+});
+
 test("qrisWithAmount embeds dynamic tag 54 with valid CRC and qrisSvg escapes aria-label", async (t) => {
   let qris;
   try {

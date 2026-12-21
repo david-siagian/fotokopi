@@ -109,9 +109,11 @@ export function repriceEdit(
   const known = optionPriceDetails(item.options, previous);
   const recorded = row.variant?.split(" · ").length ?? 0;
   const complete = known.length === recorded;
-  const snapshot = row.optionPriceDetails ?? (complete && (row.optionExtra === 0 || known.length === 1)
-    ? known.map((option) => ({ ...option, price: row.optionExtra }))
-    : null);
+  // Riwayat lama: rincian bisa ditebak bila satu pilihan, semua gratis, atau harga katalog belum berubah.
+  const knownExtra = known.reduce((sum, option) => sum + option.price, 0);
+  const snapshot = row.optionPriceDetails ?? (complete && knownExtra === row.optionExtra
+    ? known
+    : complete && (row.optionExtra === 0 || known.length === 1) ? known.map((option) => ({ ...option, price: row.optionExtra })) : null);
   const next = optionPriceDetails(item.options, chosen);
   if (snapshot) {
     const originalGroups = new Set(item.options.map(optionGroupId));
@@ -125,6 +127,10 @@ export function repriceEdit(
     const extra = details.reduce((sum, option) => sum + option.price, 0);
     return { itemPrice: base + extra, optionExtra: extra, optionPriceDetails: details };
   }
+
+  // Hanya pilihan gratis yang diganti: total tambahan lama tetap berlaku.
+  const free = (group: MenuOptionGroup, choice: string) => !choice || (group.choices.includes(choice) && !group.extra?.[choice]);
+  if (item.options.every((group, i) => chosen[i] === previous[i] || (free(group, previous[i]) && free(group, chosen[i])))) return null;
 
   if (complete && previous.every((choice, i) => !choice || choice === chosen[i])) {
     const extra = row.optionExtra + item.options.reduce((sum, group, i) => sum + (previous[i] ? 0 : group.extra?.[chosen[i]] ?? 0), 0);
