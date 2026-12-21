@@ -356,7 +356,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
 
   <Sheet id="menu-new-sheet" title="Tambah Menu">
     <div data-autoopen={rilis ? "" : undefined} hidden></div>
-    <form method="post" class="space-y-4">
+    <form method="post" data-native class="space-y-4">
       <input type="hidden" name="intent" value="create_menu" />
       <div>
         <label class="label" for="new-name">Nama</label>
@@ -406,7 +406,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     menu.map((m) => (
       <Sheet id={`menu-sheet-${m.id}`} title="Ubah Menu">
-        <form method="post" class="space-y-4">
+        <form method="post" data-native class="space-y-4">
           <input type="hidden" name="intent" value="save_menu" />
           <input type="hidden" name="id" value={m.id} />
           <div>
@@ -459,7 +459,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     beanList.map((b) => (
       <Sheet id={`bean-sheet-${b.id}`} title="Ubah Beans">
-        <form method="post" class="space-y-4">
+        <form method="post" data-native class="space-y-4">
           <input type="hidden" name="intent" value="save_bean" />
           <input type="hidden" name="id" value={b.id} />
           <BeanFields id={`bean-${b.id}-f`} name={b.name} surcharge={b.surcharge} sortOrder={b.sortOrder} />
@@ -478,7 +478,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     addonList.map((a) => (
       <Sheet id={`addon-sheet-${a.id}`} title="Ubah Add On">
-        <form method="post" class="space-y-4">
+        <form method="post" data-native class="space-y-4">
           <input type="hidden" name="intent" value="save_addon" />
           <input type="hidden" name="id" value={a.id} />
           <div>
