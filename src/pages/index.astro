@@ -684,7 +684,20 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   try {
     const raw = JSON.parse(sessionStorage.getItem(CART_KEY) ?? "[]") as Line[];
     // Menu yang sudah ditarik dari katalog tidak bisa dipesan. Gelas dengan tambahan lama tetap ada.
-    cart = raw.map(restoreLine).filter((line): line is Line => line !== null);
+    const restored = new Map<string, Line>();
+    for (const saved of raw) {
+      const line = restoreLine(saved);
+      if (!line) continue;
+      const recipe = key(line);
+      const same = restored.get(recipe);
+      if (same) {
+        same.qty += line.qty;
+        same.notices = [...new Set([...(same.notices ?? []), ...(line.notices ?? [])])];
+      } else {
+        restored.set(recipe, line);
+      }
+    }
+    cart = [...restored.values()];
   } catch {}
   const save = () => {
     const draft = cart.map((line) => ({
@@ -987,6 +1000,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   });
   itemForm.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (!itemSheet.open || itemSheet.classList.contains("closing")) return;
     const line = readItemForm();
     if (optionError(itemById(line.id)!, line.opts)) return;
     const fromCart = editing.index !== null;

@@ -120,12 +120,18 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
         ),
     );
     if (l.addons.length) {
-      const placeholders = l.addons.map(() => "(last_insert_rowid(), ?, ?, ?)").join(", ");
-      const params = l.addons.flatMap((a) => [a.id, a.name, a.price]);
+      // Cek lagi di transaksi yang sama bila katalog berubah setelah validasi.
       stmts.push(
         db.$client
-          .prepare(`INSERT INTO sale_addons (sale_id, addon_id, addon_name, addon_price) VALUES ${placeholders}`)
-          .bind(...params),
+          .prepare(
+            `INSERT INTO sale_addons (sale_id, addon_id, addon_name, addon_price)
+             SELECT (SELECT max(id) FROM sales), requested.value ->> '$.id', a.name, requested.value ->> '$.price'
+             FROM json_each(?) AS requested
+             LEFT JOIN menu_addons AS link ON link.menu_item_id = ? AND link.addon_id = requested.value ->> '$.id'
+             LEFT JOIN addons AS a ON a.id = link.addon_id AND a.is_active = 1
+               AND a.name = requested.value ->> '$.name' AND a.price = requested.value ->> '$.price'`,
+          )
+          .bind(JSON.stringify(l.addons.map(({ id, name, price }) => ({ id, name, price }))), l.item.id),
       );
     }
   }
@@ -146,6 +152,9 @@ export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResu
     await db.$client.batch(stmts);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    if (msg.includes("NOT NULL constraint failed: sale_addons.addon_name")) {
+      return { type: "error", message: "Ada tambahan yang berubah. Periksa isi keranjang dan totalnya sebelum mengirim ulang.", reviewCart: true };
+    }
     if (orderLimit !== null && msg.includes("settings.key")) {
       return { type: "error", message: `Pesanan untuk ${dayLabel} sudah penuh atau sisa kuota tidak mencukupi.` };
     }
