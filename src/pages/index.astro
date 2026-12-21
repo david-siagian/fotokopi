@@ -1107,7 +1107,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   });
   const success = document.getElementById("success");
   if (success) {
+    // Catatan milik pesanan yang baru terkirim, jangan ikut ke pesanan berikutnya.
     sessionStorage.removeItem(NOTES_KEY);
+    notesInput.value = "";
     let last: Line[] = [];
     try {
       last = JSON.parse(sessionStorage.getItem(LAST_KEY) ?? "[]");
