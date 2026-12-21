@@ -307,8 +307,9 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         const body = new URLSearchParams(new FormData(f, e.submitter) as unknown as Record<string, string>);
         const buttons = f.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
         buttons.forEach((b) => (b.disabled = true));
-        // Form di dalam dialog: penolakan isian dijawab JSON 422 dan ditampilkan di form ini, dialog tetap terbuka.
-        const inDialog = !!f.closest("dialog");
+        // Form di dalam dialog (atau bertanda data-inline-errors): penolakan isian dijawab JSON 422 dan
+        // ditampilkan di form ini; dialog tetap terbuka dan isian di halaman tidak hilang.
+        const inDialog = !!f.closest("dialog") || f.hasAttribute("data-inline-errors");
         if (inDialog) clearFormErrors(f);
         try {
           const res = await fetch(f.action, {
@@ -363,7 +364,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         true,
       );
 
-      // Cek bawaan browser (required, min, max, ...) di form dalam dialog: tampilkan pesan dengan gaya
+      // Cek bawaan browser (required, min, max, ...) di form dalam dialog atau bertanda data-inline-errors: tampilkan pesan dengan gaya
       // sendiri di bawah field pertama yang salah, bukan gelembung bawaan browser.
       let invalidShown = false;
       document.addEventListener(
@@ -371,7 +372,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         (e) => {
           const el = e.target as HTMLInputElement;
           const f = el.form;
-          if (!f?.closest("dialog.sheet")) return;
+          if (!f?.closest("dialog.sheet") && !f?.hasAttribute("data-inline-errors")) return;
           e.preventDefault();
           if (invalidShown) return;
           invalidShown = true;
