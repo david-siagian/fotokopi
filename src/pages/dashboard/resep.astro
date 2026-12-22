@@ -3,6 +3,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import Layout from "../../layouts/Layout.astro";
 import Sheet from "../../components/Sheet.astro";
 import { getDb } from "../../db/client";
+import { saveRecipe, saveTrial } from "../../db/recipes";
 import { menuItems, recipeItems, trialItems, trialRecipes } from "../../db/schema";
 import DeleteButton from "../../components/DeleteButton.astro";
 import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
@@ -23,9 +24,11 @@ if (Astro.request.method === "POST") {
     const [menu] = await db.select().from(menuItems).where(eq(menuItems.id, menuId));
     if (!menu) return rejectForm(Astro, "Menu tidak ditemukan.", "/dashboard/resep");
     const notes = String(form.get("notes") ?? "").trim().slice(0, 1000);
-    await db.update(menuItems).set({ recipeNotes: notes || null }).where(eq(menuItems.id, menuId));
-    await db.delete(recipeItems).where(eq(recipeItems.menuItemId, menuId));
-    if (rows.length) await db.insert(recipeItems).values(rows.map((r, i) => ({ ...r, menuItemId: menuId, sortOrder: i })));
+    try {
+      await saveRecipe(db, menuId, notes || null, rows);
+    } catch {
+      return rejectForm(Astro, "Gagal menyimpan resep. Resep lama tidak berubah, coba lagi.", "/dashboard/resep");
+    }
     setFlash(Astro.cookies, { type: "success", message: `Resep "${menu.name}" tersimpan.` });
   }
   if (form.get("intent") === "save_trial") {
@@ -41,15 +44,11 @@ if (Astro.request.method === "POST") {
       notes: String(form.get("notes") ?? "").trim().slice(0, 1000) || null,
       result: String(form.get("result") ?? "").trim().slice(0, 2000) || null,
     };
-    let trialId = id;
-    if (id) {
-      await db.update(trialRecipes).set(values).where(eq(trialRecipes.id, id));
-      await db.delete(trialItems).where(eq(trialItems.trialId, id));
-    } else {
-      const [created] = await db.insert(trialRecipes).values(values).returning({ id: trialRecipes.id });
-      trialId = created.id;
+    try {
+      await saveTrial(db, id, values, rows);
+    } catch {
+      return rejectForm(Astro, "Gagal menyimpan coba-coba. Coba lagi.", "/dashboard/resep");
     }
-    if (rows.length) await db.insert(trialItems).values(rows.map((r, i) => ({ ...r, trialId, sortOrder: i })));
     setFlash(Astro.cookies, { type: "success", message: `Coba-coba "${values.name}" tersimpan.` });
   }
   if (form.get("intent") === "delete_trial") {
