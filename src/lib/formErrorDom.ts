@@ -33,7 +33,10 @@ export function showFormError(form: HTMLFormElement, err: FormError, target?: HT
   msg.classList.add("mt-1.5");
   // Pesan di bawah pembungkus terdekat: penanda data-error-after, label + field, atau baris (bahan/pesanan).
   const box = el.closest("[data-error-after], div:has(> .label), [data-row]") ?? el;
-  box.after(msg);
+  // Form dua kolom: pesan masuk ke dalam selnya supaya kolom di sebelahnya tidak bergeser.
+  const inGridCell = box !== el && !!box.parentElement && getComputedStyle(box.parentElement).display === "grid";
+  if (inGridCell) box.append(msg);
+  else box.after(msg);
   // Kolom di dalam bagian lipat yang tertutup (halaman Varian): buka supaya pesannya terlihat.
   const fold = msg.closest("details");
   if (fold && !fold.open) fold.open = true;
