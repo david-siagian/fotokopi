@@ -154,3 +154,24 @@ test("Jam pemesanan: jam yang tidak valid menunjuk ke kolom jamnya", async () =>
     cutoff: { time: "10:00", enabled: false },
   });
 });
+
+test("batas isian tanpa pesan sendiri dijelaskan dalam Bahasa Indonesia", async () => {
+  const { firstIssue } = await import("../src/lib/flash.ts");
+  const { z } = await import("zod");
+  const message = (schema, value) => firstIssue(schema.safeParse(value).error);
+  const price = z.coerce.number().int("Harga harus bilangan bulat").min(0, "Harga tidak boleh negatif").max(10_000_000);
+  assert.equal(message(price, "99999999"), "Maksimal 10.000.000");
+  // Pesan yang ditulis di skema tetap dipakai.
+  assert.equal(message(price, "-1"), "Harga tidak boleh negatif");
+  assert.equal(message(price, "1.5"), "Harga harus bilangan bulat");
+  assert.equal(message(price, "abc"), "Isi dengan angka");
+  const sort = z.coerce.number().int().min(0).max(999);
+  assert.equal(message(sort, "1000"), "Maksimal 999");
+  assert.equal(message(sort, "-1"), "Minimal 0");
+  assert.equal(message(sort, "1.5"), "Isi dengan bilangan bulat");
+  assert.equal(message(z.string().max(80), "x".repeat(81)), "Maksimal 80 huruf");
+  assert.equal(message(z.string().min(1), ""), "Wajib diisi");
+  assert.equal(message(z.string(), undefined), "Wajib diisi");
+  assert.equal(message(z.array(z.number()).max(1), [1, 2]), "Maksimal 1 pilihan");
+  assert.equal(message(z.enum(["a"]), "b"), "Isian belum sesuai");
+});

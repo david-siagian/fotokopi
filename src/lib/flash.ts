@@ -1,5 +1,6 @@
 import type { AstroCookies } from "astro";
 import { inlineFormError, wantsInlineError, type FieldRef } from "./formErrors.ts";
+import "./zodMessages.ts"; // pesan bawaan zod dalam Bahasa Indonesia untuk firstIssue
 
 /** Pesan satu kali tampil (setelah redirect POST → GET). `amount`: total pesanan publik untuk QRIS bernominal. */
 export type Flash = { type: "success" | "error"; message: string; amount?: number; reviewCart?: boolean };
