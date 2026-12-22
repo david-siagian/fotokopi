@@ -304,9 +304,3 @@ dialog.sheet.sheet-center.closing {
 html:has(main[data-day]) {
   overflow-anchor: none;
 }
-
-/* Halaman pesan: bagian khusus satu hari disembunyikan bila bukan hari yang sedang dipilih. */
-main[data-day="today"] [data-for-day="tomorrow"],
-main[data-day="tomorrow"] [data-for-day="today"] {
-  display: none;
-}

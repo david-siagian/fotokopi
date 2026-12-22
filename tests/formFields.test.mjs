@@ -76,6 +76,23 @@ test("isian penjualan yang salah menyebut nama kolom form", async () => {
   assert.equal(readSaleForm(form({}), max).data?.buyerName, "Rina");
 });
 
+test("validasi tanggal staf menerima H+7 dan menandai kolom tanggal untuk H+8", async () => {
+  const { readSaleForm, checkOrderEditBasics } = await import("../src/lib/saleForm.ts");
+  const { shiftDate, todayWIB } = await import("../src/lib/format.ts");
+  const today = todayWIB();
+  const lastDate = shiftDate(today, 7);
+  const outside = shiftDate(today, 8);
+  const form = new FormData();
+  form.set("buyer_name", "Rina");
+  form.set("menu_item_id", "3");
+  form.set("sale_date", lastDate);
+  assert.equal(readSaleForm(form).data?.saleDate, lastDate);
+  form.set("sale_date", outside);
+  assert.equal(readSaleForm(form).error?.field, "sale_date");
+  assert.equal(checkOrderEditBasics({ buyerName: "Rina", notes: "", saleDate: lastDate }, lastDate), null);
+  assert.equal(checkOrderEditBasics({ buyerName: "Rina", notes: "", saleDate: outside }, lastDate)?.field, "sale_date");
+});
+
 test("isian dasar Edit Pesanan menyebut nama kolom form", async () => {
   const { checkOrderEditBasics } = await import("../src/lib/saleForm.ts");
   const max = "2026-12-22";

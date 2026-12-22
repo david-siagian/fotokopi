@@ -2,6 +2,7 @@
 import Layout from "../../layouts/Layout.astro";
 import DateField from "../../components/DateField.astro";
 import { getDb } from "../../db/client";
+import { ORDER_DAYS_AHEAD } from "../../lib/orderHours";
 import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
 import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
 import PenjualanBody from "../../components/penjualan/PenjualanBody.astro";
@@ -9,8 +10,8 @@ import { cancelSale, createSale, editSale, type SaleResult } from "../../lib/sal
 
 const db = getDb();
 const today = todayWIB();
-// Pre-order boleh dicatat sampai besok.
-const maxDate = shiftDate(today, 1);
+const tomorrow = shiftDate(today, 1);
+const maxDate = shiftDate(today, ORDER_DAYS_AHEAD);
 const qDate = Astro.url.searchParams.get("date");
 const date = isIsoDate(qDate) ? qDate : today;
 // Filter belum lunas: semua tanggal sekaligus, tanpa pemilih tanggal.
@@ -35,7 +36,7 @@ const isToday = date === today;
 <Layout title="Penjualan Harian" flash={flash}>
   <div class="mb-3 flex items-start justify-between gap-3">
     <div class="min-w-0">
-      <p class="text-sm font-medium text-maroon-700">{unpaid ? "Semua tanggal" : isToday ? "Hari ini" : date === maxDate ? "Besok" : weekdayName(date)}</p>
+      <p class="text-sm font-medium text-maroon-700">{unpaid ? "Semua tanggal" : isToday ? "Hari ini" : date === tomorrow ? "Besok" : weekdayName(date)}</p>
       <h1 class="text-xl font-bold tracking-tight sm:text-2xl">{unpaid ? "Belum lunas" : shortDate(date)}</h1>
     </div>
     <button type="button" class="btn-primary hidden md:inline-flex" data-sheet-open="sale-sheet">+ Tambah Penjualan</button>

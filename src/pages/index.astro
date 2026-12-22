@@ -6,30 +6,33 @@ import { getDb } from "../db/client";
 import { getPublicOrderPageData, groupOrders } from "../db/queries";
 import { handleOrderForm } from "../lib/orders";
 import { notifyAdmins } from "../lib/pushNotify";
-import { dayState, type OrderDay } from "../lib/orderHours";
-import { rupiah, shiftDate, shortDate, todayWIB, weekdayName } from "../lib/format";
+import { dateState, ORDER_DAYS_AHEAD, orderDateInRange, orderDateLabel, resolveOrderDate } from "../lib/orderHours";
+import { rupiah, shiftDate, todayWIB } from "../lib/format";
 import { setFlash, takeFlash } from "../lib/flash";
 import { isSoldOut, startingPrice } from "../lib/menuOptions";
 import { qrisSvg } from "../lib/qris";
 
 // Halaman publik pemesanan (tanpa login). Admin masuk lewat tombol di header.
 const db = getDb();
+const now = new Date();
+const todayDate = todayWIB(now);
+const dateUrl = (date: string) => `/?tanggal=${date}`;
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
-  const result = await handleOrderForm(db, form);
+  const date = resolveOrderDate(form.get("order_date"), form.get("order_day"), todayDate) ?? todayDate;
+  const result = await handleOrderForm(db, form, now);
   if (result) {
     const { lines, ...flash } = result;
     setFlash(Astro.cookies, flash);
     // Kabari perangkat admin (push) dengan menu yang dipesan. Gagal kirim tidak boleh menggagalkan pesanan yang sudah tersimpan.
     if (result.type === "success" && lines?.length) {
       const buyer = String(form.get("buyer_name") ?? "").trim().slice(0, 80);
-      const day = form.get("order_day") === "today" ? "hari ini" : "besok";
+      const day = orderDateLabel(date, todayDate);
       await Promise.race([notifyAdmins(db, { title: `Pesanan baru dari ${buyer} (${day})`, body: lines.join("\n") }).catch((e) => console.error("push", e)), new Promise((r) => setTimeout(r, 4000))]);
     }
   }
-  // Kembali ke tab hari yang sama dengan pesanan tadi.
-  return Astro.redirect(form.get("order_day") === "today" ? "/?hari=ini" : "/?hari=besok");
+  return Astro.redirect(dateUrl(date));
 }
 
 const flash = takeFlash(Astro.cookies, Astro.request);
@@ -41,33 +44,38 @@ try {
   // Gagal membuat QR bernominal: layar sukses kembali ke tombol QRIS statis, pesanan tetap tersimpan.
   console.error("qris", e);
 }
-const todayDate = todayWIB();
 const tomorrow = shiftDate(todayDate, 1);
-// Semua data halaman pesan diambil dalam satu perjalanan D1 (db.batch).
-const { hours, todayCutoff: cutoffSetting, orderLimit, openDays, menu, addonList, rowsToday, rowsTomorrow } = await getPublicOrderPageData(db, todayDate, tomorrow);
-const todayCutoff = cutoffSetting.enabled ? cutoffSetting.time : null;
-const dayStates = { today: dayState("today", hours, todayCutoff, new Date(), openDays), tomorrow: dayState("tomorrow", hours, todayCutoff, new Date(), openDays) };
-// Daftar pemesan per hari: nama, jumlah cup & menu yang dipesan (publik, tanpa harga/catatan).
-const batchByDay = Object.fromEntries(
-  (["today", "tomorrow"] as const).map((d) => {
-    const orders = groupOrders(d === "today" ? rowsToday : rowsTomorrow).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
-    return [d, { orders, cups: orders.reduce((n, o) => n + o.cups, 0) }];
-  }),
-) as Record<OrderDay, { orders: ReturnType<typeof groupOrders>; cups: number }>;
-const isFull = (cups: number) => orderLimit !== null && cups >= orderLimit;
-const fullByDay = { today: isFull(batchByDay.today.cups), tomorrow: isFull(batchByDay.tomorrow.cups) };
-// Data kedua hari dikirim sekaligus; tab Hari ini / Besok hanya menukar tampilan di browser (tanpa ke server).
-const closedByDay = { today: !dayStates.today.open || fullByDay.today, tomorrow: !dayStates.tomorrow.open || fullByDay.tomorrow };
-// Pembeli bisa memesan untuk hari ini (?hari=ini) atau besok (?hari=besok). Tanpa pilihan,
-// halaman selalu membuka tab hari ini (walau sudah tutup atau penuh).
-const pickedDay = Astro.url.searchParams.get("hari");
-const day: OrderDay = pickedDay === "ini" ? "today" : pickedDay === "besok" ? "tomorrow" : "today";
-const dayWords: Record<OrderDay, string> = { today: "hari ini", tomorrow: "besok" };
-const tabs: { key: OrderDay; label: string; date: string; href: string }[] = [
-  { key: "today", label: "Hari ini", date: todayDate, href: "/?hari=ini" },
-  { key: "tomorrow", label: "Besok", date: tomorrow, href: "/?hari=besok" },
+const dates = Array.from({ length: ORDER_DAYS_AHEAD + 1 }, (_, offset) => shiftDate(todayDate, offset));
+const pickedDate = Astro.url.searchParams.get("tanggal");
+const day = orderDateInRange(pickedDate, todayDate)
+  ? pickedDate
+  : pickedDate === null && Astro.url.searchParams.get("hari") === "besok" ? tomorrow : todayDate;
+const laterSelected = day > tomorrow;
+
+// Semua data halaman pesan diambil dalam satu perjalanan D1. Tab berganti tanpa ke server.
+const data = await getPublicOrderPageData(db, dates);
+const { orderLimit, menu, addonList, rowsByDate } = data;
+const byDate = Object.fromEntries(dates.map((date) => {
+  const gate = dateState(date, data, now);
+  const orders = groupOrders(rowsByDate.get(date) ?? []).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
+  const cups = orders.reduce((sum, order) => sum + order.cups, 0);
+  const full = orderLimit !== null && cups >= orderLimit;
+  return [date, { gate, orders, cups, full, label: orderDateLabel(date, todayDate) }] as const;
+}));
+const closedByDay = Object.fromEntries(dates.map((date) => [date, !byDate[date].gate.open || byDate[date].full]));
+const tabs = [
+  { date: todayDate, label: "Hari ini" },
+  { date: tomorrow, label: "Besok" },
 ];
-const tabNote = (k: OrderDay) => (!dayStates[k].open ? "Tutup" : fullByDay[k] ? "Penuh" : null);
+function tabNote(date: string) {
+  const { gate, full } = byDate[date];
+  if (!gate.open) return date > tomorrow && gate.holiday ? "Libur" : "Tutup";
+  return full ? "Penuh" : null;
+}
+const chipDate = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+const chipLabel = (date: string) => chipDate.format(new Date(`${date}T00:00:00Z`)).replace(",", "");
+const dayTabClass = "flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[1.25rem] px-1 py-1.5 text-center text-stone-500 transition hover:text-stone-800 focus-visible:ring-2 focus-visible:ring-maroon-500 focus-visible:outline-none data-[selected=true]:bg-white data-[selected=true]:text-stone-900 data-[selected=true]:shadow-sm";
+const dateNoteClass = "text-[0.65rem] font-semibold text-amber-800";
 const isAdmin = !!Astro.locals.user;
 // Modal login: dibuka otomatis lewat /login atau saat login gagal (?masuk=1[&gagal=1]).
 const rawNext = Astro.url.searchParams.get("next") ?? "/dashboard/pesanan";
@@ -87,7 +95,7 @@ const initials = (s: string) =>
 const menuPhotos = new Set(["dirty-latte", "es-kopi-josjis", "americano-long-black", "filter-v60"]);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const photoOf = (name: string) => (menuPhotos.has(slug(name)) ? `/menu/${slug(name)}.jpg` : null);
-const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date()));
+const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(now));
 const greeting = hour < 4 ? "Selamat malam" : hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam";
 const catalog = {
   menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options, addonIds: m.addonIds, photo: photoOf(m.name) })),
@@ -143,38 +151,62 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     <section class="rise pt-8 pb-7">
       <p class="text-sm font-medium text-stone-500">{greeting}</p>
       <h1 class="mt-1 text-[2rem] leading-[1.15] font-semibold tracking-tight text-balance">
-        Mau ngopi apa <span data-for-day="today">{dayWords.today}</span><span data-for-day="tomorrow">{dayWords.tomorrow}</span>?
+        {dates.map((date) => <span data-for-day={date} hidden={date !== day}>Mau ngopi apa {byDate[date].label}?</span>)}
       </h1>
-      <nav aria-label="Pilih hari pesanan" class="mt-4 grid grid-cols-2 gap-1 rounded-3xl bg-stone-200/60 p-1">
-        {
-          tabs.map((t) => (
+      <nav aria-label="Pilih tanggal pesanan" class="mt-4">
+        <div class="grid grid-cols-3 gap-1 rounded-3xl bg-stone-200/60 p-1">
+          {tabs.map(({ date, label }) => (
             <a
-              href={t.href}
-              data-day-tab={t.key}
-              aria-current={t.key === day ? "page" : undefined}
-              class:list={[
-                "flex flex-col items-center rounded-[1.25rem] px-3 py-2 text-center transition focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none",
-                t.key === day ? "bg-white text-stone-900 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_4px_12px_-4px_rgb(0_0_0/0.12)]" : "text-stone-500 hover:text-stone-800",
-              ]}
+              href={dateUrl(date)}
+              data-day-tab={date}
+              data-selected={String(date === day)}
+              aria-current={date === day ? "date" : undefined}
+              class={dayTabClass}
             >
-              <span class="flex items-center gap-1.5 text-sm font-semibold">
-                {t.label}
-                {tabNote(t.key) && <span class="rounded-full bg-amber-100 px-1.5 py-px text-[0.65rem] font-semibold text-amber-800">{tabNote(t.key)}</span>}
-              </span>
-              <span class="text-xs text-stone-500">
-                {weekdayName(t.date)}, {shortDate(t.date)}
-              </span>
+              <span class="text-sm font-semibold">{label}</span>
+              {tabNote(date) ? <span class={dateNoteClass}>{tabNote(date)}</span> : <span class="text-xs">{chipLabel(date)}</span>}
             </a>
-          ))
-        }
+          ))}
+          <button
+            type="button"
+            id="later-toggle"
+            class={dayTabClass}
+            data-selected={String(laterSelected)}
+            aria-expanded={laterSelected ? "true" : "false"}
+            aria-controls="later-dates"
+          >
+            <span class="text-sm font-semibold">Tanggal lain</span>
+            <svg viewBox="0 0 20 20" class="size-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m5 8 5 5 5-5" />
+            </svg>
+          </button>
+        </div>
+        <div id="later-dates" hidden={!laterSelected} class="mt-2 max-w-full overflow-x-auto p-1">
+          <ul class="flex w-max gap-2">
+            {dates.slice(2).map((date) => (
+              <li>
+                <a
+                  href={dateUrl(date)}
+                  data-day-tab={date}
+                  data-selected={String(date === day)}
+                  aria-current={date === day ? "date" : undefined}
+                  class="flex min-h-11 min-w-20 flex-col items-center justify-center rounded-2xl border border-stone-200 bg-white px-3 py-1 text-center whitespace-nowrap focus-visible:ring-2 focus-visible:ring-maroon-500 focus-visible:outline-none data-[selected=true]:border-maroon-700 data-[selected=true]:text-maroon-700"
+                >
+                  <span class="text-sm font-semibold">{chipLabel(date)}</span>
+                  {tabNote(date) && <span class={dateNoteClass}>{tabNote(date)}</span>}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       </nav>
     </section>
 
     {
-      (["today", "tomorrow"] as const).map((d) => {
-        const gate = dayStates[d];
+      dates.map((d) => {
+        const { gate, full, label } = byDate[d];
         return (
-          <div data-for-day={d}>
+          <div data-for-day={d} hidden={d !== day}>
             {!gate.open && (
               <div role="status" class="rise mb-5 flex items-start gap-3 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
                 <svg viewBox="0 0 24 24" class="mt-0.5 size-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -186,9 +218,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
                 </div>
               </div>
             )}
-            {gate.open && fullByDay[d] && (
+            {gate.open && full && (
               <div role="status" class="rise mb-5 rounded-3xl bg-amber-50 px-5 py-4 text-amber-900" style="--d:30ms">
-                <p class="font-semibold">Pesanan untuk {dayWords[d]} sudah penuh</p>
+                <p class="font-semibold">Pesanan untuk {label} sudah penuh</p>
               </div>
             )}
           </div>
@@ -259,18 +291,18 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       )
     }
     {
-      (["today", "tomorrow"] as const).map((d) => {
-        const { orders: batchOrders, cups: batchCups } = batchByDay[d];
+      dates.map((d) => {
+        const { orders: batchOrders, cups: batchCups, label } = byDate[d];
         return batchOrders.length > 0 && (
-          <div data-for-day={d}>
+          <div data-for-day={d} hidden={d !== day}>
         <details open class="rise mt-7 overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]">
           <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4">
-            <span class="font-semibold">Sudah pesan untuk {dayWords[d]}</span>
+            <span class="font-semibold">Sudah pesan untuk {label}</span>
             <span class="text-sm text-stone-500">
               {batchOrders.length} pemesan · {batchCups} cup ▾
             </span>
           </summary>
-          <div role="search" aria-label={`Cari pemesan ${dayWords[d]}`} data-buyer-search hidden class="px-5 pb-3">
+          <div role="search" aria-label={`Cari pemesan ${label}`} data-buyer-search hidden class="px-5 pb-3">
             <div class="relative">
               <input
                 type="text"
@@ -420,7 +452,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       </div>
 
       <div class="hidden" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off" /></div>
-      <input type="hidden" name="order_day" id="order-day" value={day} />
+      <input type="hidden" name="order_date" id="order-date" value={day} />
       <div id="payload" hidden></div>
 
       <div class="sticky bottom-0 mt-5 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
@@ -480,12 +512,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       </div>
     )
   }
-  <!-- Konfirmasi ganti hari saat keranjang berisi -->
+  <!-- Konfirmasi ganti tanggal saat keranjang berisi -->
   <dialog id="switch-sheet" class="sheet confirm-sheet" role="alertdialog" aria-labelledby="switch-title" aria-describedby="switch-detail">
     <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
     <div class="px-5 pt-5 pb-5 text-center md:pt-6">
-      <h2 id="switch-title" class="text-xl font-semibold tracking-tight text-stone-900">Ganti hari pesanan?</h2>
-      <p id="switch-detail" class="mt-1.5 text-sm text-stone-500">Pesanan di keranjang akan dikosongkan karena satu pesanan hanya untuk satu hari.</p>
+      <h2 id="switch-title" class="text-xl font-semibold tracking-tight text-stone-900">Ganti tanggal pesanan?</h2>
+      <p id="switch-detail" class="mt-1.5 text-sm text-stone-500">Pesanan di keranjang akan dikosongkan karena satu pesanan hanya untuk satu tanggal.</p>
       <div class="mt-6 grid grid-cols-2 gap-2">
         <button type="button" data-close class="btn-secondary w-full">Batal</button>
         <button type="button" id="switch-ok" class="btn w-full bg-stone-900 text-white hover:bg-stone-800">Kosongkan &amp; ganti</button>
@@ -678,9 +710,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   // ---------- Keranjang (disimpan di sessionStorage agar tidak hilang saat validasi gagal) ----------
   let cart: Line[] = [];
   let cartReview = cat.cartReview ?? "";
-  // Keranjang milik satu hari saja: bila hari halaman berbeda dengan hari keranjang, kosongkan.
+  // Draf dengan tanggal lain atau penanda relatif lama tidak aman dipindahkan ke tanggal ini.
   const cartDay = sessionStorage.getItem(CART_DAY_KEY);
-  if (cartDay && cartDay !== DAY) sessionStorage.removeItem(CART_KEY);
+  if (cartDay !== DAY) sessionStorage.removeItem(CART_KEY);
   try {
     const raw = JSON.parse(sessionStorage.getItem(CART_KEY) ?? "[]") as Line[];
     // Menu yang sudah ditarik dari katalog tidak bisa dipesan. Gelas dengan tambahan lama tetap ada.
@@ -846,7 +878,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     });
   }
 
-  // ---------- Ganti hari (tab Hari ini / Besok) ----------
+  // ---------- Ganti tanggal ----------
   const switchSheet = $<HTMLDialogElement>("switch-sheet");
   switchSheet.addEventListener("cancel", (e) => {
     e.preventDefault();
@@ -856,27 +888,37 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     const t = e.target as HTMLElement;
     if (t === switchSheet || t.closest("[data-close]")) closeSheet(switchSheet);
   });
-  // Tab dipasang sebagai tautan biasa (cadangan tanpa JS), tapi data kedua hari sudah ada di halaman:
-  // berganti hari hanya menukar tampilan di browser, tanpa permintaan ke server.
-  const TAB_ON = "bg-white text-stone-900 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_4px_12px_-4px_rgb(0_0_0/0.12)]".split(" ");
-  const TAB_OFF = "text-stone-500 hover:text-stone-800".split(" ");
+  const dayTabs = [...mainEl.querySelectorAll<HTMLAnchorElement>("[data-day-tab]")];
+  const dateBlocks = mainEl.querySelectorAll<HTMLElement>("[data-for-day]");
+  const laterToggle = $<HTMLButtonElement>("later-toggle");
+  const laterDates = $("later-dates");
+  function showLaterDates(open: boolean) {
+    laterDates.hidden = !open;
+    laterToggle.setAttribute("aria-expanded", String(open));
+  }
+  laterToggle.addEventListener("click", () => showLaterDates(laterDates.hasAttribute("hidden")));
+
   function setDay(d: string) {
     DAY = d;
     mainEl.dataset.day = d;
     mainEl.dataset.closed = String(!!cat.closed[d]);
-    document.querySelectorAll<HTMLAnchorElement>("[data-day-tab]").forEach((a) => {
-      const on = a.dataset.dayTab === d;
-      if (on) a.setAttribute("aria-current", "page");
+    const selected = dayTabs.find((a) => a.dataset.dayTab === d);
+    const later = laterDates.contains(selected ?? null);
+    laterToggle.dataset.selected = String(later);
+    showLaterDates(later);
+    for (const a of dayTabs) {
+      const on = a === selected;
+      a.dataset.selected = String(on);
+      if (on) a.setAttribute("aria-current", "date");
       else a.removeAttribute("aria-current");
-      a.classList.remove(...(on ? TAB_OFF : TAB_ON));
-      a.classList.add(...(on ? TAB_ON : TAB_OFF));
-    });
-    $<HTMLInputElement>("order-day").value = d;
-    history.replaceState(null, "", location.pathname + (d === "today" ? "?hari=ini" : "?hari=besok"));
+    }
+    for (const block of dateBlocks) block.hidden = block.dataset.forDay !== d;
+    $<HTMLInputElement>("order-date").value = d;
+    history.replaceState(null, "", `/?tanggal=${d}`);
     render();
   }
   let switchTo = "";
-  document.querySelectorAll<HTMLAnchorElement>("[data-day-tab]").forEach((a) =>
+  dayTabs.forEach((a) =>
     a.addEventListener("click", (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
@@ -1103,7 +1145,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     // Cookie flash tetap tersimpan dari respons redirect (redirect: "manual" tidak mengikutinya).
     e.preventDefault();
     const body = new FormData(orderForm);
-    const target = body.get("order_day") === "today" ? "/?hari=ini" : "/?hari=besok";
+    const target = `/?tanggal=${body.get("order_date")}`;
     fetch(orderForm.action, { method: "POST", body, redirect: "manual" })
       .then(() => location.replace(target))
       .catch(() => orderForm.submit());

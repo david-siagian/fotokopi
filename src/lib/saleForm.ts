@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isIsoDate, shiftDate, todayWIB } from "./format";
 import { firstIssue, issueField } from "./flash";
+import { ORDER_DAYS_AHEAD } from "./orderHours";
 import type { FormError } from "./formErrors.ts";
 
 const saleInput = (maxDate: string) =>
@@ -20,7 +21,7 @@ export type SaleInput = z.infer<ReturnType<typeof saleInput>>;
 const FIELD_NAMES = { buyerName: "buyer_name", menuItemId: "menu_item_id", saleDate: "sale_date", addonIds: "addon_ids" };
 
 /** Baca form Tambah/Edit Penjualan. Kesalahan menyebut nama kolom form supaya bisa ditandai di dialog. */
-export function readSaleForm(form: FormData, maxDate = shiftDate(todayWIB(), 1)): { data: SaleInput; error?: never } | { data?: never; error: FormError } {
+export function readSaleForm(form: FormData, maxDate = shiftDate(todayWIB(), ORDER_DAYS_AHEAD)): { data: SaleInput; error?: never } | { data?: never; error: FormError } {
   const parsed = saleInput(maxDate).safeParse({
     buyerName: form.get("buyer_name"),
     menuItemId: form.get("menu_item_id"),

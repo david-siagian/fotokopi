@@ -1,5 +1,7 @@
 ---
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import DateField from "../../components/DateField.astro";
+import { ORDER_DAYS_AHEAD } from "../../lib/orderHours";
 import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuItems, saleAddons, sales } from "../../db/schema";
@@ -17,6 +19,7 @@ import { addonsToDrop } from "../../lib/editAddons";
 const db = getDb();
 const today = todayWIB();
 const tomorrow = shiftDate(today, 1);
+const maxDate = shiftDate(today, ORDER_DAYS_AHEAD);
 const qDate = Astro.url.searchParams.get("date");
 const date = isIsoDate(qDate) ? qDate : today;
 
@@ -79,7 +82,7 @@ if (Astro.request.method === "POST") {
     const back = `${pageUrl(date)}${anchor ? `#${anchor}` : ""}`;
     // Isian salah: dialog Edit tetap terbuka dengan pesan di dekat kolomnya.
     const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, back, at);
-    const basic = checkOrderEditBasics({ buyerName, notes, saleDate: rawDate }, tomorrow);
+    const basic = checkOrderEditBasics({ buyerName, notes, saleDate: rawDate }, maxDate);
     if (basic) return fail(basic.message, basic.field ? { field: basic.field } : undefined);
     const newDate = rawDate;
 
@@ -198,6 +201,10 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
         ))
       }
     </div>
+    <div data-order-date-picker data-url={pageUrl(date)}>
+      <label for="order-list-date" class="sr-only">Pilih tanggal pesanan</label>
+      <DateField id="order-list-date" name="date" value={date} max={maxDate} />
+    </div>
   </div>
 
   <form method="get" action="/dashboard/pesanan#daftar-pesanan" role="search" aria-label="Cari nama pemesan" class="mb-4">
@@ -249,6 +256,15 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     menu: { id: number; name: string; price: number; options: Opt[]; addonIds: number[] }[];
     orders: Record<string, { ids: number[]; buyerName: string; saleDate: string; notes: string; rows: EditRow[] }>;
   };
+  const datePicker = document.querySelector<HTMLElement>("[data-order-date-picker]")!;
+  const dateInput = datePicker.querySelector<HTMLInputElement>("#order-list-date")!;
+  dateInput.addEventListener("change", () => {
+    if (!dateInput.value) return;
+    const url = new URL(datePicker.dataset.url!, location.origin);
+    url.searchParams.set("date", dateInput.value);
+    location.replace(url);
+  });
+
   let editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
   const editSheet = document.querySelector<HTMLDialogElement>("#edit-sheet")!;
   const editForm = document.querySelector<HTMLFormElement>("#edit-form")!;

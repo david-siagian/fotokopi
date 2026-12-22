@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { getOrderSubmitContext } from "../db/queries";
-import { dayClosedMessage, dayState, type OrderDay } from "./orderHours";
-import { shiftDate, todayWIB } from "./format";
+import { dateState, dayClosedMessage, ORDER_DAYS_AHEAD, orderDateLabel, resolveOrderDate } from "./orderHours";
+import { todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { applicableChoices, newSalePrice, optionError, type SalePrice } from "./menuOptions";
 
@@ -18,20 +18,21 @@ const OrderInput = z.object({
 /** Hasil pemesanan; `lines` (ringkasan menu per baris) hanya untuk notifikasi admin, tidak ikut ke cookie flash. */
 export type OrderResult = Flash & { lines?: string[] };
 
-export async function handleOrderForm(db: Db, form: FormData): Promise<OrderResult | null> {
+export async function handleOrderForm(db: Db, form: FormData, now = new Date()): Promise<OrderResult | null> {
   // Honeypot: bot mengisi kolom tersembunyi ini.
   if (String(form.get("website") ?? "") !== "") return null;
 
-  // Hari yang dipesan: hari ini atau besok (bawaan besok).
-  const day: OrderDay = form.get("order_day") === "today" ? "today" : "tomorrow";
-  const dayLabel = day === "today" ? "hari ini" : "besok";
-  const saleDate = shiftDate(todayWIB(), day === "today" ? 0 : 1);
+  const today = todayWIB(now);
+  const saleDate = resolveOrderDate(form.get("order_date"), form.get("order_day"), today);
+  if (!saleDate) {
+    return { type: "error", message: `Pilih tanggal dari hari ini sampai ${ORDER_DAYS_AHEAD} hari ke depan.` };
+  }
+  const dayLabel = orderDateLabel(saleDate, today);
 
-  // Semua data validasi (pengaturan jam/kuota, menu, add-on, cup terpesan) diambil dalam 1 perjalanan D1.
-  const { hours, todayCutoff, orderLimit, openDays, menu, addonList, existingCups } = await getOrderSubmitContext(db, saleDate);
-
-  // Di luar jam pemesanan / batas jam hari ini (diatur admin) pesanan ditolak.
-  const gate = dayState(day, hours, todayCutoff.enabled ? todayCutoff.time : null, new Date(), openDays);
+  // Semua data validasi diambil dalam satu perjalanan D1.
+  const context = await getOrderSubmitContext(db, saleDate);
+  const { orderLimit, menu, addonList, existingCups } = context;
+  const gate = dateState(saleDate, context, now);
   if (!gate.open) return { type: "error", message: dayClosedMessage(gate) };
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });

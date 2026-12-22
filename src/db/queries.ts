@@ -4,7 +4,7 @@ import { addons, beans, capitalExpenses, menuAddons, menuBeans, menuItems, saleA
 import { BEANS_GROUP } from "../lib/menuOptions";
 import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type StoredSharedVariants, type VariantMenu } from "../lib/sharedVariants";
 import { sharedVariantsQuery } from "./sharedVariants";
-import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderHours } from "../lib/orderHours";
+import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderDateSettings, type OrderHours } from "../lib/orderHours";
 
 export type SavedSaleAddon = { saleAddonId: number; id: number | null; name: string; price: number };
 
@@ -334,13 +334,7 @@ export async function getActiveMenu(db: Db, audience: MenuAudience) {
 export const getActiveAddons = (db: Db) =>
   db.select().from(addons).where(eq(addons.isActive, true)).orderBy(asc(addons.name));
 
-export type OrderSettings = {
-  hours: OrderHours;
-  todayCutoff: { time: string; enabled: boolean };
-  orderLimit: number | null;
-  /** Hari buka mingguan (0 = Minggu … 6 = Sabtu). */
-  openDays: number[];
-};
+export type OrderSettings = OrderDateSettings & { orderLimit: number | null };
 
 function parseOpenDays(raw: string | undefined): number[] {
   if (raw === undefined) return ALL_DAYS;
@@ -366,6 +360,7 @@ export function parseOrderSettings(rows: { key: string; value: string }[]): Orde
     },
     orderLimit: Number.isInteger(n) && n > 0 ? n : null,
     openDays: parseOpenDays(m.get("order_open_days")),
+    closeOnHolidays: m.get("order_close_on_holidays") !== "0",
   };
 }
 
@@ -380,9 +375,9 @@ export async function getOrderSettings(db: Db): Promise<OrderSettings> {
 
 /**
  * Semua data halaman pesan publik dalam satu perjalanan D1 (db.batch):
- * pengaturan, menu aktif + beans + relasi add-on, add-on aktif, dan daftar pesanan hari ini + besok.
+ * pengaturan, menu aktif + beans + relasi add-on, add-on aktif, dan daftar pesanan untuk semua tanggal yang ditawarkan.
  */
-export async function getPublicOrderPageData(db: Db, todayDate: string, tomorrowDate: string) {
+export async function getPublicOrderPageData(db: Db, dates: string[]) {
   const [settingRows, items, beanRows, addonLinkRows, addonList, salesRows] = await db.batch([
     db.select().from(settings),
     activeMenuItemsQuery(db),
@@ -392,22 +387,21 @@ export async function getPublicOrderPageData(db: Db, todayDate: string, tomorrow
     db
       .select()
       .from(sales)
-      .where(and(inArray(sales.saleDate, [todayDate, tomorrowDate]), isNull(sales.cancelledAt)))
+      .where(and(inArray(sales.saleDate, dates), isNull(sales.cancelledAt)))
       .orderBy(asc(sales.createdAt), asc(sales.id)),
   ]);
-  const toSaleRow = (s: typeof sales.$inferSelect): SaleRow => ({
-    ...s,
-    addons: [],
-    addonsTotal: 0,
-    total: s.itemPrice * s.qty,
-  });
+  const rowsByDate = new Map<string, SaleRow[]>();
+  for (const row of salesRows) {
+    const rows = rowsByDate.get(row.saleDate) ?? [];
+    rows.push({ ...row, addons: [], addonsTotal: 0, total: row.itemPrice * row.qty });
+    rowsByDate.set(row.saleDate, rows);
+  }
   return {
     ...parseOrderSettings(settingRows),
     menu: attachMenuRelations(items, beanRows, addonLinkRows, "public",
       parseSharedVariants(settingRows.find((row) => row.key === SHARED_VARIANTS_SETTING)?.value)),
     addonList,
-    rowsToday: salesRows.filter((r) => r.saleDate === todayDate).map(toSaleRow),
-    rowsTomorrow: salesRows.filter((r) => r.saleDate === tomorrowDate).map(toSaleRow),
+    rowsByDate,
   };
 }
 
@@ -464,7 +458,7 @@ export async function saveTodayCutoff(db: Db, cutoff: string, enabled = true) {
   ]);
 }
 
-/** Maksimal cup per hari pemesanan (berlaku sama untuk hari ini dan besok); null = tanpa limit. */
+/** Maksimal cup per tanggal pemesanan; null = tanpa limit. */
 export async function getOrderLimit(db: Db): Promise<number | null> {
   return (await getOrderSettings(db)).orderLimit;
 }
@@ -478,6 +472,11 @@ export async function saveOrderLimit(db: Db, limit: number | null) {
 export async function saveOpenDays(db: Db, days: number[]) {
   const value = days.join(",");
   await db.insert(settings).values({ key: "order_open_days", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+}
+
+export async function saveCloseOnHolidays(db: Db, closed: boolean) {
+  const value = closed ? "1" : "0";
+  await db.insert(settings).values({ key: "order_close_on_holidays", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
 }
 
 /** Total cup (jumlah qty) pada satu tanggal. */

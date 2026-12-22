@@ -3,10 +3,11 @@ import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderSettings, saveOpenDays, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
+import { countCups, getOrderSettings, saveCloseOnHolidays, saveOpenDays, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
 import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
-import { DAY_NAMES, DAY_ORDER, dayClosedMessage, dayState, dotTime, isHHMM } from "../../lib/orderHours";
-import { shiftDate, todayWIB, weekdayName } from "../../lib/format";
+import { DAY_NAMES, DAY_ORDER, dateState, dayClosedMessage, dotTime, isHHMM, ORDER_DAYS_AHEAD } from "../../lib/orderHours";
+import { HOLIDAYS, HOLIDAYS_COVER_UNTIL } from "../../lib/holidays";
+import { shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
 
 const db = getDb();
 
@@ -46,6 +47,15 @@ if (Astro.request.method === "POST") {
     }
     return Astro.redirect("/dashboard/pengaturan");
   }
+  if (form.get("intent") === "holidays") {
+    try {
+      await saveCloseOnHolidays(db, form.get("close_on_holidays") === "on");
+      setFlash(Astro.cookies, { type: "success", message: "Pengaturan libur tersimpan." });
+    } catch {
+      setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan pengaturan libur." });
+    }
+    return Astro.redirect("/dashboard/pengaturan");
+  }
   const noHourLimit = form.get("no_hour_limit") === "on";
   const noCutoff = form.get("no_cutoff") === "on";
   const parsed = HoursInput.safeParse({
@@ -67,16 +77,19 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies, Astro.request);
-const today = todayWIB();
+const now = new Date();
+const today = todayWIB(now);
 const tomorrow = shiftDate(today, 1);
 // Semua pengaturan dibaca dalam 1 query, paralel dengan hitungan cup hari ini & besok.
-const [{ hours, todayCutoff: cutoff, orderLimit: limit, openDays }, booked, bookedToday] = await Promise.all([
+const [settings, booked, bookedToday] = await Promise.all([
   getOrderSettings(db),
   countCups(db, tomorrow),
   countCups(db, today),
 ]);
-const state = dayState("tomorrow", hours, null, new Date(), openDays);
-const todayState = dayState("today", hours, cutoff.enabled ? cutoff.time : null, new Date(), openDays);
+const { hours, todayCutoff: cutoff, orderLimit: limit, openDays, closeOnHolidays } = settings;
+const state = dateState(tomorrow, settings, now);
+const todayState = dateState(today, settings, now);
+const upcomingHolidays = Object.entries(HOLIDAYS).filter(([date]) => date >= today).sort(([a], [b]) => a.localeCompare(b)).slice(0, 5);
 const quotaText = (n: number) =>
   `${n} cup` + (limit !== null ? ` dari ${limit} · ${Math.max(0, limit - n) === 0 ? "sudah penuh" : `sisa ${limit - n} cup`}` : "");
 ---
@@ -110,11 +123,40 @@ const quotaText = (n: number) =>
   </section>
 
   <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
+    <h2 class="mb-2 text-lg font-semibold">Libur nasional</h2>
+    <form method="post" class="card space-y-4 p-4">
+      <input type="hidden" name="intent" value="holidays" />
+      <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="close_on_holidays" checked={closeOnHolidays} class="h-5 w-5 shrink-0 accent-maroon-700" />
+        Tutup saat libur nasional dan cuti bersama
+      </label>
+      {shiftDate(today, ORDER_DAYS_AHEAD) > HOLIDAYS_COVER_UNTIL && (
+        <p class="rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
+          Daftar libur belum mencakup 7 hari ke depan, perbarui src/lib/holidays.ts
+        </p>
+      )}
+      {upcomingHolidays.length > 0 && (
+        <ul aria-label="Libur terdekat" class="divide-y divide-stone-100 border-y border-stone-100">
+          {upcomingHolidays.map(([date, holiday]) => (
+            <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5 text-sm">
+              <div>
+                <p class="font-medium">{holiday.name}</p>
+                <time datetime={date} class="text-stone-500">{weekdayName(date)}, {shortDate(date)}</time>
+              </div>
+              <span class="text-xs text-stone-500">{holiday.kind === "libur" ? "Libur nasional" : "Cuti bersama"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button class="btn-primary w-full sm:w-auto">Simpan</button>
+    </form>
+  </section>
+
+  <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
     <h2 class="mb-2 text-lg font-semibold">Jam pemesanan</h2>
     <form method="post" class="card space-y-4 p-4">
       <p class="text-sm text-stone-500">
-        Pesanan untuk hari ini dan besok dibuka sejak 00.00 sampai batas jam masing-masing (WIB). Setelah lewat batas jam, pembeli tidak bisa memesan di halaman pesan.
-        Pesanan yang dicatat admin di dashboard tidak dibatasi.
+        Batas jam (WIB) hanya berlaku untuk pesanan hari ini dan besok. Tanggal lainnya mengikuti hari buka dan jadwal libur. Staf bisa mencatat pesanan kapan saja.
       </p>
       <div>
         <label class="label !text-base !font-semibold !text-stone-800" for="cutoff">Batas Pesan Hari Ini</label>
@@ -163,7 +205,7 @@ const quotaText = (n: number) =>
     <form method="post" class="card space-y-4 p-4" data-limit-form>
       <input type="hidden" name="intent" value="limit" />
       <p class="text-sm text-stone-500">
-        Batas jumlah cup per hari, berlaku sama untuk pesanan hari ini dan besok (dihitung terpisah per tanggal). Setelah penuh, pembeli tidak bisa memesan lagi. Pesanan yang dicatat admin di dashboard tidak dibatasi.
+        Limit dihitung terpisah untuk setiap tanggal pesanan. Kalau tanggal itu penuh, pembeli bisa memilih tanggal lain. Pesanan yang dicatat staf tetap masuk meski kuota sudah penuh.
       </p>
       <div>
         <label class="label !text-base !font-semibold !text-stone-800" for="limit">Maksimal cup per hari</label>
