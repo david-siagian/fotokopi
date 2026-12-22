@@ -12,8 +12,9 @@ import { rupiah } from "../../lib/format";
 import { getDb } from "../../db/client";
 import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes } from "../../db/schema";
 import { BEANS_GROUP, withLocalOptionIds } from "../../lib/menuOptions";
-import { readMenuVariantForm } from "../../lib/menuVariantForm";
-import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+import { readMenuVariantFormAt } from "../../lib/menuVariantForm";
+import { firstIssue, issueField, rejectForm, setFlash, takeFlash } from "../../lib/flash";
+import type { FieldRef } from "../../lib/formErrors";
 import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveCatalog } from "../../db/sharedVariants";
 import { isSharedSource, newAddonConflict, preserveSharedSources, sharedVariantsForAdmin, sharedGroupKey, sharedOptions } from "../../lib/sharedVariants";
 
@@ -42,7 +43,9 @@ if (Astro.request.method === "POST") {
   const intent = String(form.get("intent"));
   const id = Number(form.get("id"));
   const revision = await readCatalogRevision(db);
-  const fail = (message: string) => {
+  const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, "/dashboard/menu", at);
+  // Data di halaman sudah usang (diubah di tab lain): tutup dialog dan muat ulang supaya terlihat yang terbaru.
+  const reload = (message: string) => {
     setFlash(Astro.cookies, { type: "error", message });
     return Astro.redirect("/dashboard/menu");
   };
@@ -55,7 +58,8 @@ if (Astro.request.method === "POST") {
       sortOrder: form.get("sort_order") || 0,
       isActive: intent === "create_menu" || form.get("is_active") === "on",
     });
-    const options = parsed.success ? readMenuVariantForm(form) : [];
+    const variantForm = parsed.success ? readMenuVariantFormAt(form) : [];
+    const options = Array.isArray(variantForm) ? variantForm : variantForm.message;
     const update = intent === "save_menu";
     const [currentMenus, stored] = parsed.success && typeof options !== "string"
       ? await Promise.all([db.select().from(menuItems), loadSharedVariants(db)])
@@ -72,17 +76,17 @@ if (Astro.request.method === "POST") {
         !current.options.some((old) => sharedGroupKey(old.name) === key));
     });
     if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
-    } else if (typeof options === "string") {
-      setFlash(Astro.cookies, { type: "error", message: options });
+      return fail(firstIssue(parsed.error), issueField(parsed.error, { sortOrder: "sort_order", isActive: "is_active" }));
+    } else if (!Array.isArray(variantForm)) {
+      return fail(variantForm.message, variantForm.field ? { field: variantForm.field, index: variantForm.index } : undefined);
     } else if (invalidShared) {
-      setFlash(Astro.cookies, { type: "error", message: "Atur Espresso, Sugar Level, Milk Option, dan Ice Level lewat halaman Varian." });
+      return fail("Atur Espresso, Sugar Level, Milk Option, dan Ice Level lewat halaman Varian.");
     } else if (update && !current) {
-      setFlash(Astro.cookies, { type: "error", message: "Menu tidak ditemukan." });
+      return reload("Menu tidak ditemukan.");
     } else if (invalidIds) {
-      return fail(catalogChangedMessage);
+      return reload(catalogChangedMessage);
     } else {
-      const local = options.map((group) => ({ ...group, groupId: group.groupId ?? `local:${crypto.randomUUID()}` }));
+      const local = variantForm.map((group) => ({ ...group, groupId: group.groupId ?? `local:${crypto.randomUUID()}` }));
       const values = {
         name: parsed.data.name,
         description: parsed.data.description ?? null,
@@ -127,7 +131,7 @@ if (Astro.request.method === "POST") {
         ...updates,
         ...(beanIds.length ? [db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))] : []),
         ...(addonIds.length ? [db.insert(menuAddons).values(addonIds.map((addonId) => ({ menuItemId: menuId, addonId })))] : []),
-      ], { value: stored?.raw }))) return fail(catalogChangedMessage);
+      ], { value: stored?.raw }))) return reload(catalogChangedMessage);
       setFlash(Astro.cookies, { type: "success", message: `Menu "${values.name}" tersimpan.` });
     }
   } else if (intent === "save_bean" || intent === "create_bean") {
@@ -136,9 +140,9 @@ if (Astro.request.method === "POST") {
       ? await db.select({ id: beans.id }).from(beans).where(and(eq(beans.name, parsed.data.name), ne(beans.id, intent === "save_bean" ? id : 0)))
       : [];
     if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+      return fail(firstIssue(parsed.error), issueField(parsed.error, { sortOrder: "sort_order" }));
     } else if (taken.length) {
-      setFlash(Astro.cookies, { type: "error", message: `Beans "${parsed.data.name}" sudah ada.` });
+      return fail(`Beans "${parsed.data.name}" sudah ada.`, { field: "name" });
     } else {
       if (intent === "create_bean") {
         await db.insert(beans).values(parsed.data);
@@ -150,7 +154,7 @@ if (Astro.request.method === "POST") {
             .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true)),
           loadSharedVariants(db),
         ]);
-        if (!current) return fail("Beans tidak ditemukan.");
+        if (!current) return reload("Beans tidak ditemukan.");
         for (const { menu } of targets) {
           const linked = activeAddons.filter((addon) => addon.menuId === menu.id);
           const duplicate = newAddonConflict(
@@ -160,7 +164,7 @@ if (Astro.request.method === "POST") {
           if (duplicate) return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} sebelum memakai nama beans yang sama.`);
         }
         if (!(await saveCatalog(db, revision, [db.update(beans).set(parsed.data).where(eq(beans.id, id))],
-          { value: config.raw }))) return fail(catalogChangedMessage);
+          { value: config.raw }))) return reload(catalogChangedMessage);
       }
       setFlash(Astro.cookies, { type: "success", message: `Beans "${parsed.data.name}" tersimpan.` });
     }
@@ -173,7 +177,7 @@ if (Astro.request.method === "POST") {
     const gone = await db.query.beans.findFirst({ where: eq(beans.id, id) });
     if (gone && !(await saveCatalog(db, revision, [
       db.delete(menuBeans).where(eq(menuBeans.beanId, id)), db.delete(beans).where(eq(beans.id, id)),
-    ]))) return fail(catalogChangedMessage);
+    ]))) return reload(catalogChangedMessage);
     if (gone) setFlash(Astro.cookies, { type: "success", message: `Beans "${gone.name}" dihapus. Pesanan lama tetap mencatat namanya.` });
   } else if (intent === "save_addon" || intent === "create_addon") {
     const parsed = AddonInput.safeParse({
@@ -182,7 +186,7 @@ if (Astro.request.method === "POST") {
       isActive: intent === "create_addon" || form.get("is_active") === "on",
     });
     if (!parsed.success) {
-      setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
+      return fail(firstIssue(parsed.error), issueField(parsed.error, { isActive: "is_active" }));
     } else {
       if (intent === "create_addon") {
         await db.insert(addons).values(parsed.data);
@@ -194,7 +198,7 @@ if (Astro.request.method === "POST") {
           loadSharedVariants(db),
         ]);
         if (!current) {
-          return fail("Add-on tidak ditemukan.");
+          return reload("Add-on tidak ditemukan.");
         }
         for (const { menu } of targets) {
           const target = { ...menu, beanNames: beanLinks.filter((bean) => bean.menuId === menu.id).map((bean) => bean.name) };
@@ -207,7 +211,7 @@ if (Astro.request.method === "POST") {
           }
         }
         if (!(await saveCatalog(db, revision, [db.update(addons).set(parsed.data).where(eq(addons.id, id))],
-          { value: shared.raw }))) return fail(catalogChangedMessage);
+          { value: shared.raw }))) return reload(catalogChangedMessage);
       }
       setFlash(Astro.cookies, { type: "success", message: `Add on "${parsed.data.name}" tersimpan.` });
     }
@@ -215,13 +219,13 @@ if (Astro.request.method === "POST") {
     const gone = await db.query.addons.findFirst({ where: eq(addons.id, id) });
     if (gone && !(await saveCatalog(db, revision, [
       db.delete(menuAddons).where(eq(menuAddons.addonId, id)), db.delete(addons).where(eq(addons.id, id)),
-    ]))) return fail(catalogChangedMessage);
+    ]))) return reload(catalogChangedMessage);
     if (gone) setFlash(Astro.cookies, { type: "success", message: `Add on "${gone.name}" dihapus. Penjualan lama tetap mencatat namanya.` });
   }
   return Astro.redirect("/dashboard/menu");
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 // Dari tombol Rilis di Resep > Coba-Coba: isi form Tambah Menu dengan data coba-coba.
 const rilisId = Number(Astro.url.searchParams.get("rilis")) || 0;
 const [rilis] = rilisId ? await db.select().from(trialRecipes).where(eq(trialRecipes.id, rilisId)) : [];
@@ -356,7 +360,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
 
   <Sheet id="menu-new-sheet" title="Tambah Menu">
     <div data-autoopen={rilis ? "" : undefined} hidden></div>
-    <form method="post" data-native class="space-y-4">
+    <form method="post" class="space-y-4">
       <input type="hidden" name="intent" value="create_menu" />
       <div>
         <label class="label" for="new-name">Nama</label>
@@ -406,7 +410,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     menu.map((m) => (
       <Sheet id={`menu-sheet-${m.id}`} title="Ubah Menu">
-        <form method="post" data-native class="space-y-4">
+        <form method="post" class="space-y-4">
           <input type="hidden" name="intent" value="save_menu" />
           <input type="hidden" name="id" value={m.id} />
           <div>
@@ -459,7 +463,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     beanList.map((b) => (
       <Sheet id={`bean-sheet-${b.id}`} title="Ubah Beans">
-        <form method="post" data-native class="space-y-4">
+        <form method="post" class="space-y-4">
           <input type="hidden" name="intent" value="save_bean" />
           <input type="hidden" name="id" value={b.id} />
           <BeanFields id={`bean-${b.id}-f`} name={b.name} surcharge={b.surcharge} sortOrder={b.sortOrder} />
@@ -478,7 +482,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   {
     addonList.map((a) => (
       <Sheet id={`addon-sheet-${a.id}`} title="Ubah Add On">
-        <form method="post" data-native class="space-y-4">
+        <form method="post" class="space-y-4">
           <input type="hidden" name="intent" value="save_addon" />
           <input type="hidden" name="id" value={a.id} />
           <div>

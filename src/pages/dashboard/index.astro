@@ -4,9 +4,9 @@ import DateField from "../../components/DateField.astro";
 import { getDb } from "../../db/client";
 import { ORDER_DAYS_AHEAD } from "../../lib/orderHours";
 import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
-import { setFlash, takeFlash } from "../../lib/flash";
+import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
 import PenjualanBody from "../../components/penjualan/PenjualanBody.astro";
-import { cancelSale, createSale, editSale } from "../../lib/sales";
+import { cancelSale, createSale, editSale, type SaleResult } from "../../lib/sales";
 
 const db = getDb();
 const today = todayWIB();
@@ -21,12 +21,15 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const intent = form.get("intent");
   const handler = intent === "create_sale" ? createSale : intent === "edit_sale" ? editSale : intent === "cancel_sale" ? cancelSale : null;
-  const result = handler ? await handler(db, form) : { flash: null };
+  const result: SaleResult = handler ? await handler(db, form) : { flash: null };
+  const next = unpaid ? "/dashboard?filter=belum-lunas" : `/dashboard?date=${result.redirectDate ?? date}`;
+  // Isian salah: dialog Tambah/Edit tetap terbuka dengan pesan di dekat kolomnya.
+  if (result.flash?.type === "error" && !result.stale) return rejectForm(Astro, result.flash.message, next, result.at);
   if (result.flash) setFlash(Astro.cookies, result.flash);
-  return Astro.redirect(unpaid ? "/dashboard?filter=belum-lunas" : `/dashboard?date=${result.redirectDate ?? date}`);
+  return Astro.redirect(next);
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 const isToday = date === today;
 ---
 

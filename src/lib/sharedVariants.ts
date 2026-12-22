@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { MenuOptionGroup } from "../db/schema";
+import type { FormError } from "./formErrors.ts";
 import { withLocalOptionIds } from "./menuOptions";
 
 export const SHARED_VARIANTS_SETTING = "shared_menu_variants";
@@ -31,6 +32,30 @@ export const sharedChoiceSchema = z.object({
 });
 
 export const iceModeSchema = z.enum(["direct", "iced"]);
+
+/** Baca form Nama & harga satu grup varian. Kesalahan menyebut baris (choice_name/choice_price + urutan). */
+export function readSharedChoices(
+  names: (FormDataEntryValue | string)[], prices: (FormDataEntryValue | string)[], expected: number,
+): { choices: SharedChoice[]; error?: never } | { choices?: never; error: FormError } {
+  if (names.length !== expected || prices.length !== expected) return { error: { message: "Lengkapi nama dan harga setiap pilihan." } };
+  const choices: SharedChoice[] = [];
+  for (const [index, name] of names.entries()) {
+    const price = prices[index];
+    if (typeof price !== "string" || !/^\d+$/.test(price)) {
+      return { error: { message: "Isi tambahan harga dalam rupiah. Gunakan 0 jika sudah termasuk.", field: "choice_price", index } };
+    }
+    const checked = sharedChoiceSchema.safeParse({ name, price: Number(price) });
+    if (!checked.success) {
+      const at = checked.error.issues[0]?.path[0] === "price" ? "choice_price" : "choice_name";
+      return { error: { message: "Gunakan nama pilihan yang singkat dan harga antara Rp0 dan Rp10.000.000.", field: at, index } };
+    }
+    if (choices.some((choice) => choice.name.toLowerCase() === checked.data.name.toLowerCase())) {
+      return { error: { message: "Setiap pilihan dalam grup perlu nama yang berbeda.", field: "choice_name", index } };
+    }
+    choices.push(checked.data);
+  }
+  return { choices };
+}
 
 const assignmentSchema = z.object({
   enabled: z.boolean(),

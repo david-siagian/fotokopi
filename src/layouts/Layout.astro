@@ -221,6 +221,9 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
     {!bare && <SelectEnhance />}
     {!bare && <RupiahInput />}
     <script>
+      import { clearFormErrors, showFormError } from "../lib/formErrorDom.ts";
+      import { FORM_DIALOG_HEADER, validityMessage } from "../lib/formErrors.ts";
+
       // Alur riwayat (tombol Kembali):
       //  - Form POST dikirim lewat fetch lalu hasil redirect MENGGANTI entri saat ini,
       //    jadi simpan/hapus/ubah status/login/keluar tidak menambah entri riwayat.
@@ -304,8 +307,25 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
         const body = new URLSearchParams(new FormData(f, e.submitter) as unknown as Record<string, string>);
         const buttons = f.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
         buttons.forEach((b) => (b.disabled = true));
+        // Form di dalam dialog (atau bertanda data-inline-errors): penolakan isian dijawab JSON 422 dan
+        // ditampilkan di form ini; dialog tetap terbuka dan isian di halaman tidak hilang.
+        const inDialog = !!f.closest("dialog") || f.hasAttribute("data-inline-errors");
+        if (inDialog) clearFormErrors(f);
         try {
-          const res = await fetch(f.action, { method: "POST", body, redirect: "follow", credentials: "same-origin" });
+          const res = await fetch(f.action, {
+            method: "POST",
+            body,
+            redirect: "follow",
+            credentials: "same-origin",
+            headers: inDialog ? { [FORM_DIALOG_HEADER]: "1" } : undefined,
+          });
+          if (inDialog && res.status === 422 && res.headers.get("content-type")?.includes("application/json")) {
+            const { error, field, index } = await res.json();
+            buttons.forEach((b) => (b.disabled = false));
+            f.dispatchEvent(new CustomEvent("form-submit-error", { bubbles: true }));
+            showFormError(f, { message: error, field, index });
+            return;
+          }
           if (res.redirected) {
             // Kembali ke halaman yang sama (mis. Simpan pengaturan): ingat posisi gulir.
             try {
@@ -334,6 +354,34 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
           setTimeout(() => msg.remove(), 5000);
         }
       });
+
+      // Dialog ditutup (Tutup/Escape/klik latar): pesan kesalahan lama tidak ikut tampil saat dibuka lagi.
+      document.addEventListener(
+        "close",
+        (e) => {
+          if (e.target instanceof HTMLDialogElement) e.target.querySelectorAll("form").forEach(clearFormErrors);
+        },
+        true,
+      );
+
+      // Cek bawaan browser (required, min, max, ...) di form dalam dialog atau bertanda data-inline-errors: tampilkan pesan dengan gaya
+      // sendiri di bawah field pertama yang salah, bukan gelembung bawaan browser.
+      let invalidShown = false;
+      document.addEventListener(
+        "invalid",
+        (e) => {
+          const el = e.target as HTMLInputElement;
+          const f = el.form;
+          if (!f?.closest("dialog.sheet") && !f?.hasAttribute("data-inline-errors")) return;
+          e.preventDefault();
+          if (invalidShown) return;
+          invalidShown = true;
+          // Event invalid untuk tiap field datang dalam satu tugas; reset sesudahnya agar hanya field pertama yang diberi pesan.
+          setTimeout(() => (invalidShown = false));
+          showFormError(f, { message: validityMessage(el.validity, { min: el.min, max: el.max, maxLength: el.maxLength }) }, el);
+        },
+        true,
+      );
     </script>
   </body>
 </html>

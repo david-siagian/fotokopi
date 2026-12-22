@@ -35,7 +35,7 @@ if (Astro.request.method === "POST") {
   return Astro.redirect(dateUrl(date));
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 const payAmount = flash?.type === "success" && Number.isInteger(flash.amount) && flash.amount! > 0 ? flash.amount! : null;
 let payQr: string | null = null;
 try {

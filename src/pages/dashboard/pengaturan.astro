@@ -76,7 +76,7 @@ if (Astro.request.method === "POST") {
   return Astro.redirect("/dashboard/pengaturan");
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 const now = new Date();
 const today = todayWIB(now);
 const tomorrow = shiftDate(today, 1);

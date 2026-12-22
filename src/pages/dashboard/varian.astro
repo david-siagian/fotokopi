@@ -4,10 +4,11 @@ import Layout from "../../layouts/Layout.astro";
 import { getDb } from "../../db/client";
 import { addons, menuAddons, menuItems } from "../../db/schema";
 import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveSharedVariants } from "../../db/sharedVariants";
-import { setFlash, takeFlash } from "../../lib/flash";
+import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
+import type { FieldRef } from "../../lib/formErrors";
 import { rupiah } from "../../lib/format";
 import {
-  getSharedAssignment, hasIcedServing, iceModeSchema, newAddonConflict, sharedVariantsForAdmin, sharedChoiceSchema, SHARED_GROUP_NAMES, SHARED_GROUPS,
+  getSharedAssignment, hasIcedServing, iceModeSchema, newAddonConflict, readSharedChoices, sharedVariantsForAdmin, SHARED_GROUP_NAMES, SHARED_GROUPS,
   type SharedAssignment, type SharedGroupKey,
 } from "../../lib/sharedVariants";
 
@@ -36,54 +37,47 @@ const iceModeId = (menuId: number) => "ice-mode-" + menuId;
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
-  const fail = (message: string) => {
+  // Isian salah: pesan di dekat kolomnya, isian di halaman tetap (handler Layout, data-inline-errors).
+  const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, pathFor(key), at);
+  // Data di halaman sudah usang: muat ulang supaya terlihat yang terbaru.
+  const reload = (message: string) => {
     setFlash(Astro.cookies, { type: "error", message });
     return Astro.redirect(pathFor(key));
   };
   if (form.get("revision") !== String(config.revision)) {
-    return fail("Varian sudah diperbarui. Periksa pilihan terbaru sebelum menyimpan ulang.");
+    return reload("Varian sudah diperbarui. Periksa pilihan terbaru sebelum menyimpan ulang.");
   }
   const previous = structuredClone(config);
 
   if (priceView) {
-    const names = form.getAll("choice_name");
-    const prices = form.getAll("choice_price");
-    if (names.length !== choices.length || prices.length !== choices.length) return fail("Lengkapi nama dan harga setiap pilihan.");
-    const next = [];
-    for (const [index, name] of names.entries()) {
-      const price = prices[index];
-      if (typeof price !== "string" || !/^\d+$/.test(price)) return fail("Isi tambahan harga dalam rupiah. Gunakan 0 jika sudah termasuk.");
-      const checked = sharedChoiceSchema.safeParse({ name, price: Number(price) });
-      if (!checked.success) return fail("Gunakan nama pilihan yang singkat dan harga antara Rp0 dan Rp10.000.000.");
-      next.push(checked.data);
-    }
-    if (new Set(next.map((choice) => choice.name.toLowerCase())).size !== next.length) {
-      return fail("Setiap pilihan dalam grup perlu nama yang berbeda.");
-    }
-    config.groups[key] = next;
+    const read = readSharedChoices(form.getAll("choice_name"), form.getAll("choice_price"), choices.length);
+    if (read.error) return read.error.field ? fail(read.error.message, { field: read.error.field, index: read.error.index }) : reload(read.error.message);
+    config.groups[key] = read.choices;
   } else {
     const submitted = form.getAll("menu_id");
     const valid = new Map(editable.map((target) => [String(target.menu.id), target]));
     const enabled = new Set(form.getAll("enabled"));
     if (!submitted.length || new Set(submitted).size !== submitted.length ||
         submitted.some((id) => typeof id !== "string" || !valid.has(id)) ||
-        [...enabled].some((id) => !submitted.includes(id))) return fail("Muat ulang halaman untuk melihat daftar menu terbaru.");
+        [...enabled].some((id) => !submitted.includes(id))) return reload("Muat ulang halaman untuk melihat daftar menu terbaru.");
     const updates: { id: number; assignment: SharedAssignment }[] = [];
     for (const id of submitted) {
       const { menu, assignment } = valid.get(String(id))!;
       const on = enabled.has(id);
+      // Kotak centang menu ini (urutan sama dengan daftar di halaman): pesan tampil di bawahnya.
+      const atMenu = { field: "enabled", index: editable.findIndex((target) => target.menu.id === menu.id) };
       const indices = form.getAll(chosenId(menu.id));
       if (indices.some((index) => typeof index !== "string" || !/^\d+$/.test(index) || !choices[Number(index)])) {
-        return fail("Pilihan racikan tidak valid. Muat ulang sebelum menyimpan.");
+        return reload("Pilihan racikan tidak valid. Muat ulang sebelum menyimpan.");
       }
       const selected = [...new Set(indices.map(Number))];
-      if (on && !selected.length) return fail(`Pilih minimal satu opsi ${groupName} untuk ${menu.name}, atau nonaktifkan varian ini di menu tersebut.`);
+      if (on && !selected.length) return fail(`Pilih minimal satu opsi ${groupName} untuk ${menu.name}, atau nonaktifkan varian ini di menu tersebut.`, atMenu);
       let iceMode = assignment.iceMode;
       if (key === "ice" && on) {
         const mode = iceModeSchema.safeParse(form.get(iceModeId(menu.id)));
-        if (!mode.success) return fail("Pilih cara tampil Ice Level untuk " + menu.name + ".");
+        if (!mode.success) return fail("Pilih cara tampil Ice Level untuk " + menu.name + ".", atMenu);
         if (mode.data === "iced" && !hasIcedServing(menu) && (!assignment.enabled || assignment.iceMode !== "iced")) {
-          return fail("Tambahkan pilihan Iced di Penyajian " + menu.name + ", atau pilih Langsung tampil.");
+          return fail("Tambahkan pilihan Iced di Penyajian " + menu.name + ", atau pilih Langsung tampil.", atMenu);
         }
         iceMode = mode.data;
       }
@@ -101,13 +95,13 @@ if (Astro.request.method === "POST") {
     }
   }
   if (!(await saveSharedVariants(db, catalogRevision, stored.raw, config))) {
-    return fail(catalogChangedMessage);
+    return reload(catalogChangedMessage);
   }
   setFlash(Astro.cookies, { type: "success", message: priceView ? "Nama dan harga varian tersimpan." : "Pilihan menu tersimpan." });
   return Astro.redirect(pathFor(key));
 }
 
-const flash = takeFlash(Astro.cookies);
+const flash = takeFlash(Astro.cookies, Astro.request);
 const activeCount = editable.filter(({ assignment }) => assignment.enabled).length;
 const optionCounts = choices.map((_, index) => editable.filter(({ assignment }) => assignment.enabled && assignment.choices.includes(index)).length);
 const initialOption = optionCounts.findIndex((count) => count > 0 && count < activeCount);
@@ -138,7 +132,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
     )}
 
     {priceView ? (
-      <form method="post" data-native class="mt-4 space-y-4">
+      <form method="post" data-inline-errors class="mt-4 space-y-4">
         <input type="hidden" name="revision" value={config.revision} />
         <p class="text-sm text-stone-600">Harga ini berlaku untuk pesanan baru pada semua menu yang memakai pilihan tersebut.</p>
         <div class="card space-y-3 p-3">
@@ -146,7 +140,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
             <span>Nama pilihan</span><span>Tambahan (Rp)</span>
           </div>
           {choices.map((choice) => (
-            <div class="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-2">
+            <div class="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-2" data-error-after>
               <input class="input min-h-11 min-w-0 px-2.5" name="choice_name" aria-label={`Nama pilihan ${choice.name}`} value={choice.name} required maxlength="80" />
               <input class="input min-h-11 min-w-0 px-2.5 text-right tabular-nums" name="choice_price" aria-label={`Tambahan harga ${choice.name}`} type="text" data-rupiah inputmode="numeric" value={choice.price} required />
             </div>
@@ -157,7 +151,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
     ) : targets.length === 0 ? (
       <p class="card mt-4 p-4 text-sm text-stone-600">Belum ada menu. Tambahkan menu dulu untuk mengatur pilihan racikan.</p>
     ) : (
-      <form method="post" data-native data-variant-assignments class="mt-4 space-y-2.5">
+      <form method="post" data-inline-errors data-variant-assignments class="mt-4 space-y-2.5">
         <p class="text-sm text-stone-600">Centang menu untuk mengaktifkan varian ini. Buka pilihan di bawah, lalu centang menu yang menawarkan pilihan itu.</p>
         {key === "ice" && (
           <p class="text-sm text-stone-600">Mode Setelah pilih Iced tersedia untuk menu yang punya opsi Iced di Penyajian.</p>
@@ -181,7 +175,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
             )}
             {targets.map(({ menu, assignment }) => (
               assignment ? (
-                <div>
+                <div data-error-after>
                   <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm">
                     <span class="min-w-0 wrap-anywhere">{menuLabel(menu.name, menu.isActive)}</span>
                     <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name="enabled" value={menu.id} checked={assignment.enabled} data-enable={menu.id} />
