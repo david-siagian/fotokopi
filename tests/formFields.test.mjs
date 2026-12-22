@@ -118,3 +118,39 @@ test("Nama & harga varian: kesalahan menunjuk ke baris pilihan yang salah", asyn
   });
   assert.deepEqual(readSharedChoices(["Normal"], ["0"], 2).error, { message: "Lengkapi nama dan harga setiap pilihan." });
 });
+
+const settingsForm = (fields) => {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  return form;
+};
+
+test("Limit pemesanan: angka di luar 1–9999 menunjuk ke kolom limit", async () => {
+  const { readLimitForm } = await import("../src/lib/orderSettingsForm.ts");
+  const error = { message: "Limit harus bilangan bulat 1–9999 cup.", field: "limit" };
+  for (const limit of ["", "0", "10000", "2.5", "abc"]) assert.deepEqual(readLimitForm(settingsForm({ limit })), { error });
+  assert.deepEqual(readLimitForm(settingsForm({})), { error });
+  assert.deepEqual(readLimitForm(settingsForm({ limit: "9999" })), { limit: 9999 });
+  // "Tanpa limit": kolom angka nonaktif dan tidak ikut terkirim.
+  assert.deepEqual(readLimitForm(settingsForm({ unlimited: "on" })), { limit: null });
+});
+
+test("Hari buka: tanpa centang menunjuk ke kotak hari pertama", async () => {
+  const { readOpenDaysForm } = await import("../src/lib/orderSettingsForm.ts");
+  assert.deepEqual(readOpenDaysForm(settingsForm({})), { error: { message: "Pilih minimal satu hari buka.", field: "day_1" } });
+  assert.deepEqual(readOpenDaysForm(settingsForm({ day_0: "on", day_3: "on" })), { days: [3, 0] });
+});
+
+test("Jam pemesanan: jam yang tidak valid menunjuk ke kolom jamnya", async () => {
+  const { readHoursForm } = await import("../src/lib/orderSettingsForm.ts");
+  assert.deepEqual(readHoursForm(settingsForm({ cutoff: "25:00", close: "21:00" })), {
+    error: { message: "Batas jam pesan hari ini tidak valid", field: "cutoff" },
+  });
+  assert.deepEqual(readHoursForm(settingsForm({ cutoff: "10:00", close: "" })), {
+    error: { message: "Batas jam pesan besok tidak valid", field: "close" },
+  });
+  assert.deepEqual(readHoursForm(settingsForm({ cutoff: "10:00", close: "21:00", no_cutoff: "on" })), {
+    hours: { close: "21:00", enabled: true },
+    cutoff: { time: "10:00", enabled: false },
+  });
+});

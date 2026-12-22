@@ -1,79 +1,65 @@
 ---
-import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
 import { countCups, getOrderSettings, saveCloseOnHolidays, saveOpenDays, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
-import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
-import { DAY_NAMES, DAY_ORDER, dateState, dayClosedMessage, dotTime, isHHMM, ORDER_DAYS_AHEAD } from "../../lib/orderHours";
+import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
+import type { FieldRef } from "../../lib/formErrors";
+import { readHoursForm, readLimitForm, readOpenDaysForm } from "../../lib/orderSettingsForm";
+import { DAY_NAMES, DAY_ORDER, dateState, dayClosedMessage, dotTime, ORDER_DAYS_AHEAD } from "../../lib/orderHours";
 import { HOLIDAYS, HOLIDAYS_COVER_UNTIL } from "../../lib/holidays";
 import { shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
 
 const db = getDb();
 
-const HoursInput = z.object({
-  close: z.string().refine(isHHMM, "Batas jam pesan besok tidak valid"),
-  cutoff: z.string().refine(isHHMM, "Batas jam pesan hari ini tidak valid"),
-});
+const PATH = "/dashboard/pengaturan";
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
-  if (form.get("intent") === "limit") {
-    const unlimited = form.get("unlimited") === "on";
-    const n = Number(form.get("limit"));
-    if (!unlimited && !(Number.isInteger(n) && n >= 1 && n <= 9999)) {
-      setFlash(Astro.cookies, { type: "error", message: "Limit harus bilangan bulat 1–9999 cup." });
-    } else {
-      try {
-        await saveOrderLimit(db, unlimited ? null : n);
-        setFlash(Astro.cookies, { type: "success", message: "Limit pemesanan tersimpan." });
-      } catch {
-        setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan limit pemesanan." });
-      }
+  const intent = form.get("intent");
+  // Gagal: pesan tampil di formnya dan isian tetap (handler Layout, data-inline-errors).
+  const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, PATH, at);
+  const saved = (message: string) => {
+    setFlash(Astro.cookies, { type: "success", message });
+    return Astro.redirect(PATH);
+  };
+  if (intent === "limit") {
+    const read = readLimitForm(form);
+    if ("error" in read) return fail(read.error.message, read.error);
+    try {
+      await saveOrderLimit(db, read.limit);
+    } catch {
+      return fail("Gagal menyimpan limit pemesanan.");
     }
-    return Astro.redirect("/dashboard/pengaturan");
+    return saved("Limit pemesanan tersimpan.");
   }
-  if (form.get("intent") === "days") {
-    const days = DAY_ORDER.filter((d) => form.get(`day_${d}`) === "on");
-    if (!days.length) {
-      setFlash(Astro.cookies, { type: "error", message: "Pilih minimal satu hari buka." });
-    } else {
-      try {
-        await saveOpenDays(db, days);
-        setFlash(Astro.cookies, { type: "success", message: "Hari buka tersimpan." });
-      } catch {
-        setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan hari buka." });
-      }
+  if (intent === "days") {
+    const read = readOpenDaysForm(form);
+    if ("error" in read) return fail(read.error.message, read.error);
+    try {
+      await saveOpenDays(db, read.days);
+    } catch {
+      return fail("Gagal menyimpan hari buka.");
     }
-    return Astro.redirect("/dashboard/pengaturan");
+    return saved("Hari buka tersimpan.");
   }
-  if (form.get("intent") === "holidays") {
+  if (intent === "holidays") {
     try {
       await saveCloseOnHolidays(db, form.get("close_on_holidays") === "on");
-      setFlash(Astro.cookies, { type: "success", message: "Pengaturan libur tersimpan." });
     } catch {
-      setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan pengaturan libur." });
+      return fail("Gagal menyimpan pengaturan libur.");
     }
-    return Astro.redirect("/dashboard/pengaturan");
+    return saved("Pengaturan libur tersimpan.");
   }
-  const noHourLimit = form.get("no_hour_limit") === "on";
-  const noCutoff = form.get("no_cutoff") === "on";
-  const parsed = HoursInput.safeParse({
-    close: form.get("close"),
-    cutoff: form.get("cutoff"),
-  });
-  if (!parsed.success) {
-    setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
-  } else {
-    try {
-      await saveOrderHours(db, { close: parsed.data.close, enabled: !noHourLimit });
-      await saveTodayCutoff(db, parsed.data.cutoff, !noCutoff);
-      setFlash(Astro.cookies, { type: "success", message: "Pengaturan jam pemesanan tersimpan." });
-    } catch {
-      setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan. Pastikan migrasi database sudah dijalankan." });
-    }
+  const read = readHoursForm(form);
+  if ("error" in read) return fail(read.error.message, read.error);
+  try {
+    await saveOrderHours(db, read.hours);
+    await saveTodayCutoff(db, read.cutoff.time, read.cutoff.enabled);
+  } catch {
+    return fail("Gagal menyimpan. Pastikan migrasi database sudah dijalankan.");
   }
-  return Astro.redirect("/dashboard/pengaturan");
+  return saved("Pengaturan jam pemesanan tersimpan.");
 }
 
 const flash = takeFlash(Astro.cookies, Astro.request);
@@ -103,13 +89,13 @@ const quotaText = (n: number) =>
   <div class="space-y-6 lg:columns-2 lg:gap-6 lg:space-y-0">
   <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
     <h2 class="mb-2 text-lg font-semibold">Hari buka</h2>
-    <form method="post" class="card space-y-4 p-4">
+    <form method="post" data-inline-errors class="card space-y-4 p-4">
       <input type="hidden" name="intent" value="days" />
       <p class="text-sm text-stone-500">
         Pilih hari dalam seminggu toko menerima pesanan. Pada hari yang tidak dicentang, halaman pesan untuk hari itu menjadi abu-abu dan pembeli tidak bisa memesan.
         Pesanan yang dicatat admin di dashboard tidak dibatasi.
       </p>
-      <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div class="grid grid-cols-2 gap-2 sm:grid-cols-4" data-error-after>
         {
           DAY_ORDER.map((d) => (
             <label class="flex items-center gap-2 text-sm font-medium">
@@ -124,7 +110,7 @@ const quotaText = (n: number) =>
 
   <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
     <h2 class="mb-2 text-lg font-semibold">Libur nasional</h2>
-    <form method="post" class="card space-y-4 p-4">
+    <form method="post" data-inline-errors class="card space-y-4 p-4">
       <input type="hidden" name="intent" value="holidays" />
       <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
         <input type="checkbox" name="close_on_holidays" checked={closeOnHolidays} class="h-5 w-5 shrink-0 accent-maroon-700" />
@@ -154,7 +140,7 @@ const quotaText = (n: number) =>
 
   <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
     <h2 class="mb-2 text-lg font-semibold">Jam pemesanan</h2>
-    <form method="post" class="card space-y-4 p-4">
+    <form method="post" data-inline-errors class="card space-y-4 p-4">
       <p class="text-sm text-stone-500">
         Batas jam (WIB) hanya berlaku untuk pesanan hari ini dan besok. Tanggal lainnya mengikuti hari buka dan jadwal libur. Staf bisa mencatat pesanan kapan saja.
       </p>
@@ -202,7 +188,7 @@ const quotaText = (n: number) =>
 
   <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
     <h2 class="mb-2 text-lg font-semibold">Limit pemesanan</h2>
-    <form method="post" class="card space-y-4 p-4" data-limit-form>
+    <form method="post" data-inline-errors class="card space-y-4 p-4" data-limit-form>
       <input type="hidden" name="intent" value="limit" />
       <p class="text-sm text-stone-500">
         Limit dihitung terpisah untuk setiap tanggal pesanan. Kalau tanggal itu penuh, pembeli bisa memilih tanggal lain. Pesanan yang dicatat staf tetap masuk meski kuota sudah penuh.
@@ -237,6 +223,7 @@ const quotaText = (n: number) =>
     const num = f.querySelector<HTMLInputElement>("[name=limit]")!;
     box.addEventListener("change", () => {
       num.disabled = box.checked;
+      num.dispatchEvent(new Event("input", { bubbles: true })); // pesan kesalahan limit tidak berlaku lagi
       if (!box.checked) num.focus();
     });
   </script>

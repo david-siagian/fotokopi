@@ -37,8 +37,8 @@ export function showFormError(form: HTMLFormElement, err: FormError, target?: HT
   // Kolom di dalam bagian lipat yang tertutup (halaman Varian): buka supaya pesannya terlihat.
   const fold = msg.closest("details");
   if (fold && !fold.open) fold.open = true;
-  // Dropdown & tanggal kustom: elemen aslinya tak terlihat; tandai dan fokuskan tombol tampilannya.
-  const shown = el.getAttribute("aria-hidden") === "true" ? (el.parentElement?.querySelector<HTMLElement>(":scope > .input") ?? el) : el;
+  // Dropdown, tanggal & jam kustom: elemen aslinya tak terlihat; tandai dan fokuskan tombol tampilannya.
+  const shown = el.getAttribute("aria-hidden") === "true" || (el as HTMLInputElement).type === "hidden" ? (el.parentElement?.querySelector<HTMLElement>(":scope > .input") ?? el) : el;
   shown.setAttribute("aria-invalid", "true");
   const clear = () => {
     msg.remove();
