@@ -39,11 +39,14 @@ export const openDaysText = (openDays: number[]) => DAY_ORDER.filter((d) => open
 export type OrderDay = "today" | "tomorrow";
 
 export type DayState = { open: true } | { open: false; title: string; detail: string; holiday?: true };
+export type OrderDateOverride = "open" | "closed";
+
 export type OrderDateSettings = {
   hours: OrderHours;
   todayCutoff: { enabled: boolean; time: string };
   openDays: number[];
   closeOnHolidays: boolean;
+  dateOverrides: ReadonlyMap<string, OrderDateOverride>;
 };
 
 export function orderDateInRange(date: string | null | undefined, today: string): date is string {
@@ -79,24 +82,30 @@ export function dateState(date: string, settings: OrderDateSettings, now = new D
       detail: `Pilih tanggal dari hari ini sampai ${ORDER_DAYS_AHEAD} hari ke depan.`,
     };
   }
-  if (!isOpenDay(date, settings.openDays)) {
-    const relative = date === today || date === shiftDate(today, 1);
-    return {
-      open: false,
-      title: relative
-        ? `Toko tutup ${orderDateLabel(date, today)} (${weekdayName(date)})`
-        : `Toko tutup ${orderDateLabel(date, today)}`,
-      detail: `Toko buka hari ${openDaysText(settings.openDays)}.`,
-    };
+  const override = settings.dateOverrides.get(date);
+  if (override === "closed") {
+    return { open: false, title: `Toko tutup ${orderDateLabel(date, today)}`, detail: "Silakan pilih tanggal lain." };
   }
-  const holiday = settings.closeOnHolidays ? holidayOn(date) : undefined;
-  if (holiday) {
-    return {
-      open: false,
-      title: `Kedai libur ${weekdayName(date)}, ${shortDate(date)} (${holiday.name})`,
-      detail: holiday.kind === "libur" ? "Libur nasional." : "Cuti bersama.",
-      holiday: true,
-    };
+  if (override !== "open") {
+    if (!isOpenDay(date, settings.openDays)) {
+      const relative = date === today || date === shiftDate(today, 1);
+      return {
+        open: false,
+        title: relative
+          ? `Toko tutup ${orderDateLabel(date, today)} (${weekdayName(date)})`
+          : `Toko tutup ${orderDateLabel(date, today)}`,
+        detail: `Toko buka hari ${openDaysText(settings.openDays)}.`,
+      };
+    }
+    const holiday = settings.closeOnHolidays ? holidayOn(date) : undefined;
+    if (holiday) {
+      return {
+        open: false,
+        title: `Kedai libur ${weekdayName(date)}, ${shortDate(date)} (${holiday.name})`,
+        detail: holiday.kind === "libur" ? "Libur nasional." : "Cuti bersama.",
+        holiday: true,
+      };
+    }
   }
   const { hours, todayCutoff } = settings;
   if (date === today && todayCutoff.enabled && nowMinutes(now) >= toMin(todayCutoff.time)) {
@@ -114,6 +123,7 @@ export function dayState(day: OrderDay, hours: OrderHours, todayCutoff: string |
     todayCutoff: { enabled: todayCutoff !== null, time: todayCutoff ?? DEFAULT_TODAY_CUTOFF },
     openDays,
     closeOnHolidays: false,
+    dateOverrides: new Map(),
   }, now);
 }
 
