@@ -380,7 +380,9 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
         <label class="label" for="new-desc">Deskripsi</label>
         <input class="input" id="new-desc" name="description" maxlength="200" value={rilis?.description?.slice(0, 200) ?? ""} />
       </div>
-      <p class="text-xs text-stone-600">Setelah menu disimpan, buka Varian untuk mengatur Espresso, Sugar Level, Milk Option, dan Ice Level.</p>
+      <p class="text-sm text-stone-600">
+        Untuk Espresso, Sugar Level, Milk Option, dan Ice Level, simpan menu dulu. Lalu buka halaman <strong>Varian</strong>, pilih jenisnya, dan centang menu baru.
+      </p>
       <VariantEditor />
       <BeanPicker beans={beanList} picked={new Set()} />
       <AddonPicker addons={addonList} picked={new Set(addonList.filter((a) => a.isActive).map((a) => a.id))} />
@@ -432,9 +434,9 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
             <input class="input" id={`m-desc-${m.id}`} name="description" value={m.description ?? ""} maxlength="200" />
           </div>
           <div class="rounded-2xl border border-stone-200 p-3">
-            <p class="text-sm font-semibold">Varian terpusat</p>
-            <p class="mt-1 text-sm text-stone-600">Atur Espresso, Sugar Level, Milk Option, dan Ice Level untuk menu ini.</p>
-            <a href={`/dashboard/varian?menu=${m.id}`} class="btn-secondary mt-2 min-h-11 px-3 text-sm">Pilihan racikan</a>
+            <p class="text-sm font-semibold">Pengaturan di halaman Varian</p>
+            <p class="mt-1 text-sm text-stone-600">Pilih Espresso, Sugar Level, Milk Option, atau Ice Level, lalu centang menu ini.</p>
+            <a href={`/dashboard/varian?menu=${m.id}`} class="btn-secondary mt-2 min-h-11 px-3 text-sm">Buka halaman Varian</a>
           </div>
           <VariantEditor groups={withLocalOptionIds(m.options).filter((group) => !isSharedSource(m, group, shared))} />
           <BeanPicker beans={beanList} picked={beansOf(m.id)} />
