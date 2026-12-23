@@ -1,10 +1,11 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { addons, beans, capitalExpenses, menuAddons, menuBeans, menuItems, saleAddons, sales, settings, type ExpenseCategory } from "./schema";
+import { isIsoDate } from "../lib/format";
 import { BEANS_GROUP } from "../lib/menuOptions";
 import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type StoredSharedVariants, type VariantMenu } from "../lib/sharedVariants";
 import { sharedVariantsQuery } from "./sharedVariants";
-import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderDateSettings, type OrderHours } from "../lib/orderHours";
+import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderDateOverride, type OrderDateSettings, type OrderHours } from "../lib/orderHours";
 
 export type SavedSaleAddon = { saleAddonId: number; id: number | null; name: string; price: number };
 
@@ -334,6 +335,8 @@ export async function getActiveMenu(db: Db, audience: MenuAudience) {
 export const getActiveAddons = (db: Db) =>
   db.select().from(addons).where(eq(addons.isActive, true)).orderBy(asc(addons.name));
 
+const ORDER_DATE_OVERRIDE_PREFIX = "order_date_override:";
+
 export type OrderSettings = OrderDateSettings & { orderLimit: number | null };
 
 function parseOpenDays(raw: string | undefined): number[] {
@@ -349,6 +352,12 @@ export function parseOrderSettings(rows: { key: string; value: string }[]): Orde
   const t = m.get("order_today_cutoff");
   const rawLimit = m.get("order_limit");
   const n = rawLimit !== undefined ? Number(rawLimit) : NaN;
+  const dateOverrides = new Map<string, OrderDateOverride>();
+  for (const { key, value } of rows) {
+    if (!key.startsWith(ORDER_DATE_OVERRIDE_PREFIX)) continue;
+    const date = key.slice(ORDER_DATE_OVERRIDE_PREFIX.length);
+    if (isIsoDate(date) && (value === "open" || value === "closed")) dateOverrides.set(date, value);
+  }
   return {
     hours: {
       enabled: m.get("order_hours_enabled") !== "0",
@@ -361,6 +370,7 @@ export function parseOrderSettings(rows: { key: string; value: string }[]): Orde
     orderLimit: Number.isInteger(n) && n > 0 ? n : null,
     openDays: parseOpenDays(m.get("order_open_days")),
     closeOnHolidays: m.get("order_close_on_holidays") !== "0",
+    dateOverrides,
   };
 }
 
@@ -477,6 +487,15 @@ export async function saveOpenDays(db: Db, days: number[]) {
 export async function saveCloseOnHolidays(db: Db, closed: boolean) {
   const value = closed ? "1" : "0";
   await db.insert(settings).values({ key: "order_close_on_holidays", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+}
+
+export async function saveOrderDateOverride(db: Db, date: string, value: OrderDateOverride | null) {
+  const key = ORDER_DATE_OVERRIDE_PREFIX + date;
+  if (value === null) {
+    await db.delete(settings).where(eq(settings.key, key));
+  } else {
+    await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+  }
 }
 
 /** Total cup (jumlah qty) pada satu tanggal. */
