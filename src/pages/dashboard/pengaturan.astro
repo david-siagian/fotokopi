@@ -2,7 +2,7 @@
 import Layout from "../../layouts/Layout.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderSettings, saveCloseOnHolidays, saveOpenDays, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
+import { countCups, getOrderSettings, saveCloseOnHolidays, saveOpenDays, saveOrderHours, saveOrderLimit } from "../../db/queries";
 import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
 import type { FieldRef } from "../../lib/formErrors";
 import { readHoursForm, readLimitForm, readOpenDaysForm } from "../../lib/orderSettingsForm";
@@ -54,8 +54,7 @@ if (Astro.request.method === "POST") {
   const read = readHoursForm(form);
   if ("error" in read) return fail(read.error.message, read.error);
   try {
-    await saveOrderHours(db, read.hours);
-    await saveTodayCutoff(db, read.cutoff.time, read.cutoff.enabled);
+    await saveOrderHours(db, read.hours, read.cutoff);
   } catch {
     return fail("Gagal menyimpan. Pastikan migrasi database sudah dijalankan.");
   }
