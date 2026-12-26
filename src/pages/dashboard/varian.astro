@@ -86,7 +86,7 @@ if (Astro.request.method === "POST") {
     for (const { id, assignment } of updates) (config.menus[id] ??= {})[key] = assignment;
   }
   for (const menu of menus) {
-    const conflict = newVariantConflict({ menu, config: stored.config }, { menu, config });
+    const conflict = newVariantConflict({ menu, config: previous }, { menu, config });
     if (!conflict) continue;
     const menuIndex = editable.findIndex((target) => target.menu.id === menu.id);
     const field = conflict.sharedKey !== key ? undefined
