@@ -96,8 +96,8 @@ if (Astro.request.method === "POST") {
         isActive: parsed.data.isActive,
       };
       const variantConflict = newVariantConflict(
-        current && { menu: current, config: stored?.config },
-        { menu: { ...values, id: current?.id ?? 0 }, config: stored?.config },
+        current && { menu: current, config: shared },
+        { menu: { ...values, id: current?.id ?? 0 }, config: shared },
       );
       if (variantConflict) {
         const localIndex = local.findIndex((group) => group.groupId === variantConflict.localId);

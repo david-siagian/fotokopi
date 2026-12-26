@@ -512,3 +512,22 @@ test("a migrated source is one variant and hidden Ice Level becomes a conflict o
   const iced = { ...menu, options: [...menu.options, { name: "Penyajian", choices: ["Hot", "Iced"] }] };
   assert.equal(newVariantConflict({ menu, config }, { menu: iced, config })?.sharedKey, "ice");
 });
+
+test("legacy source adoption keeps existing overlaps but rejects additional equivalent choices", async () => {
+  const { newVariantConflict, seedSharedVariants } = await import("../src/lib/sharedVariants.ts");
+  const menu = { id: 1, isActive: true, options: [
+    { groupId: "local:milk-original", name: "Milk Option", choices: ["Regular Milk", "Oat Milk"], extra: { "Oat Milk": 5000 } },
+    { groupId: "local:milk-alternative", name: "Susu alternatif", choices: ["Oat Milk"] },
+  ] };
+  const config = seedSharedVariants([menu]);
+  assert.equal(newVariantConflict({ menu }, { menu, config }), undefined);
+
+  const moreLocal = { ...menu, options: [menu.options[0], { ...menu.options[1], choices: ["Oat Milk", "oat  milk"] }] };
+  assert.equal(newVariantConflict({ menu }, { menu: moreLocal, config })?.choice, "oat  milk");
+
+  const moreShared = structuredClone(config);
+  moreShared.groups.milk.push({ name: "oat  milk", price: 5000 });
+  const index = moreShared.groups.milk.length - 1;
+  moreShared.menus[1].milk.choices.push(index);
+  assert.equal(newVariantConflict({ menu, config }, { menu, config: moreShared })?.sharedIndex, index);
+});

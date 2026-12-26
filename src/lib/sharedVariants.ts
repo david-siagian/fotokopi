@@ -307,37 +307,48 @@ export function isSharedSource(menu: VariantMenu, group: MenuOptionGroup, config
 type VariantCatalogEntry = { menu: VariantMenu & { isActive: boolean }; config?: StoredSharedVariants };
 
 /** Tolak benturan baru tanpa menghalangi perubahan yang tidak menambah duplikat lama. */
-export function newVariantConflict(before: VariantCatalogEntry | undefined, after: VariantCatalogEntry) {
-  function conflicts({ menu, config }: VariantCatalogEntry) {
-    const result = new Map<string, { localId: string; localName: string; choice: string; sharedKey: SharedGroupKey; sharedIndex: number }>();
-    if (!menu.isActive) return result;
+export function newVariantConflict(before: VariantCatalogEntry | undefined, { menu, config }: VariantCatalogEntry) {
+  if (!menu.isActive) return;
 
-    const localGroups = withLocalOptionIds(menu.options).filter((group) => !isSharedSource(menu, group, config));
-    for (const sharedKey of SHARED_GROUPS) {
-      const assignment = config?.menus[menu.id]?.[sharedKey];
-      if (!assignment || !sharedAssignmentApplies(menu, sharedKey, assignment)) continue;
+  const previousGroups = new Map((before?.menu.isActive ? sharedOptions(before.menu, before.config) : [])
+    .map((group) => [group.groupId, group]));
+  const previousCount = (id: string, name: string) =>
+    previousGroups.get(id)?.choices.filter((choice) => normalizedChoiceName(choice) === name).length ?? 0;
 
-      const choices = config?.groups[sharedKey] ?? [];
-      const selected = new Map(assignment.choices.flatMap((index) =>
-        choices[index] ? [[normalizedChoiceName(choices[index].name), index] as const] : []
-      ));
-      for (const group of localGroups) {
-        for (const choice of group.choices) {
-          const name = normalizedChoiceName(choice);
-          const sharedIndex = selected.get(name);
-          if (sharedIndex === undefined) continue;
-          const localId = group.groupId!;
-          const key = JSON.stringify([localId, sharedKey, name]);
-          result.set(key, { localId, localName: group.name, choice, sharedKey, sharedIndex });
+  const groups = withLocalOptionIds(menu.options);
+  const localGroups = groups.filter((group) => !isSharedSource(menu, group, config));
+  for (const sharedKey of SHARED_GROUPS) {
+    const assignment = config?.menus[menu.id]?.[sharedKey];
+    if (!assignment || !sharedAssignmentApplies(menu, sharedKey, assignment)) continue;
+
+    const sharedId = groups.find((group) => group.name === assignment.source)?.groupId ?? `shared:${sharedKey}`;
+    const choices = config?.groups[sharedKey] ?? [];
+    const selected = new Map<string, number[]>();
+    for (const index of new Set(assignment.choices)) {
+      const choice = choices[index];
+      if (!choice) continue;
+      const name = normalizedChoiceName(choice.name);
+      const indices = selected.get(name) ?? [];
+      indices.push(index);
+      selected.set(name, indices);
+    }
+
+    for (const group of localGroups) {
+      const seen = new Map<string, number>();
+      for (const choice of group.choices) {
+        const name = normalizedChoiceName(choice);
+        const indices = selected.get(name);
+        if (!indices) continue;
+        const count = (seen.get(name) ?? 0) + 1;
+        seen.set(name, count);
+        const localId = group.groupId!;
+        const previousPairs = previousCount(localId, name) * previousCount(sharedId, name);
+        if (count * indices.length > previousPairs) {
+          const sharedIndex = indices[Math.max(0, previousPairs - (count - 1) * indices.length)];
+          return { localId, localName: group.name, choice, sharedKey, sharedIndex };
         }
       }
     }
-    return result;
-  }
-
-  const existing = before && conflicts(before);
-  for (const [key, conflict] of conflicts(after)) {
-    if (!existing?.has(key)) return conflict;
   }
 }
 
