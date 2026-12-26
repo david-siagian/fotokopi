@@ -473,3 +473,42 @@ test("Ice Level mode belongs to the menu and preserves existing shared settings"
   assert.deepEqual(repriceEdit({ menuItemId: 3, variant: "Iced · Normal Shot · No Ice", itemPrice: 16500, optionExtra: 1500 },
     { ...item, id: 3 }, ["Hot", "Normal Shot", ""]), hot);
 });
+
+test("rejects Oat Milk duplicated across local and shared variants in either direction", async () => {
+  const { newVariantConflict, seedSharedVariants } = await import("../src/lib/sharedVariants.ts");
+  const menu = { id: 1, isActive: true, options: [{ name: "Penyajian", choices: ["Hot", "Iced"] }] };
+  const config = seedSharedVariants([menu]);
+  config.menus[menu.id] = { espresso: { enabled: true, choices: [0, 1] }, milk: { enabled: true, choices: [0, 1] } };
+  const withOat = {
+    ...menu,
+    options: [...menu.options, { groupId: "local:milk", name: "Susu alternatif", choices: ["oat  MILK"], extra: { "oat  MILK": 6000 } }],
+  };
+  const expected = { localId: "local:milk", localName: "Susu alternatif", choice: "oat  MILK", sharedKey: "milk", sharedIndex: 1 };
+  assert.equal(newVariantConflict(undefined, { menu, config }), undefined);
+  assert.deepEqual(newVariantConflict({ menu, config }, { menu: withOat, config }), expected);
+
+  const withoutOat = structuredClone(config);
+  withoutOat.menus[menu.id].milk.choices = [0];
+  assert.deepEqual(newVariantConflict({ menu: withOat, config: withoutOat }, { menu: withOat, config }), expected);
+  assert.equal(newVariantConflict({ menu: withOat, config }, { menu: withOat, config: withoutOat }), undefined);
+  assert.equal(newVariantConflict({ menu: withOat, config }, { menu: withOat, config }), undefined);
+  assert.equal(newVariantConflict(undefined, { menu: { ...withOat, isActive: false }, config }), undefined);
+  assert.deepEqual(newVariantConflict({ menu: { ...withOat, isActive: false }, config }, { menu: withOat, config }), expected);
+
+  const renamed = structuredClone(withoutOat);
+  renamed.groups.milk[0].name = "Oat Milk";
+  assert.equal(newVariantConflict({ menu: withOat, config: withoutOat }, { menu: withOat, config: renamed })?.sharedIndex, 0);
+});
+
+test("a migrated source is one variant and hidden Ice Level becomes a conflict only when it can appear", async () => {
+  const { newVariantConflict, seedSharedVariants } = await import("../src/lib/sharedVariants.ts");
+  const menu = { id: 1, isActive: true, options: [
+    { name: "Milk Option", choices: ["Regular Milk", "Oat Milk"], extra: { "Oat Milk": 5000 } },
+    { groupId: "local:ice", name: "Jumlah es", choices: ["No Ice"] },
+  ] };
+  const config = seedSharedVariants([menu]);
+  config.menus[menu.id].ice = { enabled: true, choices: [2], iceMode: "iced" };
+  assert.equal(newVariantConflict(undefined, { menu, config }), undefined);
+  const iced = { ...menu, options: [...menu.options, { name: "Penyajian", choices: ["Hot", "Iced"] }] };
+  assert.equal(newVariantConflict({ menu, config }, { menu: iced, config })?.sharedKey, "ice");
+});

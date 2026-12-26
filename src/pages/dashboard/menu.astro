@@ -16,7 +16,7 @@ import { readMenuVariantFormAt } from "../../lib/menuVariantForm";
 import { firstIssue, issueField, rejectForm, setFlash, takeFlash } from "../../lib/flash";
 import type { FieldRef } from "../../lib/formErrors";
 import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveCatalog } from "../../db/sharedVariants";
-import { isSharedSource, newAddonConflict, preserveSharedSources, sharedVariantsForAdmin, sharedGroupKey, sharedOptions } from "../../lib/sharedVariants";
+import { isSharedSource, newAddonConflict, newVariantConflict, preserveSharedSources, sharedVariantsForAdmin, sharedGroupKey, sharedOptions, SHARED_GROUP_NAMES } from "../../lib/sharedVariants";
 
 const db = getDb();
 
@@ -95,6 +95,20 @@ if (Astro.request.method === "POST") {
         options: current ? preserveSharedSources({ ...current, options: withLocalOptionIds(current.options) }, local, shared) : local,
         isActive: parsed.data.isActive,
       };
+      const variantConflict = newVariantConflict(
+        current && { menu: current, config: stored?.config },
+        { menu: { ...values, id: current?.id ?? 0 }, config: stored?.config },
+      );
+      if (variantConflict) {
+        const localIndex = local.findIndex((group) => group.groupId === variantConflict.localId);
+        const groupKey = form.getAll("variant_group")[localIndex];
+        const field = typeof groupKey === "string" ? `variant_choice_name_${groupKey}` : undefined;
+        const index = field ? form.getAll(field).findIndex((value) => String(value).trim() === variantConflict.choice) : -1;
+        return fail(
+          `Pilihan "${variantConflict.choice}" sudah tersedia di ${SHARED_GROUP_NAMES[variantConflict.sharedKey]}. Hapus pilihan ini dari "${variantConflict.localName}" atau atur pilihan menunya di halaman Varian.`,
+          field && index >= 0 ? { field, index } : undefined,
+        );
+      }
       const wantedBeans = new Set(form.getAll("bean_ids").map(Number));
       const wantedAddons = new Set(form.getAll("addon_ids").map(Number));
       const [allBeans, allAddons, oldBeans, oldAddons] = await Promise.all([

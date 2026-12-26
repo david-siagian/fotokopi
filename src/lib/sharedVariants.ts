@@ -126,7 +126,7 @@ const legacyAddons: Partial<Record<SharedGroupKey, Record<number, string>>> = {
 
 type CatalogAddon = { id: number; name: string; isActive: boolean };
 type CatalogMenu = VariantMenu & { beanNames?: string[]; isActive: boolean };
-const addonName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+const normalizedChoiceName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
 
 export function newAddonConflict(
   before: { menu: CatalogMenu; addons: CatalogAddon[]; config?: StoredSharedVariants },
@@ -136,21 +136,21 @@ export function newAddonConflict(
     if (!menu.isActive) return new Map<CatalogAddon, string[]>();
     const matches = new Map<string, Set<string>>();
     const addMatch = (name: string, identity: string) => {
-      const normalized = addonName(name);
+      const normalized = normalizedChoiceName(name);
       const choices = matches.get(normalized) ?? new Set<string>();
       choices.add(identity);
       matches.set(normalized, choices);
     };
     const beanNames = new Set([
       ...(menu.beanNames ?? []),
-      ...menu.options.filter((group) => addonName(group.name) === "beans").flatMap((group) => group.choices),
-    ].map(addonName));
+      ...menu.options.filter((group) => normalizedChoiceName(group.name) === "beans").flatMap((group) => group.choices),
+    ].map(normalizedChoiceName));
     for (const group of menu.options) {
       if (isSharedSource(menu, group, config)) continue;
       const key = sharedGroupKey(group.name);
       for (const name of group.choices) {
-        const index = key ? defaults[key].findIndex((choice) => addonName(choice.name) === addonName(name)) : -1;
-        const identity = index < 0 ? JSON.stringify([addonName(group.name), addonName(name)]) : `${key}:${index}`;
+        const index = key ? defaults[key].findIndex((choice) => normalizedChoiceName(choice.name) === normalizedChoiceName(name)) : -1;
+        const identity = index < 0 ? JSON.stringify([normalizedChoiceName(group.name), normalizedChoiceName(name)]) : `${key}:${index}`;
         addMatch(name, identity);
         const equivalent = key && legacyAddons[key]?.[index];
         if (equivalent) addMatch(equivalent, identity);
@@ -172,7 +172,7 @@ export function newAddonConflict(
       }
     }
     return new Map(addons.filter((addon) => addon.isActive).map((addon) => {
-      const name = addonName(addon.name);
+      const name = normalizedChoiceName(addon.name);
       const bean = name.replace(/ \(untuk .+\)$/, "");
       const identities = [...(matches.get(name) ?? [])];
       if (beanNames.has(bean)) identities.push(`beans:${bean}`);
@@ -270,6 +270,10 @@ function menuGroup(key: SharedGroupKey, choices: SharedChoice[], groupId: string
   return { groupId, name: SHARED_GROUP_NAMES[key], choices: choices.map((choice) => choice.name), ...(Object.keys(extra).length ? { extra } : {}) };
 }
 
+function sharedAssignmentApplies(menu: VariantMenu, key: SharedGroupKey, assignment: SharedAssignment) {
+  return assignment.enabled && (key !== "ice" || iceModeOf(menu, assignment) !== "iced" || hasIcedServing(menu));
+}
+
 export function sharedOptions(menu: VariantMenu, config?: StoredSharedVariants): MenuOptionGroup[] {
   const assigned = config?.menus[menu.id];
   const localOptions = withLocalOptionIds(menu.options);
@@ -277,7 +281,7 @@ export function sharedOptions(menu: VariantMenu, config?: StoredSharedVariants):
 
   function resolve(key: SharedGroupKey, assignment: SharedAssignment, groupId = `shared:${key}`): MenuOptionGroup[] {
     const choices = config?.groups[key];
-    if (!choices || !assignment.enabled || (key === "ice" && conditionalIce && !hasIcedServing(menu))) return [];
+    if (!choices || !sharedAssignmentApplies(menu, key, assignment)) return [];
     const selected = assignment.choices.map((index) => choices[index]).filter(Boolean);
     return [menuGroup(key, selected, groupId)];
   }
@@ -298,6 +302,43 @@ export function sharedOptions(menu: VariantMenu, config?: StoredSharedVariants):
 export function isSharedSource(menu: VariantMenu, group: MenuOptionGroup, config?: StoredSharedVariants): boolean {
   const key = sharedGroupKey(group.name);
   return key !== undefined && config?.menus[menu.id]?.[key]?.source === group.name;
+}
+
+type VariantCatalogEntry = { menu: VariantMenu & { isActive: boolean }; config?: StoredSharedVariants };
+
+/** Tolak benturan baru tanpa menghalangi perubahan yang tidak menambah duplikat lama. */
+export function newVariantConflict(before: VariantCatalogEntry | undefined, after: VariantCatalogEntry) {
+  function conflicts({ menu, config }: VariantCatalogEntry) {
+    const result = new Map<string, { localId: string; localName: string; choice: string; sharedKey: SharedGroupKey; sharedIndex: number }>();
+    if (!menu.isActive) return result;
+
+    const localGroups = withLocalOptionIds(menu.options).filter((group) => !isSharedSource(menu, group, config));
+    for (const sharedKey of SHARED_GROUPS) {
+      const assignment = config?.menus[menu.id]?.[sharedKey];
+      if (!assignment || !sharedAssignmentApplies(menu, sharedKey, assignment)) continue;
+
+      const choices = config?.groups[sharedKey] ?? [];
+      const selected = new Map(assignment.choices.flatMap((index) =>
+        choices[index] ? [[normalizedChoiceName(choices[index].name), index] as const] : []
+      ));
+      for (const group of localGroups) {
+        for (const choice of group.choices) {
+          const name = normalizedChoiceName(choice);
+          const sharedIndex = selected.get(name);
+          if (sharedIndex === undefined) continue;
+          const localId = group.groupId!;
+          const key = JSON.stringify([localId, sharedKey, name]);
+          result.set(key, { localId, localName: group.name, choice, sharedKey, sharedIndex });
+        }
+      }
+    }
+    return result;
+  }
+
+  const existing = before && conflicts(before);
+  for (const [key, conflict] of conflicts(after)) {
+    if (!existing?.has(key)) return conflict;
+  }
 }
 
 export function preserveSharedSources(menu: VariantMenu, local: MenuOptionGroup[], config?: StoredSharedVariants): MenuOptionGroup[] {

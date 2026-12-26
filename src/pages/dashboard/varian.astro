@@ -8,7 +8,7 @@ import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
 import type { FieldRef } from "../../lib/formErrors";
 import { rupiah } from "../../lib/format";
 import {
-  getSharedAssignment, hasIcedServing, iceModeSchema, newAddonConflict, readSharedChoices, sharedVariantsForAdmin, SHARED_GROUP_NAMES, SHARED_GROUPS,
+  getSharedAssignment, hasIcedServing, iceModeSchema, newAddonConflict, newVariantConflict, readSharedChoices, sharedVariantsForAdmin, SHARED_GROUP_NAMES, SHARED_GROUPS,
   type SharedAssignment, type SharedGroupKey,
 } from "../../lib/sharedVariants";
 
@@ -84,6 +84,18 @@ if (Astro.request.method === "POST") {
       updates.push({ id: menu.id, assignment: { ...assignment, enabled: on, choices: on ? selected : assignment.choices, ...(iceMode ? { iceMode } : {}) } });
     }
     for (const { id, assignment } of updates) (config.menus[id] ??= {})[key] = assignment;
+  }
+  for (const menu of menus) {
+    const conflict = newVariantConflict({ menu, config: stored.config }, { menu, config });
+    if (!conflict) continue;
+    const menuIndex = editable.findIndex((target) => target.menu.id === menu.id);
+    const field = conflict.sharedKey !== key ? undefined
+      : priceView ? { field: "choice_name", index: conflict.sharedIndex }
+      : menuIndex >= 0 ? { field: "enabled", index: menuIndex } : undefined;
+    return fail(
+      `Pilihan "${conflict.choice}" di ${SHARED_GROUP_NAMES[conflict.sharedKey]} sudah ada di varian "${conflict.localName}" pada ${menu.name}. Lepas salah satu pilihan agar pelanggan tidak memilihnya dua kali.`,
+      field,
+    );
   }
   const links = await db.select({ menuId: menuAddons.menuItemId, id: addons.id, name: addons.name, isActive: addons.isActive })
     .from(menuAddons).innerJoin(addons, eq(menuAddons.addonId, addons.id)).where(eq(addons.isActive, true));
