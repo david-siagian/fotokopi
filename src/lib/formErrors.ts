@@ -6,14 +6,16 @@ export const FORM_DIALOG_HEADER = "x-form-dialog";
 
 /** Letak kesalahan: nama field, dan urutannya bila namanya dipakai beberapa baris (mis. bahan resep). */
 export type FieldRef = { field: string; index?: number };
-export type FormError = { message: string } & Partial<FieldRef>;
+/** Bidang koreksi bisa berbeda dari baris tempat pesan ditampilkan. */
+export type ErrorLocation = FieldRef & { clearOn?: FieldRef };
+export type FormError = { message: string } & Partial<ErrorLocation>;
 
 export function wantsInlineError(request: Request) {
   return request.headers.get(FORM_DIALOG_HEADER) === "1";
 }
 
-export function inlineFormError(message: string, at?: FieldRef) {
-  return new Response(JSON.stringify({ error: message, field: at?.field, index: at?.index }), {
+export function inlineFormError(message: string, at?: ErrorLocation) {
+  return new Response(JSON.stringify({ error: message, field: at?.field, index: at?.index, clearOn: at?.clearOn }), {
     status: 422,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });

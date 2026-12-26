@@ -1,14 +1,17 @@
 // Tampilan kesalahan isian di dalam form (dipakai di browser). Gaya sama dengan pesan "Koneksi bermasalah".
-import type { FormError } from "./formErrors.ts";
+import type { FieldRef, FormError } from "./formErrors.ts";
 
 const MARK = "data-form-error";
+const listeners = new WeakMap<HTMLFormElement, AbortController>();
 
 export function clearFormErrors(form: HTMLFormElement) {
+  listeners.get(form)?.abort();
+  listeners.delete(form);
   form.querySelectorAll(`[${MARK}]`).forEach((el) => el.remove());
   form.querySelectorAll('[aria-invalid="true"]').forEach((el) => el.removeAttribute("aria-invalid"));
 }
 
-function fieldOf(form: HTMLFormElement, err: Partial<FormError>) {
+function fieldOf(form: HTMLFormElement, err: Partial<FieldRef>) {
   if (!err.field) return null;
   const same = [...form.elements].filter((el) => (el as HTMLInputElement).name === err.field) as HTMLElement[];
   return same[err.index ?? 0] ?? null;
@@ -40,13 +43,16 @@ export function showFormError(form: HTMLFormElement, err: FormError, target?: HT
   // Dropdown & tanggal kustom: elemen aslinya tak terlihat; tandai dan fokuskan tombol tampilannya.
   const shown = el.getAttribute("aria-hidden") === "true" ? (el.parentElement?.querySelector<HTMLElement>(":scope > .input") ?? el) : el;
   shown.setAttribute("aria-invalid", "true");
-  const clear = () => {
-    msg.remove();
-    shown.removeAttribute("aria-invalid");
+  const controller = new AbortController();
+  listeners.set(form, controller);
+  const correction = err.clearOn && fieldOf(form, err.clearOn);
+  const clear = (event: Event) => {
+    const target = event.target;
+    const changed = err.clearOn ? target === el || target === correction : target instanceof Node && box.contains(target);
+    if (changed) clearFormErrors(form);
   };
-  // Hilang begitu kolom itu (atau kolom lain di baris/pembungkus yang sama) diubah.
-  box.addEventListener("input", clear, { once: true });
-  box.addEventListener("change", clear, { once: true });
+  form.addEventListener("input", clear, { signal: controller.signal });
+  form.addEventListener("change", clear, { signal: controller.signal });
   if (shown.offsetParent !== null) shown.focus({ preventScroll: true });
   msg.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }

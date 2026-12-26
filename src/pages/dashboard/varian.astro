@@ -5,7 +5,7 @@ import { getDb } from "../../db/client";
 import { addons, menuAddons, menuItems } from "../../db/schema";
 import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveSharedVariants } from "../../db/sharedVariants";
 import { rejectForm, setFlash, takeFlash } from "../../lib/flash";
-import type { FieldRef } from "../../lib/formErrors";
+import type { ErrorLocation } from "../../lib/formErrors";
 import { rupiah } from "../../lib/format";
 import {
   getSharedAssignment, hasIcedServing, iceModeSchema, newAddonConflict, newVariantConflict, readSharedChoices, sharedVariantsForAdmin, SHARED_GROUP_NAMES, SHARED_GROUPS,
@@ -38,7 +38,7 @@ const iceModeId = (menuId: number) => "ice-mode-" + menuId;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   // Isian salah: pesan di dekat kolomnya, isian di halaman tetap (handler Layout, data-inline-errors).
-  const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, pathFor(key), at);
+  const fail = (message: string, at?: ErrorLocation) => rejectForm(Astro, message, pathFor(key), at);
   // Data di halaman sudah usang: muat ulang supaya terlihat yang terbaru.
   const reload = (message: string) => {
     setFlash(Astro.cookies, { type: "error", message });
@@ -91,7 +91,11 @@ if (Astro.request.method === "POST") {
     const menuIndex = editable.findIndex((target) => target.menu.id === menu.id);
     const field = conflict.sharedKey !== key ? undefined
       : priceView ? { field: "choice_name", index: conflict.sharedIndex }
-      : menuIndex >= 0 ? { field: "enabled", index: menuIndex } : undefined;
+      : menuIndex >= 0 ? {
+        field: "enabled",
+        index: menuIndex,
+        clearOn: { field: chosenId(menu.id), index: conflict.sharedIndex },
+      } : undefined;
     return fail(
       `Pilihan "${conflict.choice}" di ${SHARED_GROUP_NAMES[conflict.sharedKey]} sudah ada di varian "${conflict.localName}" pada ${menu.name}. Lepas salah satu pilihan agar pelanggan tidak memilihnya dua kali.`,
       field,
@@ -299,7 +303,13 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
 
     if (bulk) bulk.closest("label")!.hidden = false;
     form.addEventListener("change", (event) => {
-      if (bulk && event.target === bulk) for (const box of enabled) box.checked = bulk.checked;
+      if (bulk && event.target === bulk) {
+        for (const box of enabled) {
+          if (box.checked === bulk.checked) continue;
+          box.checked = bulk.checked;
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
       sync();
     });
     window.addEventListener("pageshow", sync);

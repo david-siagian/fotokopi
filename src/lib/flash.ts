@@ -1,5 +1,5 @@
 import type { AstroCookies } from "astro";
-import { inlineFormError, wantsInlineError, type FieldRef } from "./formErrors.ts";
+import { inlineFormError, wantsInlineError, type ErrorLocation, type FieldRef } from "./formErrors.ts";
 
 /** Pesan satu kali tampil (setelah redirect POST → GET). `amount`: total pesanan publik untuk QRIS bernominal. */
 export type Flash = { type: "success" | "error"; message: string; amount?: number; reviewCart?: boolean };
@@ -45,7 +45,7 @@ export function rejectForm(
   astro: { request: Request; cookies: AstroCookies; redirect: (path: string) => Response },
   message: string,
   redirectTo: string,
-  at?: FieldRef,
+  at?: ErrorLocation,
 ) {
   if (wantsInlineError(astro.request)) return inlineFormError(message, at);
   setFlash(astro.cookies, { type: "error", message });

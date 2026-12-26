@@ -47,3 +47,14 @@ test("the inline error response sends only the field position along with the mes
   const { error } = checkRecipeRows(rows(["Gula", ""]));
   assert.deepEqual(await inlineFormError(error.message, error).json(), { error: "Takaran wajib diisi", field: "qty", index: 0 });
 });
+
+test("an inline error can point to a menu row and clear when its conflicting choice is changed", async () => {
+  const clearOn = { field: "pilihan-862", index: 1 };
+  const res = inlineFormError("Pilihan Oat Milk sudah ada.", { field: "enabled", index: 0, clearOn });
+  assert.deepEqual(await res.json(), {
+    error: "Pilihan Oat Milk sudah ada.",
+    field: "enabled",
+    index: 0,
+    clearOn,
+  });
+});
