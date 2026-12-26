@@ -530,4 +530,7 @@ test("legacy source adoption keeps existing overlaps but rejects additional equi
   const index = moreShared.groups.milk.length - 1;
   moreShared.menus[1].milk.choices.push(index);
   assert.equal(newVariantConflict({ menu, config }, { menu, config: moreShared })?.sharedIndex, index);
+  const renamed = structuredClone(config);
+  renamed.groups.milk[0].name = "Oat  Milk";
+  assert.equal(newVariantConflict({ menu, config }, { menu, config: renamed })?.sharedIndex, 0);
 });

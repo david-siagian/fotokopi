@@ -344,7 +344,10 @@ export function newVariantConflict(before: VariantCatalogEntry | undefined, { me
         const localId = group.groupId!;
         const previousPairs = previousCount(localId, name) * previousCount(sharedId, name);
         if (count * indices.length > previousPairs) {
-          const sharedIndex = indices[Math.max(0, previousPairs - (count - 1) * indices.length)];
+          const changedIndex = indices.find((index) =>
+            normalizedChoiceName(before?.config?.groups[sharedKey]?.[index]?.name ?? "") !== name
+          );
+          const sharedIndex = changedIndex ?? indices[Math.max(0, previousPairs - (count - 1) * indices.length)];
           return { localId, localName: group.name, choice, sharedKey, sharedIndex };
         }
       }
