@@ -3,6 +3,13 @@ name: Staging
 # Rilis staging Kartu Pesanan Ringkas dengan binding D1 yang sudah terpasang.
 on:
   workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        default: deploy
+        options:
+          - deploy
+          - cari-pesanan
 
 permissions:
   contents: read
@@ -35,6 +42,7 @@ jobs:
 
       - run: npm ci
       - run: npm test
+        if: inputs.task == 'deploy'
 
       - name: Verifikasi binding D1 staging yang aktif
         id: staging
@@ -67,7 +75,46 @@ jobs:
           JS
           printf 'database_id=%s\ndeployment_id=%s\n' "$database_id" "$deployment_id" >> "$GITHUB_OUTPUT"
 
+      - name: Cari tanggal untuk uji penggabungan
+        if: inputs.task == 'cari-pesanan'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_ID: ${{ steps.staging.outputs.database_id }}
+        run: |
+          node --input-type=module - <<'JS'
+          const { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, DATABASE_ID } = process.env;
+          const url = "https://api.cloudflare.com/client/v4/accounts/" + CLOUDFLARE_ACCOUNT_ID
+            + "/d1/database/" + DATABASE_ID + "/query";
+          const sql = `
+            SELECT sale_date
+            FROM sales
+            WHERE cancelled_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM sale_addons WHERE sale_id = sales.id)
+            GROUP BY sale_date, lower(trim(buyer_name)), item_name, coalesce(trim(variant), '')
+            HAVING count(*) > 1
+            ORDER BY count(*) DESC, sale_date DESC
+            LIMIT 1
+          `;
+          const response = await fetch(url, {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + CLOUDFLARE_API_TOKEN,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ sql }),
+            signal: AbortSignal.timeout(30_000),
+          });
+          const { success, result } = await response.json();
+          if (!response.ok || !success || result?.[0]?.success !== true) {
+            throw new Error("Tanggal uji staging gagal dibaca.");
+          }
+          const date = result[0].results?.[0]?.sale_date;
+          console.log(/^\d{4}-\d{2}-\d{2}$/.test(date ?? "") ? "Tanggal uji staging " + date : "Tidak ada tanggal untuk kasus ini.");
+          JS
+
       - name: Build commit yang sudah diuji
+        if: inputs.task == 'deploy'
         env:
           CLOUDFLARE_ENV: staging
           DATABASE_ID: ${{ steps.staging.outputs.database_id }}
@@ -85,6 +132,7 @@ jobs:
           ' dist/server/wrangler.json > dist/server/staging-deploy.json
 
       - name: Deploy versi staging dan verifikasi binding
+        if: inputs.task == 'deploy'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
