@@ -7,11 +7,12 @@ interface Props {
   id: string;
   name: string;
   value: string;
+  min?: string;
   max?: string;
   required?: boolean;
   class?: string;
 }
-const { id, name, value, max, required, class: cls } = Astro.props;
+const { id, name, value, min, max, required, class: cls } = Astro.props;
 ---
 
 <div class:list={["relative", cls]} data-datefield>
@@ -27,7 +28,7 @@ const { id, name, value, max, required, class: cls } = Astro.props;
       <path d="M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M4 10h16 M9 3v4 M15 3v4" />
     </svg>
   </button>
-  <input type="date" {id} {name} {value} {max} {required} tabindex="-1" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full opacity-0" />
+  <input type="date" {id} {name} {value} {min} {max} {required} tabindex="-1" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full opacity-0" />
 </div>
 
 <script>
@@ -74,7 +75,14 @@ const { id, name, value, max, required, class: cls } = Astro.props;
     let panel: HTMLDivElement | null = null;
     let view = "";
 
-    const max = () => input.max || "";
+    const min = () => input.min;
+    const max = () => input.max;
+    const allowed = (date: string) => (!min() || date >= min()) && (!max() || date <= max());
+    const clamp = (date: string) => {
+      if (min() && date < min()) return min();
+      if (max() && date > max()) return max();
+      return date;
+    };
     const syncLabel = () => {
       if (input.value) labelEl.textContent = LABEL.format(toDate(input.value));
     };
@@ -104,7 +112,7 @@ const { id, name, value, max, required, class: cls } = Astro.props;
     };
 
     function choose(d: string) {
-      if (max() && d > max()) return;
+      if (!allowed(d)) return;
       const changed = input.value !== d;
       input.value = d;
       syncLabel();
@@ -123,13 +131,14 @@ const { id, name, value, max, required, class: cls } = Astro.props;
       const offset = (toDate(first).getUTCDay() + 6) % 7; // minggu dimulai Senin
       const start = addDays(first, -offset);
       const nextFirst = addMonths(first, 1);
+      const canPrev = !min() || first > monthStart(min());
       const canNext = !max() || nextFirst <= max();
 
       let cells = "";
       for (let i = 0; i < 42; i++) {
         const d = addDays(start, i);
         const inMonth = d.slice(0, 7) === view.slice(0, 7);
-        const off = !!max() && d > max();
+        const off = !allowed(d);
         const isSel = d === selected;
         const isToday = d === today;
         cells += `<button type="button" data-d="${d}" tabindex="${d === view ? 0 : -1}" ${off ? "disabled" : ""} ${isSel ? 'aria-pressed="true"' : ""} ${isToday ? 'aria-current="date"' : ""}
@@ -143,21 +152,20 @@ const { id, name, value, max, required, class: cls } = Astro.props;
 
       panel.innerHTML = `
         <div class="mb-2 flex items-center justify-between">
-          <button type="button" data-nav="-1" class="grid size-9 place-items-center rounded-full text-stone-600 transition hover:bg-stone-100" aria-label="Bulan sebelumnya">${ARROW("M15 6l-6 6 6 6")}</button>
+          <button type="button" data-nav="-1" ${canPrev ? "" : "disabled"} class="grid size-9 place-items-center rounded-full text-stone-600 transition hover:bg-stone-100 disabled:opacity-30" aria-label="Bulan sebelumnya">${ARROW("M15 6l-6 6 6 6")}</button>
           <p class="text-sm font-semibold" aria-live="polite">${MONTH.format(toDate(first))}</p>
           <button type="button" data-nav="1" ${canNext ? "" : "disabled"} class="grid size-9 place-items-center rounded-full text-stone-600 transition hover:bg-stone-100 disabled:opacity-30 disabled:hover:bg-transparent" aria-label="Bulan berikutnya">${ARROW("M9 6l6 6-6 6")}</button>
         </div>
         <div class="grid grid-cols-7 text-center text-xs font-medium text-stone-400" aria-hidden="true">${WEEKDAYS.map((w) => `<span class="py-1.5">${w}</span>`).join("")}</div>
         <div class="grid grid-cols-7" role="grid">${cells}</div>
-        <button type="button" data-today ${max() && today > max() ? "disabled" : ""} class="mt-2 h-10 w-full rounded-full bg-stone-100 text-sm font-medium text-stone-800 transition hover:bg-stone-200 active:scale-[0.98] disabled:opacity-40">Hari ini</button>`;
+        <button type="button" data-today ${allowed(today) ? "" : "disabled"} class="mt-2 h-10 w-full rounded-full bg-stone-100 text-sm font-medium text-stone-800 transition hover:bg-stone-200 active:scale-[0.98] disabled:opacity-40">Hari ini</button>`;
       if (focus) panel.querySelector<HTMLElement>(`[data-d="${view}"]`)?.focus({ preventScroll: true });
     }
 
     function open() {
       if (panel) return;
       current?.();
-      view = input.value || todayWIB();
-      if (max() && view > max()) view = max();
+      view = clamp(input.value || todayWIB());
       panel = document.createElement("div");
       panel.tabIndex = -1;
       panel.setAttribute("role", "dialog");
@@ -173,8 +181,7 @@ const { id, name, value, max, required, class: cls } = Astro.props;
         const nav = t.closest<HTMLElement>("[data-nav]");
         if (day) choose(day.dataset.d!);
         else if (nav && !(nav as HTMLButtonElement).disabled) {
-          view = addMonths(view, Number(nav.dataset.nav));
-          if (max() && view > max()) view = max();
+          view = clamp(addMonths(view, Number(nav.dataset.nav)));
           render(false);
         } else if (t.closest("[data-today]")) choose(todayWIB());
       });
@@ -194,7 +201,7 @@ const { id, name, value, max, required, class: cls } = Astro.props;
         } else if (step[e.key] && (e.target as HTMLElement).closest("[data-d]")) {
           e.preventDefault();
           const next = step[e.key]();
-          if (!max() || next <= max()) {
+          if (allowed(next)) {
             view = next;
             render();
           }

@@ -1,15 +1,19 @@
 ---
 import { z } from "zod";
 import Layout from "../../layouts/Layout.astro";
+import DateField from "../../components/DateField.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderSettings, saveCloseOnHolidays, saveOpenDays, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
-import { firstIssue, setFlash, takeFlash } from "../../lib/flash";
+import { countCups, getOrderSettings, saveCloseOnHolidays, saveOpenDays, saveOrderDateOverride, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
+import { firstIssue, rejectForm, setFlash, takeFlash } from "../../lib/flash";
 import { DAY_NAMES, DAY_ORDER, dateState, dayClosedMessage, dotTime, isHHMM, ORDER_DAYS_AHEAD } from "../../lib/orderHours";
 import { HOLIDAYS, HOLIDAYS_COVER_UNTIL } from "../../lib/holidays";
-import { shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
+import { isIsoDate, shiftDate, shortDate, todayWIB, weekdayName } from "../../lib/format";
 
 const db = getDb();
+const now = new Date();
+const today = todayWIB(now);
+const settingsPath = "/dashboard/pengaturan";
 
 const HoursInput = z.object({
   close: z.string().refine(isHHMM, "Batas jam pesan besok tidak valid"),
@@ -18,6 +22,23 @@ const HoursInput = z.object({
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  if (form.get("intent") === "date_override") {
+    const date = form.get("override_date");
+    const mode = form.get("override_mode");
+    if (typeof date !== "string" || !isIsoDate(date) || date < today) {
+      return rejectForm(Astro, "Pilih hari ini atau tanggal setelahnya.", settingsPath, { field: "override_date" });
+    }
+    if (mode !== "open" && mode !== "closed" && mode !== "regular") {
+      return rejectForm(Astro, "Pilih jadwal untuk tanggal ini.", settingsPath, { field: "override_mode" });
+    }
+    try {
+      await saveOrderDateOverride(db, date, mode === "regular" ? null : mode);
+      setFlash(Astro.cookies, { type: "success", message: `Jadwal ${shortDate(date)} tersimpan.` });
+    } catch {
+      return rejectForm(Astro, "Gagal menyimpan jadwal. Coba lagi.", settingsPath);
+    }
+    return Astro.redirect(`${settingsPath}?tanggal_khusus=${date}`);
+  }
   if (form.get("intent") === "limit") {
     const unlimited = form.get("unlimited") === "on";
     const n = Number(form.get("limit"));
@@ -77,8 +98,6 @@ if (Astro.request.method === "POST") {
 }
 
 const flash = takeFlash(Astro.cookies, Astro.request);
-const now = new Date();
-const today = todayWIB(now);
 const tomorrow = shiftDate(today, 1);
 // Semua pengaturan dibaca dalam 1 query, paralel dengan hitungan cup hari ini & besok.
 const [settings, booked, bookedToday] = await Promise.all([
@@ -86,7 +105,15 @@ const [settings, booked, bookedToday] = await Promise.all([
   countCups(db, tomorrow),
   countCups(db, today),
 ]);
-const { hours, todayCutoff: cutoff, orderLimit: limit, openDays, closeOnHolidays } = settings;
+const { hours, todayCutoff: cutoff, orderLimit: limit, openDays, closeOnHolidays, dateOverrides } = settings;
+const requestedDate = Astro.url.searchParams.get("tanggal_khusus");
+const selectedDate = isIsoDate(requestedDate) && requestedDate >= today ? requestedDate : today;
+const upcomingOverrides = [...dateOverrides].filter(([date]) => date >= today).sort(([a], [b]) => a.localeCompare(b));
+const overrideChoices = [
+  { value: "regular", label: "Ikuti jadwal biasa" },
+  { value: "open", label: "Buka" },
+  { value: "closed", label: "Tutup" },
+];
 const state = dateState(tomorrow, settings, now);
 const todayState = dateState(today, settings, now);
 const upcomingHolidays = Object.entries(HOLIDAYS).filter(([date]) => date >= today).sort(([a], [b]) => a.localeCompare(b)).slice(0, 5);
@@ -101,6 +128,42 @@ const quotaText = (n: number) =>
   </div>
 
   <div class="space-y-6 lg:columns-2 lg:gap-6 lg:space-y-0">
+  <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid" aria-labelledby="date-override-heading">
+    <h2 id="date-override-heading" class="mb-2 text-lg font-semibold">Jadwal khusus</h2>
+    <form method="post" action={settingsPath} class="card space-y-4 p-4" data-inline-errors data-date-overrides={JSON.stringify(Object.fromEntries(upcomingOverrides))}>
+      <input type="hidden" name="intent" value="date_override" />
+      <p class="text-sm text-stone-500">
+        Atur buka atau tutup untuk satu tanggal. Pesanan yang sudah masuk tetap tercatat, dan pilihan Buka tetap mengikuti batas jam dan kuota.
+      </p>
+      <div data-error-after>
+        <label class="label" for="override_date">Tanggal</label>
+        <DateField id="override_date" name="override_date" value={selectedDate} min={today} required />
+      </div>
+      <fieldset data-error-after>
+        <legend class="label">Jadwal pemesanan</legend>
+        <div class="flex flex-wrap gap-2">
+          {overrideChoices.map(({ value, label }) => (
+            <label class="flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-stone-200 px-3 text-sm font-medium has-checked:border-maroon-700 has-checked:bg-maroon-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2">
+              <input type="radio" name="override_mode" {value} checked={(dateOverrides.get(selectedDate) ?? "regular") === value} class="h-4 w-4 accent-maroon-700" />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <button class="btn-primary w-full sm:w-auto">Simpan jadwal</button>
+      {upcomingOverrides.length > 0 && (
+        <ul aria-label="Jadwal khusus mendatang" class="divide-y divide-stone-100 border-t border-stone-100">
+          {upcomingOverrides.map(([date, mode]) => (
+            <li class="flex items-baseline justify-between gap-3 py-2.5 text-sm">
+              <time datetime={date}>{date === today ? "Hari ini" : weekdayName(date)}, {shortDate(date)}</time>
+              <span class="font-semibold">{mode === "open" ? "Buka" : "Tutup"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </form>
+  </section>
+
   <section class="max-w-xl lg:mb-6 lg:max-w-none lg:break-inside-avoid">
     <h2 class="mb-2 text-lg font-semibold">Hari buka</h2>
     <form method="post" class="card space-y-4 p-4">
@@ -143,7 +206,10 @@ const quotaText = (n: number) =>
                 <p class="font-medium">{holiday.name}</p>
                 <time datetime={date} class="text-stone-500">{weekdayName(date)}, {shortDate(date)}</time>
               </div>
-              <span class="text-xs text-stone-500">{holiday.kind === "libur" ? "Libur nasional" : "Cuti bersama"}</span>
+              <span class="text-right text-xs text-stone-500">
+                {holiday.kind === "libur" ? "Libur nasional" : "Cuti bersama"}
+                {dateOverrides.get(date) === "open" && <span class="block font-medium text-stone-800">Tetap buka</span>}
+              </span>
             </li>
           ))}
         </ul>
@@ -224,6 +290,14 @@ const quotaText = (n: number) =>
   </div>
 
   <script>
+    const dateForm = document.querySelector<HTMLFormElement>("[data-date-overrides]")!;
+    const dateInput = dateForm.querySelector<HTMLInputElement>("#override_date")!;
+    const overrides: Record<string, string> = JSON.parse(dateForm.dataset.dateOverrides!);
+    dateInput.addEventListener("change", () => {
+      const mode = overrides[dateInput.value] ?? "regular";
+      dateForm.querySelectorAll<HTMLInputElement>("[name=override_mode]").forEach((input) => (input.checked = input.value === mode));
+    });
+
     const hf = document.querySelector<HTMLElement>("[data-hours-fields]")!;
     const nl = hf.querySelector<HTMLInputElement>("[name=no_hour_limit]")!;
     nl.addEventListener("change", () => hf.querySelectorAll<HTMLButtonElement>("[data-trigger]").forEach((b) => (b.disabled = nl.checked)));

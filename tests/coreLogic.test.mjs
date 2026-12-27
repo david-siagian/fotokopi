@@ -92,6 +92,7 @@ const dateSettings = {
   todayCutoff: { enabled: true, time: "10:00" },
   openDays: ALL_DAYS,
   closeOnHolidays: true,
+  dateOverrides: new Map(),
 };
 
 test("dateState applies weekly closures before national holidays and honors the holiday switch", () => {
@@ -106,6 +107,36 @@ test("dateState applies weekly closures before national holidays and honors the 
   const weekdays = { ...dateSettings, openDays: [1, 2, 3, 6] };
   assert.equal(dateState("2026-12-24", weekdays, now).title, "Toko tutup Kamis, 24 Des 2026");
   assert.equal(dateState("2026-12-21", { ...weekdays, openDays: [2] }, now).title, "Toko tutup hari ini (Senin)");
+});
+
+test("a date override opens a single holiday or closes today without changing other dates", () => {
+  const now = new Date("2026-12-22T02:00:00Z");
+  const settings = {
+    ...dateSettings,
+    openDays: [2, 3, 5, 6, 0, 1],
+    dateOverrides: new Map([
+      ["2026-12-22", "closed"],
+      ["2026-12-24", "open"],
+    ]),
+  };
+  assert.equal(dateState("2026-12-22", settings, now).title, "Toko tutup hari ini");
+  assert.deepEqual(dateState("2026-12-23", settings, now), { open: true });
+  assert.deepEqual(dateState("2026-12-24", settings, now), { open: true });
+  assert.equal(dateState("2026-12-25", settings, now).holiday, true);
+  assert.equal(dateState("2026-12-24", { ...settings, dateOverrides: new Map() }, now).open, false);
+});
+
+test("an open override still follows booking lead time and today's cutoff", () => {
+  const now = new Date("2026-12-25T04:00:00Z");
+  const settings = {
+    ...dateSettings,
+    dateOverrides: new Map([
+      ["2026-12-25", "open"],
+      ["2027-01-02", "open"],
+    ]),
+  };
+  assert.equal(dateState("2026-12-25", settings, now).title, "Pesanan untuk hari ini sudah ditutup");
+  assert.equal(dateState("2027-01-02", settings, now).title, "Tanggal pesanan tidak valid");
 });
 
 test("dateState uses WIB cutoffs for today and tomorrow, with no cutoff for H+2 through H+7", () => {
