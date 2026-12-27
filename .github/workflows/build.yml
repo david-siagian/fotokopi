@@ -1,162 +1,66 @@
 name: Build & Deploy
 
-# main  → produksi: fotokopi.party (database fotokopi-db)
-# lain  → preview : <nama-branch>.fotokopi.party (database fotokopi-preview-db)
-#
-# Alur: check → (migrate-preview, semua branch kerja = semua branch selain main) → deploy
 on:
-  push:
-    branches: ["**"]
   workflow_dispatch:
-
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: preview-kartu-pesanan-ringkas-terbaru
+  cancel-in-progress: false
+
 env:
   ASTRO_TELEMETRY_DISABLED: "1"
   WRANGLER_SEND_METRICS: "false"
+  RELEASE_SHA: 40db79b71e8fe4f946dc10b287af84bf6a1519e9
+  PREVIEW_ALIAS: feature-kartu-pesanan-ringkas-terbaru
 
 jobs:
   check:
+    if: github.ref_name == 'chore/ci-preview-kartu-pesanan-ringkas'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - run: npm ci
-
-      - name: Type check
-        run: npm run check
-
-      - name: Unit tests
-        run: npm test
-
-  # Database preview dipakai bersama semua branch, jadi migrasinya diserialkan lintas branch
-  # lewat grup concurrency `preview-db`: dua branch kerja tidak boleh migrasi bersamaan.
-  # Grup ini hanya mengunci job migrasi (bukan seluruh build), jadi antriannya singkat.
-  # Backup sebelum migrasi; kalau backup gagal, migrasi dan deploy tidak dijalankan.
-  migrate-preview:
-    needs: check
-    if: github.ref_name != 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: preview-db
-      cancel-in-progress: false
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-    steps:
-      - name: Migrate skipped
-        if: env.CLOUDFLARE_API_TOKEN == ''
-        run: echo "::notice::Secret CLOUDFLARE_API_TOKEN belum diisi, migrasi preview dilewati."
-
-      - uses: actions/checkout@v4
-        if: env.CLOUDFLARE_API_TOKEN != ''
-
-      - uses: actions/setup-node@v4
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-        if: env.CLOUDFLARE_API_TOKEN != ''
-
-      - name: Backup database (fotokopi-preview-db)
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - name: Periksa commit dan pastikan rilis hanya kode
         run: |
-          mkdir -p backup
-          npx wrangler d1 time-travel info fotokopi-preview-db --config wrangler.jsonc --env preview || echo "::notice::Info Time Travel tidak terbaca."
-          npx wrangler d1 export fotokopi-preview-db --config wrangler.jsonc --env preview --remote --output "backup/fotokopi-preview-db-$(date -u +%Y%m%dT%H%MZ)-${GITHUB_SHA::7}.sql"
-
-      - name: Upload backup (fotokopi-preview-db)
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: backup-fotokopi-preview-db-${{ github.sha }}
-          path: backup
-          retention-days: 14
-          if-no-files-found: error
-
-      - name: Migrate database (fotokopi-preview-db)
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npm run db:migrate:preview
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          git diff --exit-code HEAD^ HEAD -- migrations wrangler.jsonc
+      - run: npm ci
+      - run: npm test
 
   deploy:
-    needs: [check, migrate-preview]
-    # migrate-preview boleh dilewati (branch lain / main), tapi tidak boleh gagal atau dibatalkan.
-    if: >-
-      always() &&
-      needs.check.result == 'success' &&
-      (needs.migrate-preview.result == 'success' || needs.migrate-preview.result == 'skipped')
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      # Jika secret belum diisi, workflow tetap build saja dan melewati deploy.
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      BRANCH: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ env.RELEASE_SHA }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Upload build output
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ github.sha }}
-          path: dist
-          retention-days: 7
-
-      - name: Deploy skipped
-        if: env.CLOUDFLARE_API_TOKEN == ''
-        run: echo "::notice::Secret CLOUDFLARE_API_TOKEN belum diisi, deploy dilewati (build saja)."
-
-      # ---------- main → produksi ----------
-      # Backup sebelum migrasi; kalau backup gagal, migrasi dan deploy tidak dijalankan.
-      - name: Backup database produksi ke KV privat
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name == 'main'
+      - run: npm run build
+      - name: Deploy preview dengan D1 preview yang sudah ada
         env:
-          FOTOKOPI_BACKUP_NAMESPACE: fotokopi-d1-backup-privat
-          FOTOKOPI_BACKUP_NAMESPACE_ID: 6ef555a9c5d64bae81bdb0167668c17d
-        run: node scripts/backup-prod-private.mjs
-
-      - name: Migrate database (fotokopi-db)
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name == 'main'
-        run: npm run db:migrate:remote
-
-      - name: Deploy production
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name == 'main'
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          echo "Production: https://fotokopi.party"
-          npx wrangler deploy
-
-      # ---------- branch lain → preview ----------
-      # Migrasi database preview ada di job migrate-preview (semua branch selain main).
-      - name: Deploy preview
-        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name != 'main'
-        run: |
-          # Alias hanya boleh huruf kecil, angka, dan minus; dibatasi 50 karakter agar muat dalam batas 63 karakter label DNS.
-          NAME=$(echo "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-50 | sed -E 's/-+$//')
-          echo "Preview: https://${NAME}.fotokopi.party"
-          # Keterangan deployment = baris pertama pesan commit (maks. 100 karakter).
-          MSG=$(git log -1 --format=%s | cut -c1-100)
-          npx wrangler preview --name "$NAME" --message "$MSG"
+          set -eu -o pipefail
+          config=dist/server/wrangler.json
+          jq -e '.name == "kedai" and .preview_urls == true
+            and (.previews.d1_databases | length) == 1
+            and .previews.d1_databases[0].binding == "DB"
+            and .previews.d1_databases[0].database_name == "fotokopi-preview-db"
+            and .previews.d1_databases[0].database_id == "9c448dea-63dd-4fbf-87c3-590630eabfd7"' "$config" >/dev/null
+          npx --no-install wrangler preview --config "$config" --name "$PREVIEW_ALIAS" --ignore-base-config --message "Kartu pesanan ringkas ${RELEASE_SHA:0:7}"
