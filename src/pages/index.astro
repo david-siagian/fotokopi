@@ -1152,16 +1152,18 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   });
 
   // ---------- Hasil kirim ----------
-  const qrisSheet = $<HTMLDialogElement>("qris-sheet");
-  document.querySelectorAll("#qris-open, #qris-open-header").forEach((b) => b.addEventListener("click", () => qrisSheet.showModal()));
-  qrisSheet.addEventListener("cancel", (e) => {
-    e.preventDefault();
-    closeSheet(qrisSheet);
-  });
-  qrisSheet.addEventListener("click", (e) => {
-    const t = e.target as HTMLElement;
-    if (t === qrisSheet || t.closest("[data-close]")) closeSheet(qrisSheet);
-  });
+  const qrisSheet = document.querySelector<HTMLDialogElement>("#qris-sheet");
+  if (qrisSheet) {
+    document.querySelectorAll("#qris-open, #qris-open-header").forEach((b) => b.addEventListener("click", () => qrisSheet.showModal()));
+    qrisSheet.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeSheet(qrisSheet);
+    });
+    qrisSheet.addEventListener("click", (e) => {
+      const t = e.target as HTMLElement;
+      if (t === qrisSheet || t.closest("[data-close]")) closeSheet(qrisSheet);
+    });
+  }
   const success = document.getElementById("success");
   if (success) {
     // Catatan milik pesanan yang baru terkirim, jangan ikut ke pesanan berikutnya.
@@ -1187,7 +1189,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (paid > 0) {
       const totalEl = document.getElementById("success-total");
       if (totalEl) totalEl.textContent = `Total: ${rp.format(paid)}`;
-      $("qris-total").textContent = `Total: ${rp.format(paid)}`;
+      const qrisTotal = qrisSheet?.querySelector("#qris-total");
+      if (qrisTotal) qrisTotal.textContent = `Total: ${rp.format(paid)}`;
     }
     cart = [];
     sessionStorage.removeItem(LAST_KEY);
@@ -1259,7 +1262,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     history.pushState({ success: true }, "");
     addEventListener("popstate", () => {
       if (!success.isConnected) return;
-      if (qrisSheet.open) qrisSheet.close();
+      if (qrisSheet?.open) qrisSheet.close();
       closeSuccess();
     });
   }

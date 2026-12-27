@@ -320,10 +320,10 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
             headers: inDialog ? { [FORM_DIALOG_HEADER]: "1" } : undefined,
           });
           if (inDialog && res.status === 422 && res.headers.get("content-type")?.includes("application/json")) {
-            const { error, field, index } = await res.json();
+            const { error, field, index, clearOn } = await res.json();
             buttons.forEach((b) => (b.disabled = false));
             f.dispatchEvent(new CustomEvent("form-submit-error", { bubbles: true }));
-            showFormError(f, { message: error, field, index });
+            showFormError(f, { message: error, field, index, clearOn });
             return;
           }
           if (res.redirected) {
