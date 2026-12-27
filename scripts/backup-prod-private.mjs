@@ -1,16 +1,21 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { createGzip } from "node:zlib";
 import { unstable_readConfig } from "wrangler";
 
 const {
   CLOUDFLARE_ACCOUNT_ID: account,
   CLOUDFLARE_API_TOKEN: token,
-  FOTOKOPI_BACKUP_BUCKET: bucket,
+  FOTOKOPI_BACKUP_NAMESPACE: namespaceTitle,
+  FOTOKOPI_BACKUP_NAMESPACE_ID: namespaceId,
+  BACKUP_CREATE_KV_NAMESPACE,
   GITHUB_RUN_ID: run,
   GITHUB_RUN_ATTEMPT: attempt,
   GITHUB_SHA,
@@ -21,18 +26,45 @@ const worker = "kedai";
 const database = "fotokopi-db";
 const wranglerBin = fileURLToPath(new URL("../node_modules/.bin/wrangler", import.meta.url));
 
-async function cloudflare(path, purpose, { allowMissing = false } = {}) {
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
+function request(path, { method = "GET", body, contentType } = {}) {
+  return fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/${path}`, {
+    method,
+    body,
+    headers: { Authorization: `Bearer ${token}`, ...(contentType ? { "Content-Type": contentType } : {}) },
     signal: AbortSignal.timeout(30_000),
   });
-  if (allowMissing && response.status === 404) return null;
+}
+
+async function cloudflare(path, purpose, options) {
+  const response = await request(path, options);
   const data = await response.json().catch(() => null);
   if (!response.ok || !data?.success) {
     const codes = (data?.errors ?? []).map(({ code }) => code).filter(Number.isInteger);
     throw new Error(`${purpose} gagal (HTTP ${response.status}${codes.length ? `, kode ${codes.join(", ")}` : ""}).`);
   }
-  return data.result;
+  return data;
+}
+
+async function getBackupNamespace() {
+  const path = "storage/kv/namespaces";
+  if (BACKUP_CREATE_KV_NAMESPACE === "1") {
+    const { result } = await cloudflare(path, "Pembuatan namespace backup privat", {
+      method: "POST",
+      body: JSON.stringify({ title: namespaceTitle }),
+      contentType: "application/json",
+    });
+    if (result?.title !== namespaceTitle || !/^[a-f0-9]{32}$/i.test(result?.id ?? "")) {
+      throw new Error("Namespace baru tidak terverifikasi.");
+    }
+    console.log(`Namespace KV khusus dibuat: ${result.title} (${result.id}).`);
+    return result;
+  }
+  if (!/^[a-f0-9]{32}$/i.test(namespaceId ?? "")) {
+    throw new Error("ID namespace backup yang sudah diverifikasi belum diatur.");
+  }
+  const { result } = await cloudflare(`${path}/${namespaceId}`, "Pemeriksaan namespace backup");
+  if (result?.id !== namespaceId) throw new Error("ID namespace backup berbeda dari konfigurasi.");
+  return result;
 }
 
 function wrangler(config, purpose, ...args) {
@@ -56,25 +88,22 @@ function wranglerJson(config, purpose, ...args) {
   }
 }
 
-async function verifyPrivate(bucketPath) {
-  const [managed, custom] = await Promise.all([
-    cloudflare(`${bucketPath}/domains/managed`, "Pemeriksaan akses r2.dev"),
-    cloudflare(`${bucketPath}/domains/custom`, "Pemeriksaan domain backup"),
-  ]);
-  if (managed?.enabled !== false || !Array.isArray(custom?.domains) || custom.domains.length !== 0) {
-    throw new Error("Privasi bucket backup tidak terverifikasi.");
+async function confirmStored(path, expected) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt > 0) await setTimeout(2_000 * attempt);
+    const response = await request(path);
+    if (response.status === 404) continue;
+    if (!response.ok) throw new Error(`Pembacaan ulang backup KV gagal (HTTP ${response.status}).`);
+    const value = Buffer.from(await response.arrayBuffer());
+    if (!value.equals(expected)) throw new Error("Isi salinan KV berbeda dari hasil ekspor.");
+    return;
   }
-}
-
-async function digest(path) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest("hex");
+  throw new Error("Salinan KV belum dapat dibaca kembali.");
 }
 
 async function backup() {
   if (!/^[a-f0-9]{32}$/i.test(account ?? "") || !token
-      || !/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(bucket ?? "")
+      || !/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(namespaceTitle ?? "")
       || !/^[a-f0-9]{40}$/i.test(BACKUP_RELEASE_SHA ?? "")
       || !/^\d+$/.test(run ?? "") || !/^\d+$/.test(attempt ?? "")) {
     throw new Error("Konfigurasi backup privat di CI belum lengkap.");
@@ -102,7 +131,7 @@ async function backup() {
       throw new Error("Binding D1 pada konfigurasi deploy berbeda dari Worker produksi yang sedang aktif.");
     }
 
-    const metadata = await cloudflare(`d1/database/${databaseId}`, "Pemeriksaan metadata database");
+    const { result: metadata } = await cloudflare(`d1/database/${databaseId}`, "Pemeriksaan metadata database");
     if (metadata?.uuid !== databaseId || metadata.name !== database) {
       throw new Error("Database aktif berbeda dari fotokopi-db.");
     }
@@ -126,25 +155,32 @@ async function backup() {
       console.log("Tidak ada migrasi D1 yang tertunda untuk rilis ini.");
     }
 
-    const bucketPath = `r2/buckets/${bucket}`;
-    const remoteBucket = await cloudflare(bucketPath, "Pemeriksaan akses R2", { allowMissing: true });
-    if (!remoteBucket) wrangler(config, "Pembuatan bucket backup privat", "r2", "bucket", "create", bucket, "--location", "apac");
-    await verifyPrivate(bucketPath);
+    const namespace = await getBackupNamespace();
+    if (namespace?.title !== namespaceTitle || !/^[a-f0-9]{32}$/i.test(namespace?.id ?? "")
+        || version.resources.bindings.some(binding => binding.type === "kv_namespace" && binding.namespace_id === namespace.id)
+        || (production.kv_namespaces ?? []).some(binding => binding.id === namespace.id)) {
+      throw new Error("Namespace backup harus khusus dan tanpa binding pada Worker produksi.");
+    }
 
     const dump = join(directory, "backup.sql");
-    const check = join(directory, "readback.sql");
-    const key = `prod/${database}/${new Date().toISOString().slice(0, 10)}/${BACKUP_RELEASE_SHA.slice(0, 12)}-${run}-${attempt}.sql`;
+    const archive = join(directory, "backup.sql.gz");
+    const key = `fotokopi-db-${new Date().toISOString().slice(0, 10)}-${BACKUP_RELEASE_SHA.slice(0, 12)}-${run}-${attempt}.sql.gz`;
+    const location = `storage/kv/namespaces/${namespace.id}/values/${encodeURIComponent(key)}`;
     wrangler(config, "Ekspor D1 produksi", "d1", "export", database, "--remote", "--output", dump);
     if ((await stat(dump)).size === 0) throw new Error("Ekspor D1 kosong.");
+    await pipeline(createReadStream(dump), createGzip(), createWriteStream(archive, { mode: 0o600 }));
+    if ((await stat(archive)).size > 25 * 1024 * 1024) throw new Error("Ukuran backup melebihi batas nilai Workers KV.");
 
-    await verifyPrivate(bucketPath);
-    wrangler(config, "Unggah backup ke R2 privat", "r2", "object", "put", `${bucket}/${key}`, "--remote", "--file", dump, "--content-type", "application/sql");
-    wrangler(config, "Unduh kembali backup untuk verifikasi", "r2", "object", "get", `${bucket}/${key}`, "--remote", "--file", check);
-    const [original, uploaded] = await Promise.all([digest(dump), digest(check)]);
-    if (original !== uploaded) throw new Error("Checksum salinan R2 berbeda dari hasil ekspor.");
-    await verifyPrivate(bucketPath);
+    const data = await readFile(archive);
+    await cloudflare(location, "Simpan backup ke KV privat", {
+      method: "PUT",
+      body: data,
+      contentType: "application/octet-stream",
+    });
+    await confirmStored(location, data);
+    const checksum = createHash("sha256").update(data).digest("hex");
+    console.log(`Backup privat terverifikasi: KV ${namespaceTitle}, kunci ${key} (SHA-256 ${checksum}).`);
 
-    console.log(`Backup privat terverifikasi: ${bucket}/${key} (SHA-256 ${original}).`);
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
