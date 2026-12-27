@@ -1,8 +1,6 @@
 name: Staging
 
-# Menyalin database produksi ke fotokopi-staging-db, menjalankan migrasi yang belum ada di produksi
-# pada salinan itu, lalu men-deploy kode ke https://kedai-staging.fotokopi.workers.dev.
-# Jalankan dari branch kerja (bukan main) sebelum merge ke main: Actions → Staging → Run workflow.
+# Rilis staging Kartu Pesanan Ringkas dengan binding D1 yang sudah terpasang.
 on:
   workflow_dispatch:
 
@@ -15,18 +13,20 @@ concurrency:
 
 env:
   WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+  STAGING_WORKER: kedai-staging
   STAGING_DB: fotokopi-staging-db
+  RELEASE_SHA: 40db79b71e8fe4f946dc10b287af84bf6a1519e9
 
 jobs:
   staging:
-    if: github.ref_name != 'main'
+    if: github.ref_name == 'chore/ci-staging-kartu-pesanan-ringkas'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
 
       - uses: actions/setup-node@v4
         with:
@@ -34,42 +34,80 @@ jobs:
           cache: npm
 
       - run: npm ci
+      - run: npm test
 
-      - name: Buat ulang database staging
+      - name: Verifikasi binding D1 staging yang aktif
+        id: staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          find_id() { npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s.slice(s.indexOf("["))).find(x=>x.name===process.argv[1]);process.stdout.write(d?(d.uuid||d.id):"")})' "$STAGING_DB"; }
-          # Staging selalu mulai dari database kosong, jadi tidak perlu menghapus tabel satu per satu.
-          if [ -n "$(find_id)" ]; then npx wrangler d1 delete "$STAGING_DB" --skip-confirmation; fi
-          npx wrangler d1 create "$STAGING_DB" --location apac
-          ID=$(find_id)
-          [ -n "$ID" ] || { echo "::error::ID $STAGING_DB tidak ditemukan."; exit 1; }
-          # Hanya di salinan checkout CI; wrangler.jsonc di repo tetap berisi penanda.
-          sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.jsonc
-          grep -q "$ID" wrangler.jsonc
+          set -eu -o pipefail
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[[:xdigit:]]{32}$ ]]
+          test -n "$CLOUDFLARE_API_TOKEN"
+          config="$RUNNER_TEMP/staging-read.json"
+          jq -n --arg name "$STAGING_WORKER" '{name:$name}' > "$config"
 
-      - name: Salin database produksi
-        run: |
-          STG="npx wrangler d1 execute $STAGING_DB --config wrangler.jsonc --env staging --remote --yes"
-          npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-data --output schema.sql
-          $STG --file schema.sql
-          # Isi diimpor per tabel, induk sebelum anak, supaya foreign key tidak menolak urutan impor.
-          for TABLE in $(node scripts/table-order.mjs schema.sql); do
-            # Checkout staging tidak boleh mengirim notifikasi ke perangkat admin produksi.
-            if [ "$TABLE" = "push_subscriptions" ]; then continue; fi
-            echo "Menyalin $TABLE"
-            npx wrangler d1 export fotokopi-db --config wrangler.jsonc --remote --no-schema --table "$TABLE" --output table.sql
-            if grep -q "^INSERT" table.sql; then $STG --file table.sql; fi
-          done
-          $STG --command "DELETE FROM settings WHERE key = 'vapid_keys'"
-          rm -f schema.sql table.sql
+          deployment="$(npx wrangler deployments status --config "$config" --name "$STAGING_WORKER" --json)"
+          deployment_id="$(jq -er '.id' <<< "$deployment")"
+          version="$(jq -er '.versions | select(length == 1 and .[0].percentage == 100) | .[0].version_id' <<< "$deployment")"
+          database_id="$(npx wrangler versions view "$version" --config "$config" --name "$STAGING_WORKER" --json |
+            jq -er '[.resources.bindings[] | select(.type == "d1")] | select(length == 1 and .[0].name == "DB") | .[0].database_id // .[0].id')"
+          [[ "$database_id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
 
-      - name: Migrasi staging
-        run: npx wrangler d1 migrations apply "$STAGING_DB" --config wrangler.jsonc --env staging --remote
+          DATABASE_ID="$database_id" node --input-type=module - <<'JS'
+          const { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, DATABASE_ID, STAGING_DB } = process.env;
+          const url = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${DATABASE_ID}`;
+          const response = await fetch(url, { headers: { Authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` } });
+          if (!response.ok) throw new Error(`Metadata D1 staging tidak dapat diverifikasi (HTTP ${response.status}).`);
+          const { success, result } = await response.json();
+          if (!success || result?.name !== STAGING_DB || result?.uuid !== DATABASE_ID) {
+            throw new Error("Binding aktif tidak menunjuk ke database staging yang diharapkan.");
+          }
+          JS
+          printf 'database_id=%s\ndeployment_id=%s\n' "$database_id" "$deployment_id" >> "$GITHUB_OUTPUT"
 
-      - name: Build dan deploy staging
+      - name: Build commit yang sudah diuji
         env:
           CLOUDFLARE_ENV: staging
+          DATABASE_ID: ${{ steps.staging.outputs.database_id }}
         run: |
+          set -eu -o pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          sed -i "s/00000000-0000-0000-0000-000000000000/$DATABASE_ID/" wrangler.jsonc
           npm run build
-          npx wrangler deploy
-          echo "::notice::Staging: https://kedai-staging.fotokopi.workers.dev"
+          jq -e --arg worker "$STAGING_WORKER" --arg db "$STAGING_DB" --arg id "$DATABASE_ID" '
+            select(.name == $worker and (.d1_databases | length) == 1
+              and .d1_databases[0].binding == "DB" and .d1_databases[0].database_name == $db
+              and .d1_databases[0].database_id == $id)
+            | {name,main,no_bundle,rules,assets,compatibility_date,compatibility_flags,
+               observability,placement,d1_databases,workers_dev:true,preview_urls:false}
+          ' dist/server/wrangler.json > dist/server/staging-deploy.json
+
+      - name: Deploy versi staging dan verifikasi binding
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_ID: ${{ steps.staging.outputs.database_id }}
+          DEPLOYMENT_ID: ${{ steps.staging.outputs.deployment_id }}
+        run: |
+          set -eu -o pipefail
+          config=dist/server/staging-deploy.json
+          commit_tag="${RELEASE_SHA:0:7}"
+          wrangler() { npx wrangler "$@" --config "$config" --name "$STAGING_WORKER"; }
+
+          upload="$(wrangler versions upload --tag "$commit_tag" --message "Uji staging $commit_tag" --keep-vars)"
+          version="$(sed -nE 's/^Worker Version ID: ([a-f0-9-]+).*$/\1/p' <<< "$upload")"
+          test -n "$version"
+          wrangler versions view "$version" --json | jq -e --arg id "$DATABASE_ID" --arg tag "$commit_tag" '
+            .annotations["workers/tag"] == $tag and
+              ([.resources.bindings[] | select(.type == "d1")] | length == 1
+              and .[0].name == "DB" and (.[0].database_id // .[0].id) == $id)
+          ' >/dev/null
+
+          test "$(wrangler deployments status --json | jq -er '.id')" = "$DEPLOYMENT_ID"
+          wrangler versions deploy "$version@100%" --message "Staging $commit_tag" --yes
+          wrangler deployments status --json | jq -e --arg v "$version" '
+            .versions | length == 1 and .[0].percentage == 100 and .[0].version_id == $v
+          ' >/dev/null
+          echo "::notice::Staging $commit_tag aktif dengan binding D1 yang sama."
