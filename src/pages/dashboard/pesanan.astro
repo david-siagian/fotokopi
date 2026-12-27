@@ -1,5 +1,5 @@
 ---
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import DateField from "../../components/DateField.astro";
 import { ORDER_DAYS_AHEAD } from "../../lib/orderHours";
 import Layout from "../../layouts/Layout.astro";
@@ -15,6 +15,7 @@ import { createSale } from "../../lib/sales";
 import { getMenuAddonMap, withBeans } from "../../db/queries";
 import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionErrorAt, repriceEdit, savedVariantChoices, type SalePrice } from "../../lib/menuOptions";
 import { addonsToDrop } from "../../lib/editAddons";
+import { newOrderStatements, planNewOrderLines } from "../../lib/staffOrderLines";
 
 const db = getDb();
 const today = todayWIB();
@@ -29,6 +30,16 @@ const search = normalizeBuyerName(Astro.url.searchParams.get("q") ?? "").slice(0
 
 const pageUrl = (d: string, f: Filter = filter) => pesananUrl(d, f, search);
 
+async function loadOrderCatalog() {
+  const [menu, activeAddons, addonMap] = await Promise.all([
+    db.select().from(menuItems).then((rows) => withBeans(db, rows, "staff")),
+    db.select().from(addons).where(eq(addons.isActive, true)),
+    getMenuAddonMap(db),
+  ]);
+  const menuById = new Map(menu.map((item) => [item.id, item]));
+  return { menuById, activeAddons, addonMap };
+}
+
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const intent = String(form.get("intent") ?? "");
@@ -38,6 +49,34 @@ if (Astro.request.method === "POST") {
     if (result.flash?.type === "error" && !result.stale) return rejectForm(Astro, result.flash.message, next, result.at);
     if (result.flash) setFlash(Astro.cookies, result.flash);
     return Astro.redirect(next);
+  }
+  if (intent === "create_order") {
+    const buyerName = String(form.get("buyer_name") ?? "").trim();
+    const notes = String(form.get("notes") ?? "").trim();
+    const saleDate = String(form.get("sale_date") ?? "");
+    const back = pageUrl(date);
+    const basics = checkOrderEditBasics({ buyerName, notes, saleDate }, maxDate);
+    if (basics) return rejectForm(Astro, basics.message, back, basics.field ? { field: basics.field } : undefined);
+
+    const { menuById, activeAddons, addonMap } = await loadOrderCatalog();
+    const { lines, error } = planNewOrderLines(form, menuById, activeAddons, addonMap);
+    if (error) return rejectForm(Astro, error.message, back, error.field ? { field: error.field } : undefined);
+    if (!lines.length) return rejectForm(Astro, "Tambahkan setidaknya satu menu.", back);
+
+    const now = new Date();
+    try {
+      await db.$client.batch(newOrderStatements(db, { buyerName, notes: notes || null, saleDate }, lines, {
+        paidAt: form.get("paid") === "1" ? now : null,
+        readyAt: form.get("ready") === "1" ? now : null,
+      }));
+    } catch (err) {
+      if (String(err).includes("sale_addons.addon_name")) {
+        return rejectForm(Astro, "Ada add-on yang berubah. Periksa pilihan sebelum menyimpan ulang.", back);
+      }
+      throw err;
+    }
+    setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} tersimpan.` });
+    return Astro.redirect(pesananUrl(saleDate));
   }
   const ids = String(form.get("ids") ?? "")
     .split(",")
@@ -86,22 +125,24 @@ if (Astro.request.method === "POST") {
     if (basic) return fail(basic.message, basic.field ? { field: basic.field } : undefined);
     const newDate = rawDate;
 
-    const existing = await db.select().from(sales).where(liveRows);
-    const keep = existing;
-    if (keep.length === 0) {
-      // Kartu sudah usang (dibatalkan di tab lain): muat ulang halaman.
-      setFlash(Astro.cookies, { type: "error", message: "Pesanan tidak ditemukan." });
+    const liveOrderRows = and(liveRows, eq(sales.saleDate, date));
+    const keep = await db.select().from(sales).where(liveOrderRows);
+    function staleOrder() {
+      setFlash(Astro.cookies, { type: "error", message: "Pesanan berubah. Buka ulang Edit Pesanan, lalu coba lagi." });
       return Astro.redirect(back);
     }
+    const originalNames = new Set(keep.map((r) => r.buyerName));
+    if (keep.length !== ids.length || new Set(keep.map((r) => r.buyerName.trim().toLowerCase())).size !== 1) {
+      return staleOrder();
+    }
 
-    const [menuRows, activeAddons, currentAddons, addonMap] = await Promise.all([
-      db.select().from(menuItems).then((rows) => withBeans(db, rows, "staff")),
-      db.select().from(addons).where(eq(addons.isActive, true)),
-      db.select().from(saleAddons).where(inArray(saleAddons.saleId, keep.map((r) => r.id))),
-      getMenuAddonMap(db),
+    const [{ menuById, activeAddons, addonMap }, currentAddons] = await Promise.all([
+      loadOrderCatalog(),
+      db.select().from(saleAddons).where(inArray(saleAddons.saleId, ids)),
     ]);
-    const menuById = new Map(menuRows.map((m) => [m.id, m]));
     const activeIds = new Set(activeAddons.map((a) => a.id));
+    const newItems = planNewOrderLines(form, menuById, activeAddons, addonMap);
+    if (newItems.error) return fail(newItems.error.message, newItems.error.field ? { field: newItems.error.field } : undefined);
 
     // Validasi semua baris dulu agar perubahan tidak tersimpan setengah.
     const plans: { id: number; qty: number; variant: string | null; item: { menuItemId: number; itemName: string } | null; price: SalePrice | null; drop: number[]; add: typeof activeAddons }[] = [];
@@ -151,13 +192,32 @@ if (Astro.request.method === "POST") {
       });
     }
 
-    // Semua baris pesanan disimpan dalam satu batch: gagal di satu baris, tidak ada yang berubah.
-    const [first, ...rest] = plans.flatMap((p) => [
+    // Seluruh edit dan menu baru masuk satu transaksi. Baris yang dipindah atau dibatalkan
+    // sejak dialog dibuka tidak boleh menyisakan tambahan yang terpisah dari pesanan.
+    const liveCount = db.select({ count: sql<number>`count(*)` }).from(sales)
+      .where(and(liveOrderRows, inArray(sales.buyerName, [...originalNames]))).toSQL();
+    const guard = db.$client.prepare(
+      `INSERT INTO settings (key, value) SELECT NULL, '' WHERE (${liveCount.sql}) <> ?`,
+    ).bind(...liveCount.params, ids.length);
+    const updates = plans.flatMap((p) => [
       db.update(sales).set({ buyerName, notes: notes || null, saleDate: newDate, qty: p.qty, variant: p.variant, ...p.item, ...p.price }).where(eq(sales.id, p.id)),
       ...(p.drop.length ? [db.delete(saleAddons).where(and(eq(saleAddons.saleId, p.id), inArray(saleAddons.id, p.drop)))] : []),
       ...(p.add.length ? [db.insert(saleAddons).values(p.add.map((a) => ({ saleId: p.id, addonId: a.id, addonName: a.name, addonPrice: a.price })))] : []),
-    ]);
-    await db.batch([first!, ...rest]);
+    ].map((query) => {
+      const { sql, params } = query.toSQL();
+      return db.$client.prepare(sql).bind(...params);
+    }));
+    try {
+      await db.$client.batch([
+        guard,
+        ...updates,
+        ...newOrderStatements(db, { buyerName, notes: notes || null, saleDate: newDate }, newItems.lines, { paidAt: null, readyAt: null }),
+      ]);
+    } catch (err) {
+      if (String(err).includes("settings.key")) return staleOrder();
+      if (String(err).includes("sale_addons.addon_name")) return fail("Ada add-on yang berubah. Periksa pilihan sebelum menyimpan ulang.");
+      throw err;
+    }
     setFlash(Astro.cookies, { type: "success", message: `Pesanan ${buyerName} diperbarui.` });
     // Nama baru tidak cocok dengan kata kunci: buka tanpa pencarian supaya kartunya tetap terlihat.
     if (!matchesBuyerName(buyerName, search)) return Astro.redirect(`${pesananUrl(newDate, filter)}${anchor ? `#${anchor}` : ""}`);
@@ -244,7 +304,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 
 <script>
   import { syncOptionFields } from "../../lib/optionFields";
-  import { defaultChoice, minimumEditedPrice, optionLabel, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
+  import { defaultChoice, minimumEditedPrice, optionExtra, optionLabel, repriceEdit, savedVariantChoices } from "../../lib/menuOptions";
   import type { SavedSaleAddon } from "../../db/queries";
   import type { MenuOptionGroup as Opt, OptionPriceDetail } from "../../db/schema";
   type EditRow = {
@@ -268,12 +328,15 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   let editData: EditData = JSON.parse(document.querySelector("#edit-data")!.textContent!);
   const editSheet = document.querySelector<HTMLDialogElement>("#edit-sheet")!;
   const editForm = document.querySelector<HTMLFormElement>("#edit-form")!;
+  const saleForm = document.querySelector<HTMLFormElement>("#sale-form")!;
+  let editingRows = new Map<number, EditRow>();
+  let newRow = 0;
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 
-  function variantsHtml(rowId: number, options: Opt[], parts?: string[], details?: OptionPriceDetail[] | null) {
+  function variantsHtml(rowId: string, options: Opt[], parts?: string[], details?: OptionPriceDetail[] | null) {
     if (!options.length) return "";
-    return `<div class="grid grid-cols-2 gap-3">${options
+    return `<div class="grid gap-3 sm:grid-cols-2">${options
       .map((g, i) => {
         const cur = parts?.[i] ?? defaultChoice(g);
         // Pilihan lama yang sudah dihapus dari menu tetap ditawarkan supaya edit tidak menggantinya diam-diam.
@@ -285,7 +348,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
           ? ' data-option-parent="opt_' + rowId + '_' + g.requires.index + '" data-option-choice="' + esc(g.requires.choice) + '" hidden'
           : "";
         const required = !unrecorded || (g.requires && parts?.[g.requires.index] !== g.requires.choice);
-        return `<div${g.extra ? ' class="col-span-2"' : ""}${condition}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
+        return `<div${g.extra ? ' class="sm:col-span-2"' : ""}${condition}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
           <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}"${required ? " required" : ""}>
             ${unrecorded}${legacy}${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(optionLabel(g, c, parts && c === cur ? storedPrice : undefined))}</option>`).join("")}
           </select></div>`;
@@ -293,24 +356,25 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       .join("")}</div>`;
   }
 
-  function addonsHtml(row: EditRow, menuId: number | null) {
+  function addonsHtml(rowId: string, menuId: number | null, original?: EditRow) {
     const allowed = editData.menu.find((m) => m.id === menuId)?.addonIds ?? [];
     const available = editData.addons.filter((a) => allowed.includes(a.id));
     const availableIds = new Set<number | null>(available.map((a) => a.id));
-    const sameMenu = row.menuItemId === menuId;
-    const checked = new Set(sameMenu ? row.addons.map((a) => a.id) : []);
+    const sameMenu = original?.menuItemId === menuId;
+    const saved = original?.addons ?? [];
+    const checked = new Set(sameMenu ? saved.map((a) => a.id) : []);
     const list = available
       .map(
         (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
-          <input type="checkbox" class="sr-only" name="addon_${row.id}" value="${a.id}"${checked.has(a.id) ? " checked" : ""} />
-          <span class="flex-1">${esc(a.name)}</span><span class="opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
+          <input type="checkbox" class="sr-only" name="addon_${rowId}" value="${a.id}" data-addon-price="${a.price}"${checked.has(a.id) ? " checked" : ""} />
+          <span class="min-w-0 flex-1 wrap-anywhere">${esc(a.name)}</span><span class="shrink-0 opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
       )
       .join("");
-    const legacy = row.addons
+    const legacy = saved
       .filter((a) => !availableIds.has(a.id) && (sameMenu || a.id === null || allowed.includes(a.id)))
       .map(
         (a) => `<label class="group flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-maroon-50 has-[:checked]:ring-maroon-700 has-focus-visible:ring-2 has-focus-visible:ring-maroon-700">
-          <input type="checkbox" class="sr-only" name="remove_addon_${row.id}" value="${a.saleAddonId}" />
+          <input type="checkbox" class="sr-only" name="remove_addon_${rowId}" value="${a.saleAddonId}" />
           <span class="min-w-0 flex-1 wrap-anywhere group-has-[:checked]:text-stone-500 group-has-[:checked]:line-through">${esc(a.name)}</span>
           <span class="whitespace-nowrap tabular-nums text-stone-600 group-has-[:checked]:line-through">+${rp.format(a.price)}</span>
           <span class="rounded-full px-2.5 py-1 text-xs font-semibold text-maroon-700 ring-1 ring-maroon-700/30 group-has-[:checked]:bg-maroon-700 group-has-[:checked]:text-white"><span class="group-has-[:checked]:hidden">Lepas</span><span class="hidden group-has-[:checked]:inline">Dilepas</span></span></label>`,
@@ -320,25 +384,89 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       ${legacy ? `<fieldset><legend class="label">Add on lama</legend><div class="grid gap-2">${legacy}</div></fieldset>` : ""}`;
   }
 
-  function rowHtml(r: EditRow) {
-    const active = editData.menu.some((m) => m.id === r.menuItemId);
-    // Item lama yang sudah nonaktif/terhapus tetap muncul agar bisa dibiarkan.
-    const choices = active ? editData.menu : [{ id: r.menuItemId, name: `${r.name} (nonaktif)` }, ...editData.menu];
-    return `<fieldset class="space-y-3 rounded-2xl bg-stone-50 p-3" data-row="${r.id}">
-      <div><label class="label" for="item_${r.id}">Menu</label>
-        <select class="input" id="item_${r.id}" name="item_${r.id}" data-item>
-          ${choices.map((m) => `<option value="${m.id ?? ""}"${m.id === r.menuItemId ? " selected" : ""}>${esc(m.name)}${"price" in m ? ` — ${rp.format(m.price)}` : ""}</option>`).join("")}
-        </select></div>
-      <div data-variants class="space-y-3">${variantsHtml(r.id, r.options, savedVariantChoices(r.variant, r.options, r.optionPriceDetails), r.optionPriceDetails)}</div>
-      <div data-price-review class="rounded-xl border border-stone-200 p-3" hidden>
-        <label class="label" for="confirmed_item_price_${r.id}">Konfirmasi harga per gelas</label>
-        <p class="mb-2 text-sm text-stone-600" id="price_hint_${r.id}">Harga sebelumnya ${rp.format(r.itemPrice)} per gelas sebelum add-on.${r.variant ? ` Racikan sebelumnya ${esc(r.variant)}.` : ""} Pilihan di atas akan disimpan. Isi harga yang disepakati sebelum add-on, minimal ${rp.format(minimumEditedPrice(r))}.</p>
-        <input class="input" id="confirmed_item_price_${r.id}" name="confirmed_item_price_${r.id}" type="text" inputmode="numeric" pattern="[0-9]+" aria-describedby="price_hint_${r.id}" disabled />
+  function rowHtml(rowId: string, original?: EditRow) {
+    const active = editData.menu.some((item) => item.id === original?.menuItemId);
+    // Menu nonaktif tetap tampil pada baris lama agar staf bisa mempertahankannya.
+    const choices = original && !active
+      ? [{ id: original.menuItemId, name: `${original.name} (nonaktif)` }, ...editData.menu]
+      : editData.menu;
+    const priceReview = original ? `<div data-price-review class="rounded-xl border border-stone-200 p-3" hidden>
+        <label class="label" for="confirmed_item_price_${rowId}">Konfirmasi harga per gelas</label>
+        <p class="mb-2 text-sm text-stone-600" id="price_hint_${rowId}">Harga sebelumnya ${rp.format(original.itemPrice)} per gelas sebelum add-on.${original.variant ? ` Racikan sebelumnya ${esc(original.variant)}.` : ""} Pilihan di atas akan disimpan. Isi harga yang disepakati sebelum add-on, minimal ${rp.format(minimumEditedPrice(original))}.</p>
+        <input class="input" id="confirmed_item_price_${rowId}" name="confirmed_item_price_${rowId}" type="text" inputmode="numeric" pattern="[0-9]+" aria-describedby="price_hint_${rowId}" disabled />
+      </div>` : "";
+    return `<fieldset class="min-w-0 space-y-3 scroll-mb-24 rounded-2xl bg-stone-50 p-3" data-row="${rowId}"${original ? "" : " data-new-line"}>
+      <div>
+        <div class="flex items-center justify-between gap-3">
+          <label class="label mb-0" for="item_${rowId}" data-menu-label>Menu</label>
+          ${original ? "" : '<button type="button" class="min-h-11 shrink-0 px-1 text-sm font-medium text-maroon-700 hover:underline" data-remove-line>Hapus menu</button>'}
+        </div>
+        <select class="input" id="item_${rowId}" name="item_${rowId}" data-item${original ? "" : " required"}>
+          ${original ? "" : '<option value="">Pilih menu…</option>'}
+          ${choices.map((item) => `<option value="${item.id ?? ""}"${item.id === original?.menuItemId ? " selected" : ""}>${esc(item.name)}${"price" in item ? ` — ${rp.format(item.price)}` : ""}</option>`).join("")}
+        </select>
       </div>
-      <div><label class="label" for="qty_${r.id}">Jumlah</label>
-        <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${r.id}" name="qty_${r.id}" value="${r.qty}" required /></div>
-      <div data-addons class="space-y-3">${addonsHtml(r, r.menuItemId)}</div>
+      <div data-variants>${original ? variantsHtml(rowId, original.options, savedVariantChoices(original.variant, original.options, original.optionPriceDetails), original.optionPriceDetails) : ""}</div>
+      ${priceReview}
+      <div><label class="label" for="qty_${rowId}">Jumlah</label>
+        <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${rowId}" name="qty_${rowId}" value="${original?.qty ?? 1}" data-qty required /></div>
+      <div data-addons class="space-y-3">${original ? addonsHtml(rowId, original.menuItemId, original) : ""}</div>
     </fieldset>`;
+  }
+
+  function updateTotal(form: HTMLFormElement) {
+    const total = form.querySelector("[data-order-total]");
+    if (!total) return;
+    let amount = 0;
+    for (const row of form.querySelectorAll("[data-row]")) {
+      const selected = row.querySelector<HTMLSelectElement>("[data-item]")!;
+      const item = editData.menu.find((menu) => String(menu.id) === selected.value);
+      if (!item) continue;
+      const qty = Number(row.querySelector<HTMLInputElement>("[data-qty]")!.value);
+      const options = chosenOptions(row.querySelector<HTMLElement>("[data-variants]")!);
+      const addOnTotal = [...row.querySelectorAll<HTMLInputElement>("[data-addon-price]:checked")]
+        .reduce((sum, checkbox) => sum + Number(checkbox.dataset.addonPrice), 0);
+      amount += (item.price + optionExtra(item.options, options) + addOnTotal) * qty;
+    }
+    total.textContent = rp.format(amount);
+  }
+
+  function syncLineControls(form: HTMLFormElement) {
+    const rows = [...form.querySelectorAll("[data-row]")];
+    const newCount = rows.filter((row) => row.hasAttribute("data-new-line")).length;
+    const addButton = form.querySelector<HTMLButtonElement>("[data-add-line]");
+    const limit = form.querySelector<HTMLElement>("[data-line-limit]");
+    const status = form.querySelector<HTMLElement>("[data-new-status]");
+    const atLimit = newCount >= Number(form.dataset.maxLines);
+    if (addButton) addButton.disabled = atLimit;
+    if (limit) limit.hidden = !atLimit;
+    if (status) status.hidden = newCount === 0;
+    rows.forEach((row, index) => {
+      row.querySelector("[data-menu-label]")!.textContent = rows.length === 1 ? "Menu" : `Menu ${index + 1}`;
+      const remove = row.querySelector<HTMLButtonElement>("[data-remove-line]");
+      if (!remove) return;
+      remove.hidden = form === saleForm && rows.length === 1;
+      remove.setAttribute("aria-label", `Hapus menu ${index + 1}`);
+    });
+    updateTotal(form);
+  }
+
+  function addLine(form: HTMLFormElement, focus = false) {
+    const list = form.querySelector("[data-order-lines]")!;
+    if (list.querySelectorAll("[data-new-line]").length >= Number(form.dataset.maxLines)) return;
+    list.insertAdjacentHTML("beforeend", rowHtml(`new_${++newRow}`));
+    syncLineControls(form);
+    if (focus) {
+      const added = list.lastElementChild;
+      requestAnimationFrame(() => {
+        added?.scrollIntoView({ block: "nearest" });
+        added?.querySelector<HTMLElement>("[data-item] + button")?.focus({ preventScroll: true });
+      });
+    }
+  }
+
+  function chosenOptions(variants: HTMLElement) {
+    return [...variants.querySelectorAll("select")].map((select) => select.disabled ? "" : select.value);
   }
 
   document.addEventListener("click", (e) => {
@@ -354,40 +482,62 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     d.value = o.saleDate;
     d.dispatchEvent(new Event("input", { bubbles: true }));
     (editForm.elements.namedItem("notes") as HTMLTextAreaElement).value = o.notes;
-    editForm.querySelector("#edit-rows")!.innerHTML = o.rows.map(rowHtml).join("");
+    editingRows = new Map(o.rows.map((row) => [row.id, row]));
+    editForm.querySelector("[data-order-lines]")!.innerHTML = o.rows.map((row) => rowHtml(String(row.id), row)).join("");
+    syncLineControls(editForm);
     editForm.querySelectorAll<HTMLElement>("[data-variants]").forEach((group) => syncOptionFields(group));
     document.querySelectorAll<HTMLDialogElement>("dialog.sheet[open]").forEach((d) => d.close());
     editSheet.showModal();
   });
 
-  // Ganti menu: tampilkan pilihan varian milik menu baru.
-  editForm.addEventListener("change", (e) => {
-    const sel = e.target as HTMLSelectElement;
-    if (!sel.matches("[data-item], [data-variants] select")) return;
-    const row = sel.closest<HTMLElement>("[data-row]")!;
-    const rowId = Number(row.dataset.row);
-    const orig = Object.values(editData.orders).flatMap((o) => o.rows).find((r) => r.id === rowId)!;
-    const itemId = row.querySelector<HTMLSelectElement>("[data-item]")!.value;
-    const m = editData.menu.find((x) => String(x.id) === itemId);
-    const same = itemId === String(orig.menuItemId ?? "");
-    if (sel.matches("[data-item]")) {
-      row.querySelector("[data-variants]")!.innerHTML = m
-        ? variantsHtml(rowId, m.options, same ? savedVariantChoices(orig.variant, m.options, orig.optionPriceDetails) : undefined, same ? orig.optionPriceDetails : undefined)
-        : "";
-      row.querySelector("[data-addons]")!.innerHTML = addonsHtml(orig, m?.id ?? orig.menuItemId);
-    }
-    const review = row.querySelector<HTMLElement>("[data-price-review]")!;
-    const field = review.querySelector("input")!;
-    const variants = row.querySelector<HTMLElement>("[data-variants]")!;
-    syncOptionFields(variants);
-    const chosen = [...variants.querySelectorAll("select")].map((select) => select.disabled ? "" : select.value);
-    const result = same && m ? repriceEdit(orig, m, chosen) : null;
-    const needsReview = !!result && "needsConfirmation" in result;
-    review.hidden = !needsReview;
-    field.disabled = !needsReview;
-    field.required = needsReview;
-    field.value = "";
-  });
+  for (const form of [saleForm, editForm]) {
+    form.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest("[data-add-line]")) addLine(form, true);
+      const remove = target.closest<HTMLButtonElement>("[data-remove-line]");
+      if (!remove) return;
+      const row = remove.closest("[data-new-line]")!;
+      if (form === saleForm && form.querySelectorAll("[data-row]").length === 1) return;
+      row.remove();
+      syncLineControls(form);
+      form.querySelector<HTMLElement>("[data-add-line]")?.focus();
+    });
+
+    form.addEventListener("change", (event) => {
+      const input = event.target as HTMLElement;
+      if (input.matches("[data-item], [data-variants] select")) {
+        const row = input.closest<HTMLElement>("[data-row]")!;
+        const rowId = row.dataset.row!;
+        const original = editingRows.get(Number(rowId));
+        const itemId = row.querySelector<HTMLSelectElement>("[data-item]")!.value;
+        const item = editData.menu.find((menu) => String(menu.id) === itemId);
+        const unchanged = original && itemId === String(original.menuItemId ?? "") ? original : undefined;
+        const variants = row.querySelector<HTMLElement>("[data-variants]")!;
+        if (input.matches("[data-item]")) {
+          variants.innerHTML = item
+            ? variantsHtml(rowId, item.options, unchanged ? savedVariantChoices(unchanged.variant, item.options, unchanged.optionPriceDetails) : undefined, unchanged?.optionPriceDetails)
+            : "";
+          row.querySelector("[data-addons]")!.innerHTML = addonsHtml(rowId, item?.id ?? original?.menuItemId ?? null, original);
+        }
+        syncOptionFields(variants);
+        const review = row.querySelector<HTMLElement>("[data-price-review]");
+        if (review) {
+          const field = review.querySelector("input")!;
+          const result = unchanged && item ? repriceEdit(unchanged, item, chosenOptions(variants)) : null;
+          const needsReview = !!result && "needsConfirmation" in result;
+          review.hidden = !needsReview;
+          field.disabled = !needsReview;
+          field.required = needsReview;
+          field.value = "";
+        }
+      }
+      updateTotal(form);
+    });
+    form.addEventListener("input", (event) => {
+      if ((event.target as HTMLElement).matches("[data-qty]")) updateTotal(form);
+    });
+  }
+  if (editData.menu.length) addLine(saleForm);
 
   // Checklist siap per menu: dikirim berurutan di belakang layar, lalu angka disegarkan dari server.
   let inflight = 0;

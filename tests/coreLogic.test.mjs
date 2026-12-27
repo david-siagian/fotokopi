@@ -565,3 +565,53 @@ test("legacy source adoption keeps existing overlaps but rejects additional equi
   renamed.groups.milk[0].name = "Oat  Milk";
   assert.equal(newVariantConflict({ menu, config }, { menu, config: renamed })?.sharedIndex, 0);
 });
+
+test("staff order keeps different recipes and prices for each line even when both use the same menu", async () => {
+  const { planNewOrderLines } = await import("../src/lib/staffOrderLines.ts");
+  const menu = new Map([[1, {
+    id: 1, name: "Americano", price: 15000, isActive: true,
+    options: [
+      { groupId: "ice", name: "Ice Level", choices: ["Normal Ice"], extra: { "Normal Ice": 1000 }, requires: { index: 1, choice: "Iced" } },
+      { groupId: "serving", name: "Penyajian", choices: ["Hot", "Iced"] },
+      { groupId: "shot", name: "Espresso", choices: ["Normal Shot", "+1 Shot"], extra: { "+1 Shot": 7000 } },
+    ],
+  }]]);
+  const addons = [{ id: 2, name: "Vanilla", price: 3000 }];
+  const allowed = new Map([[1, new Set([2])]]);
+  const form = new FormData();
+  for (const [key, qty, serving, shot] of [["new_1", "2", "Hot", "+1 Shot"], ["new_3", "1", "Iced", "Normal Shot"]]) {
+    form.set(`item_${key}`, "1");
+    form.set(`qty_${key}`, qty);
+    form.set(`opt_${key}_1`, serving);
+    form.set(`opt_${key}_2`, shot);
+  }
+  form.set("opt_new_1_0", "Normal Ice");
+  form.set("opt_new_3_0", "Normal Ice");
+  form.append("addon_new_3", "2");
+
+  const result = planNewOrderLines(form, menu, addons, allowed);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.lines.map(({ qty, variant, itemPrice, addons: picked, optionPriceDetails }) =>
+    ({ qty, variant, itemPrice, picked, groups: optionPriceDetails.map(({ groupId }) => groupId) })), [
+    { qty: 2, variant: "Hot · +1 Shot", itemPrice: 22000, picked: [], groups: ["serving", "shot"] },
+    { qty: 1, variant: "Normal Ice · Iced · Normal Shot", itemPrice: 16000, picked: addons, groups: ["ice", "serving", "shot"] },
+  ]);
+
+  form.set("opt_new_3_0", "");
+  assert.match(planNewOrderLines(form, menu, addons, allowed).error.message, /ice level/);
+  assert.equal(planNewOrderLines(form, menu, addons, allowed).error.field, "opt_new_3_0");
+  form.set("opt_new_3_0", "Normal Ice");
+  form.append("addon_new_1", "99");
+  assert.equal(planNewOrderLines(form, menu, addons, allowed).error.field, "addon_new_1");
+});
+
+test("staff order limits new rows and rejects an invalid quantity on its own line", async () => {
+  const { MAX_NEW_ORDER_LINES, planNewOrderLines } = await import("../src/lib/staffOrderLines.ts");
+  const menu = new Map([[1, { id: 1, name: "Dirty Latte", price: 25000, options: [], isActive: true }]]);
+  const form = new FormData();
+  form.set("item_new_2", "1");
+  form.set("qty_new_2", "0");
+  assert.equal(planNewOrderLines(form, menu, [], new Map()).error.field, "qty_new_2");
+  for (let index = 1; index <= MAX_NEW_ORDER_LINES + 1; index += 1) form.set(`item_new_${index}`, "1");
+  assert.match(planNewOrderLines(form, menu, [], new Map()).error.message, /20 menu baru/);
+});
