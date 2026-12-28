@@ -406,6 +406,16 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     setTimeout(() => msg.remove(), 5000);
   }
 
+  function restoreCardDisclosures(current: Element, next: Element) {
+    const open = new Set(
+      [...current.querySelectorAll<HTMLDetailsElement>("details[data-card-disclosure][open]")]
+        .map((detail) => detail.dataset.cardDisclosure),
+    );
+    next.querySelectorAll<HTMLDetailsElement>("details[data-card-disclosure]").forEach((detail) => {
+      detail.open = open.has(detail.dataset.cardDisclosure);
+    });
+  }
+
   // Form Lunas/Siap/Hapus menyimpan listener konfirmasi, jadi hanya data-* dan isinya yang disalin.
   function syncCard(cur: HTMLElement, next: HTMLElement) {
     cur.className = next.className;
@@ -421,7 +431,10 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     }
     const list = cur.querySelector("[data-checklist]");
     const nextList = next.querySelector("[data-checklist]");
-    if (list && nextList) list.replaceWith(document.importNode(nextList, true));
+    if (list && nextList) {
+      restoreCardDisclosures(list, nextList);
+      list.replaceWith(document.importNode(nextList, true));
+    }
   }
 
   // Di HP baris filter bisa lebih lebar dari layar: geser agar filter aktif (mis. Batal) terlihat.
@@ -464,14 +477,19 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     // Ada centang baru selama mengambil data, atau dialog terbuka saat polling penuh: hasil ini sudah basi.
     if (seq !== refreshSeq || inflight > 0) return;
     if (full && (busy || document.querySelector('dialog[open], [data-datefield] [aria-expanded=true], [data-live="todo"] > details[open] [data-prep-review][open]'))) return;
-    const focusedId = (document.activeElement as HTMLElement | null)?.dataset.readyId;
+    const focused = document.activeElement as HTMLElement | null;
+    const focusedId = focused?.dataset.readyId;
+    const focusedDisclosure = focused?.matches("summary") ? focused.parentElement?.dataset.cardDisclosure : undefined;
     document.querySelectorAll<HTMLElement>("[data-live]").forEach((el) => {
       if (el.dataset.live === "orders" && !full) return;
       const next = doc.querySelector<HTMLElement>(`[data-live="${el.dataset.live}"]`);
       if (!next) return;
-      const open = el.querySelector("details")?.open;
-      const nextDetails = next.querySelector("details");
-      if (open !== undefined && nextDetails) nextDetails.open = open;
+      if (el.dataset.live === "orders") restoreCardDisclosures(el, next);
+      else {
+        const open = el.querySelector("details")?.open;
+        const nextDetails = next.querySelector("details");
+        if (open !== undefined && nextDetails) nextDetails.open = open;
+      }
       if (el.dataset.live === "todo") {
         const openReviews = new Set([...el.querySelectorAll<HTMLDetailsElement>("[data-prep-review][open]")].map((review) => review.dataset.prepReview));
         next.querySelectorAll<HTMLDetailsElement>("[data-prep-review]").forEach((review) => {
@@ -494,7 +512,11 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       });
     }
     revealActiveFilter();
-    if (focusedId) document.querySelector<HTMLElement>(`[data-ready-id="${focusedId}"]`)?.focus();
+    if (focusedId) document.querySelector<HTMLElement>(`[data-ready-id="${focusedId}"]`)?.focus({ preventScroll: true });
+    else if (focusedDisclosure) {
+      document.querySelector<HTMLElement>(`[data-card-disclosure="${CSS.escape(focusedDisclosure)}"] > summary`)
+        ?.focus({ preventScroll: true });
+    }
   }
 
   document.addEventListener("change", (e) => {
