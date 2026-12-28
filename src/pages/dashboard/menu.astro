@@ -13,6 +13,7 @@ import { rupiah } from "../../lib/format";
 import { matchesMenuName, MENU_SEARCH_MAX_LENGTH, menuListUrl, menuSearchValue, menuVariantUrl } from "../../lib/menuSearch";
 import { isServingGroup, SERVING_LABELS, SERVING_MODES, servingModeFor } from "../../lib/menuServing";
 import { getDb } from "../../db/client";
+import { bindSaleBeanAliases } from "../../db/queries";
 import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes } from "../../db/schema";
 import { BEANS_GROUP, withLocalOptionIds } from "../../lib/menuOptions";
 import { readMenuVariantFormAt } from "../../lib/menuVariantForm";
@@ -193,7 +194,12 @@ if (Astro.request.method === "POST") {
           );
           if (duplicate) return fail(`Lepas add-on "${duplicate.name}" dari ${menu.name} sebelum memakai nama beans yang sama.`);
         }
-        if (!(await saveCatalog(db, revision, [db.update(beans).set(parsed.data).where(eq(beans.id, id))],
+        const rename = current.name !== parsed.data.name;
+        if (!(await saveCatalog(db, revision, [
+          ...(rename ? [bindSaleBeanAliases(db, id, current.name)] : []),
+          db.update(beans).set(parsed.data).where(eq(beans.id, id)),
+          ...(rename ? [bindSaleBeanAliases(db, id, parsed.data.name)] : []),
+        ],
           { value: config.raw }))) return reload(catalogChangedMessage);
       }
       setFlash(Astro.cookies, { type: "success", message: `Beans "${parsed.data.name}" tersimpan.` });
@@ -206,6 +212,7 @@ if (Astro.request.method === "POST") {
   } else if (intent === "delete_bean") {
     const gone = await db.query.beans.findFirst({ where: eq(beans.id, id) });
     if (gone && !(await saveCatalog(db, revision, [
+      bindSaleBeanAliases(db, id, gone.name),
       db.delete(menuBeans).where(eq(menuBeans.beanId, id)), db.delete(beans).where(eq(beans.id, id)),
     ]))) return reload(catalogChangedMessage);
     if (gone) setFlash(Astro.cookies, { type: "success", message: `Beans "${gone.name}" dihapus. Pesanan lama tetap mencatat namanya.` });

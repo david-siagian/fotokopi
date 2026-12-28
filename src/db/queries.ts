@@ -5,7 +5,7 @@ import { isIsoDate } from "../lib/format";
 import { BEANS_GROUP } from "../lib/menuOptions";
 import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type StoredSharedVariants, type VariantMenu } from "../lib/sharedVariants";
 import { sharedVariantsQuery } from "./sharedVariants";
-import { BEAN_ALIAS_PREFIX, saleBeanLabels } from "../lib/saleBeanLabels";
+import { BEAN_ALIAS_ID_PREFIX, BEAN_ALIAS_PREFIX, saleBeanLabels } from "../lib/saleBeanLabels";
 import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderDateOverride, type OrderDateSettings, type OrderHours } from "../lib/orderHours";
 
 export type SavedSaleAddon = { saleAddonId: number; id: number | null; name: string; price: number };
@@ -239,14 +239,34 @@ export async function getRecap(db: Db): Promise<RecapRow[]> {
 }
 
 export async function getSaleBeanLabels(db: Db) {
-  const [names, aliases] = await db.batch([
-    db.select({ name: beans.name }).from(beans),
-    db.select().from(settings).where(sql`substr(${settings.key}, 1, ${BEAN_ALIAS_PREFIX.length}) = ${BEAN_ALIAS_PREFIX}`),
+  const [catalog, aliases] = await db.batch([
+    db.select({ id: beans.id, name: beans.name }).from(beans),
+    db.select().from(settings).where(sql`
+      substr(${settings.key}, 1, ${BEAN_ALIAS_PREFIX.length}) = ${BEAN_ALIAS_PREFIX}
+      or substr(${settings.key}, 1, ${BEAN_ALIAS_ID_PREFIX.length}) = ${BEAN_ALIAS_ID_PREFIX}
+    `),
   ]);
-  return saleBeanLabels(names.map(({ name }) => name), aliases.map(({ key, value }) => ({
-    oldName: key.slice(BEAN_ALIAS_PREFIX.length),
-    name: value,
-  })));
+  const entries = new Map(aliases.map(({ key, value }) => [key, value]));
+  return saleBeanLabels(catalog, aliases.filter(({ key }) => key.startsWith(BEAN_ALIAS_PREFIX)).map(({ key, value }) => {
+    const oldName = key.slice(BEAN_ALIAS_PREFIX.length);
+    const pinned = Number(entries.get(BEAN_ALIAS_ID_PREFIX + oldName));
+    return { oldName, name: value, ...(Number.isSafeInteger(pinned) && pinned > 0 ? { beanId: pinned } : {}) };
+  }));
+}
+
+export function bindSaleBeanAliases(db: Db, beanId: number, name: string) {
+  return db.insert(settings).select(
+    db.select({
+      key: sql<string>`${BEAN_ALIAS_ID_PREFIX} || substr(${settings.key}, ${BEAN_ALIAS_PREFIX.length + 1})`.as("key"),
+      value: sql<string>`cast(${beanId} as text)`.as("value"),
+    }).from(settings).where(sql`
+      substr(${settings.key}, 1, ${BEAN_ALIAS_PREFIX.length}) = ${BEAN_ALIAS_PREFIX}
+      and lower(trim(${settings.value})) = lower(trim(${name}))
+      and not exists (
+        select 1 from ${beans} where ${beans.id} <> ${beanId} and lower(trim(${beans.name})) = lower(trim(${name}))
+      )
+    `),
+  ).onConflictDoNothing();
 }
 
 export async function getBeanRecap(db: Db) {
@@ -254,7 +274,7 @@ export async function getBeanRecap(db: Db) {
     getSaleBeanLabels(db),
     db.select({ variant: sales.variant, optionPriceDetails: sales.optionPriceDetails, qty: sql<number>`sum(${sales.qty})` })
       .from(sales).where(and(isNull(sales.cancelledAt), isNotNull(sales.variant)))
-      .groupBy(sales.variant, sales.optionPriceDetails),
+      .groupBy(sales.variant, sales.optionPriceDetails).orderBy(desc(sql`max(${sales.id})`)),
   ]);
   return labels.count(rows);
 }
@@ -262,7 +282,7 @@ export async function getBeanRecap(db: Db) {
 /** "public": pembeli hanya melihat beans yang tersedia. "staff": semua beans yang tersambung, termasuk yang habis. */
 export type MenuAudience = "public" | "staff";
 
-type BeanLinkRow = { menuItemId: number; name: string; surcharge: number; available: boolean };
+type BeanLinkRow = { menuItemId: number; beanId: number; name: string; surcharge: number; available: boolean };
 type AddonLinkRow = { menuItemId: number; addonId: number };
 
 const activeMenuItemsQuery = (db: Db) =>
@@ -270,7 +290,7 @@ const activeMenuItemsQuery = (db: Db) =>
 
 const menuBeansLinksQuery = (db: Db) =>
   db
-    .select({ menuItemId: menuBeans.menuItemId, name: beans.name, surcharge: beans.surcharge, available: beans.isAvailable })
+    .select({ menuItemId: menuBeans.menuItemId, beanId: beans.id, name: beans.name, surcharge: beans.surcharge, available: beans.isAvailable })
     .from(menuBeans)
     .innerJoin(beans, eq(beans.id, menuBeans.beanId))
     .orderBy(asc(beans.sortOrder), asc(beans.name));
@@ -294,6 +314,7 @@ function attachMenuOptions<T extends VariantMenu>(
             {
               name: BEANS_GROUP,
               groupId: "beans",
+              beanIds: Object.fromEntries(linked.map((r) => [r.name, r.beanId])),
               choices: linked.filter((r) => audience === "staff" || r.available).map((r) => r.name),
               extra: Object.fromEntries(linked.filter((r) => r.surcharge > 0).map((r) => [r.name, r.surcharge])),
               soldOut: linked.filter((r) => !r.available).map((r) => r.name),
