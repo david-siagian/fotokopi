@@ -3,10 +3,8 @@
 import StatCard from "../StatCard.astro";
 import CancelButton from "../CancelButton.astro";
 import DeleteButton from "../DeleteButton.astro";
-import Sheet from "../Sheet.astro";
 import StatusConfirm from "../StatusConfirm.astro";
-import SaleSheet from "../penjualan/SaleSheet.astro";
-import DateField from "../DateField.astro";
+import StaffOrderForm from "./StaffOrderForm.astro";
 import PesananPrep from "./PesananPrep.astro";
 import OrderCardItems from "./OrderCardItems.astro";
 import { getDb } from "../../db/client";
@@ -280,30 +278,8 @@ const statusStyle: Record<OrderStatus, string> = {
 
   <StatusConfirm />
 
-  <Sheet id="edit-sheet" title="Edit Pesanan">
-    <form method="post" id="edit-form" class="space-y-4">
-      <input type="hidden" name="intent" value="edit_order" />
-      <input type="hidden" name="ids" />
-      <input type="hidden" name="anchor" />
-      <div>
-        <label class="label" for="edit_buyer">Nama pemesan</label>
-        <input class="input" id="edit_buyer" name="buyer_name" required maxlength="80" autocomplete="off" autocapitalize="words" />
-      </div>
-      <div>
-        <label class="label" for="edit_sale_date">Tanggal pesanan</label>
-        <DateField id="edit_sale_date" name="sale_date" value={date} max={maxDate} required />
-      </div>
-      <div id="edit-rows" class="space-y-3"></div>
-      <div>
-        <label class="label" for="edit_notes">Keterangan <span class="font-normal text-stone-400">(opsional)</span></label>
-        <textarea class="input" id="edit_notes" name="notes" rows="2" maxlength="200"></textarea>
-      </div>
-      <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white/90 px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur">
-        <button class="btn-primary w-full">Simpan perubahan</button>
-      </div>
-    </form>
-  </Sheet>
+  <StaffOrderForm date={date} maxDate={maxDate} hasMenu={menu.length > 0} edit />
   <script is:inline id="edit-data" type="application/json" set:html={JSON.stringify(editData).replace(/</g, "\\u003c")} />
   <button type="button" class="fab md:hidden" data-sheet-open="sale-sheet" aria-label="Tambah pesanan">+</button>
-  <SaleSheet date={date} maxDate={maxDate} menu={menu} addonList={addonList} title="Tambah Pesanan" />
+  <StaffOrderForm date={date} maxDate={maxDate} hasMenu={menu.length > 0} />
 </div>

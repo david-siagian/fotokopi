@@ -44,7 +44,10 @@
     const sync = () => {
       const o = sel.selectedOptions[0];
       const empty = !o || o.value === "";
-      btn.innerHTML = `<span class="min-w-0 flex-1 truncate ${empty ? "text-stone-400" : ""}">${esc(text(o))}</span>${CHEV}`;
+      const label = text(o);
+      const priced = sel.hasAttribute("data-split-selected-price") ? /^(.*) — (\+?Rp[\s\d].*)$/.exec(label) : null;
+      const price = priced ? `<span class="shrink-0 whitespace-nowrap text-xs text-stone-600 tabular-nums md:text-sm">${esc(priced[2])}</span>` : "";
+      btn.innerHTML = `<span class="min-w-0 flex-1 truncate ${empty ? "text-stone-400" : ""}">${esc(priced?.[1] ?? label)}</span>${price}${CHEV}`;
       btn.disabled = sel.disabled;
     };
     sync();
