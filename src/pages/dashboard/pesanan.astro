@@ -366,7 +366,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     const list = available
       .map(
         (a) => `<label class="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-stone-900 has-[:checked]:text-white has-[:checked]:ring-stone-900">
-          <input type="checkbox" class="sr-only" name="addon_${rowId}" value="${a.id}" data-addon-price="${a.price}"${checked.has(a.id) ? " checked" : ""} />
+          <input type="checkbox" class="sr-only" name="addon_${rowId}" value="${a.id}" data-addon-price="${a.price}" data-addon-name="${esc(a.name)}"${checked.has(a.id) ? " checked" : ""} />
           <span class="min-w-0 flex-1 wrap-anywhere">${esc(a.name)}</span><span class="shrink-0 opacity-60 tabular-nums">+${rp.format(a.price)}</span></label>`,
       )
       .join("");
@@ -374,7 +374,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       .filter((a) => !availableIds.has(a.id) && (sameMenu || a.id === null || allowed.includes(a.id)))
       .map(
         (a) => `<label class="group flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-black/10 transition has-[:checked]:bg-maroon-50 has-[:checked]:ring-maroon-700 has-focus-visible:ring-2 has-focus-visible:ring-maroon-700">
-          <input type="checkbox" class="sr-only" name="remove_addon_${rowId}" value="${a.saleAddonId}" />
+          <input type="checkbox" class="sr-only" name="remove_addon_${rowId}" value="${a.saleAddonId}" data-legacy-addon-name="${esc(a.name)}" />
           <span class="min-w-0 flex-1 wrap-anywhere group-has-[:checked]:text-stone-500 group-has-[:checked]:line-through">${esc(a.name)}</span>
           <span class="whitespace-nowrap tabular-nums text-stone-600 group-has-[:checked]:line-through">+${rp.format(a.price)}</span>
           <span class="rounded-full px-2.5 py-1 text-xs font-semibold text-maroon-700 ring-1 ring-maroon-700/30 group-has-[:checked]:bg-maroon-700 group-has-[:checked]:text-white"><span class="group-has-[:checked]:hidden">Lepas</span><span class="hidden group-has-[:checked]:inline">Dilepas</span></span></label>`,
@@ -384,7 +384,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
       ${legacy ? `<fieldset><legend class="label">Add on lama</legend><div class="grid gap-2">${legacy}</div></fieldset>` : ""}`;
   }
 
-  function rowHtml(rowId: string, original?: EditRow) {
+  function rowHtml(rowId: string, group: string, original?: EditRow) {
     const active = editData.menu.some((item) => item.id === original?.menuItemId);
     // Menu nonaktif tetap tampil pada baris lama agar staf bisa mempertahankannya.
     const choices = original && !active
@@ -395,23 +395,32 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
         <p class="mb-2 text-sm text-stone-600" id="price_hint_${rowId}">Harga sebelumnya ${rp.format(original.itemPrice)} per gelas sebelum add-on.${original.variant ? ` Racikan sebelumnya ${esc(original.variant)}.` : ""} Pilihan di atas akan disimpan. Isi harga yang disepakati sebelum add-on, minimal ${rp.format(minimumEditedPrice(original))}.</p>
         <input class="input" id="confirmed_item_price_${rowId}" name="confirmed_item_price_${rowId}" type="text" inputmode="numeric" pattern="[0-9]+" aria-describedby="price_hint_${rowId}" disabled />
       </div>` : "";
-    return `<fieldset class="min-w-0 space-y-3 scroll-mb-24 rounded-2xl bg-stone-50 p-3" data-row="${rowId}"${original ? "" : " data-new-line"}>
-      <div>
-        <div class="flex items-center justify-between gap-3">
-          <label class="label mb-0" for="item_${rowId}" data-menu-label>Menu</label>
-          ${original ? "" : '<button type="button" class="min-h-11 shrink-0 px-1 text-sm font-medium text-maroon-700 hover:underline" data-remove-line>Hapus menu</button>'}
+    return `<details name="${group}" class="group/order-line min-w-0 scroll-mt-16 scroll-mb-24 rounded-2xl border border-stone-200 bg-white" data-row="${rowId}"${original ? "" : " data-new-line"}>
+      <summary class="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-2xl px-3.5 py-2.5 hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-maroon-700 [&::-webkit-details-marker]:hidden">
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-sm font-semibold" data-menu-summary></span>
+          <span class="block truncate text-xs text-stone-600 empty:hidden group-open/order-line:hidden" data-recipe-summary></span>
+        </span>
+        <svg class="size-4 shrink-0 text-stone-500 group-open/order-line:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </summary>
+      <div class="space-y-3 border-t border-stone-200 px-3.5 pt-2.5 pb-3.5">
+        <div data-error-after>
+          <div class="flex items-center justify-between gap-3">
+            <label class="label mb-0" for="item_${rowId}" data-menu-label>Menu</label>
+            ${original ? "" : '<button type="button" class="min-h-11 shrink-0 px-1 text-sm font-medium text-maroon-700 hover:underline" data-remove-line>Hapus menu</button>'}
+          </div>
+          <select class="input" id="item_${rowId}" name="item_${rowId}" data-item${original ? "" : " required"}>
+            ${original ? "" : '<option value="">Pilih menu…</option>'}
+            ${choices.map((item) => `<option value="${item.id ?? ""}"${item.id === original?.menuItemId ? " selected" : ""}>${esc(item.name)}${"price" in item ? ` — ${rp.format(item.price)}` : ""}</option>`).join("")}
+          </select>
         </div>
-        <select class="input" id="item_${rowId}" name="item_${rowId}" data-item${original ? "" : " required"}>
-          ${original ? "" : '<option value="">Pilih menu…</option>'}
-          ${choices.map((item) => `<option value="${item.id ?? ""}"${item.id === original?.menuItemId ? " selected" : ""}>${esc(item.name)}${"price" in item ? ` — ${rp.format(item.price)}` : ""}</option>`).join("")}
-        </select>
+        <div data-variants>${original ? variantsHtml(rowId, original.options, savedVariantChoices(original.variant, original.options, original.optionPriceDetails), original.optionPriceDetails) : ""}</div>
+        ${priceReview}
+        <div><label class="label" for="qty_${rowId}">Jumlah</label>
+          <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${rowId}" name="qty_${rowId}" value="${original?.qty ?? 1}" data-qty required /></div>
+        <div data-addons data-error-after class="space-y-3">${original ? addonsHtml(rowId, original.menuItemId, original) : ""}</div>
       </div>
-      <div data-variants>${original ? variantsHtml(rowId, original.options, savedVariantChoices(original.variant, original.options, original.optionPriceDetails), original.optionPriceDetails) : ""}</div>
-      ${priceReview}
-      <div><label class="label" for="qty_${rowId}">Jumlah</label>
-        <input class="input" type="number" inputmode="numeric" min="1" max="100" id="qty_${rowId}" name="qty_${rowId}" value="${original?.qty ?? 1}" data-qty required /></div>
-      <div data-addons class="space-y-3">${original ? addonsHtml(rowId, original.menuItemId, original) : ""}</div>
-    </fieldset>`;
+    </details>`;
   }
 
   function updateTotal(form: HTMLFormElement) {
@@ -431,6 +440,28 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     total.textContent = rp.format(amount);
   }
 
+  function updateLineSummary(row: HTMLElement) {
+    const menu = row.querySelector<HTMLSelectElement>("[data-item]")!;
+    const title = row.querySelector<HTMLElement>("[data-menu-summary]")!;
+    const recipe = row.querySelector<HTMLElement>("[data-recipe-summary]")!;
+    const original = editingRows.get(Number(row.dataset.row));
+    const item = editData.menu.find((option) => String(option.id) === menu.value);
+    if (!item && !original) {
+      title.textContent = row.querySelector("[data-menu-label]")!.textContent;
+      recipe.textContent = "Pilih menu";
+      return;
+    }
+    const qty = row.querySelector<HTMLInputElement>("[data-qty]")!.value;
+    title.textContent = `${qty ? qty + "× " : ""}${item?.name ?? original?.name ?? ""}`;
+    const keptRecipe = original && !row.hasAttribute("data-recipe-edited");
+    const choices = keptRecipe
+      ? [original.variant]
+      : chosenOptions(row.querySelector<HTMLElement>("[data-variants]")!);
+    const addOns = [...row.querySelectorAll<HTMLInputElement>("[data-addon-name]:checked, [data-legacy-addon-name]:not(:checked)")]
+      .map((checkbox) => checkbox.dataset.addonName ?? checkbox.dataset.legacyAddonName);
+    recipe.textContent = [...choices, ...addOns].filter(Boolean).join(" · ");
+  }
+
   function syncLineControls(form: HTMLFormElement) {
     const rows = [...form.querySelectorAll("[data-row]")];
     const newCount = rows.filter((row) => row.hasAttribute("data-new-line")).length;
@@ -443,6 +474,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     if (status) status.hidden = newCount === 0;
     rows.forEach((row, index) => {
       row.querySelector("[data-menu-label]")!.textContent = rows.length === 1 ? "Menu" : `Menu ${index + 1}`;
+      updateLineSummary(row as HTMLElement);
       const remove = row.querySelector<HTMLButtonElement>("[data-remove-line]");
       if (!remove) return;
       remove.hidden = form === saleForm && rows.length === 1;
@@ -454,13 +486,14 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
   function addLine(form: HTMLFormElement, focus = false) {
     const list = form.querySelector("[data-order-lines]")!;
     if (list.querySelectorAll("[data-new-line]").length >= Number(form.dataset.maxLines)) return;
-    list.insertAdjacentHTML("beforeend", rowHtml(`new_${++newRow}`));
+    list.insertAdjacentHTML("beforeend", rowHtml(`new_${++newRow}`, form.id));
+    const added = list.lastElementChild as HTMLDetailsElement;
+    added.open = true;
     syncLineControls(form);
     if (focus) {
-      const added = list.lastElementChild;
       requestAnimationFrame(() => {
-        added?.scrollIntoView({ block: "nearest" });
-        added?.querySelector<HTMLElement>("[data-item] + button")?.focus({ preventScroll: true });
+        added.querySelector("summary")?.scrollIntoView({ block: "nearest" });
+        added.querySelector<HTMLElement>("[data-item] + button")?.focus({ preventScroll: true });
       });
     }
   }
@@ -483,9 +516,9 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
     d.dispatchEvent(new Event("input", { bubbles: true }));
     (editForm.elements.namedItem("notes") as HTMLTextAreaElement).value = o.notes;
     editingRows = new Map(o.rows.map((row) => [row.id, row]));
-    editForm.querySelector("[data-order-lines]")!.innerHTML = o.rows.map((row) => rowHtml(String(row.id), row)).join("");
-    syncLineControls(editForm);
+    editForm.querySelector("[data-order-lines]")!.innerHTML = o.rows.map((row) => rowHtml(String(row.id), editForm.id, row)).join("");
     editForm.querySelectorAll<HTMLElement>("[data-variants]").forEach((group) => syncOptionFields(group));
+    syncLineControls(editForm);
     document.querySelectorAll<HTMLDialogElement>("dialog.sheet[open]").forEach((d) => d.close());
     editSheet.showModal();
   });
@@ -505,8 +538,10 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
 
     form.addEventListener("change", (event) => {
       const input = event.target as HTMLElement;
+      const row = input.closest<HTMLElement>("[data-row]");
+      if (!row) return;
       if (input.matches("[data-item], [data-variants] select")) {
-        const row = input.closest<HTMLElement>("[data-row]")!;
+        row.setAttribute("data-recipe-edited", "");
         const rowId = row.dataset.row!;
         const original = editingRows.get(Number(rowId));
         const itemId = row.querySelector<HTMLSelectElement>("[data-item]")!.value;
@@ -531,10 +566,14 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
           field.value = "";
         }
       }
+      updateLineSummary(row);
       updateTotal(form);
     });
     form.addEventListener("input", (event) => {
-      if ((event.target as HTMLElement).matches("[data-qty]")) updateTotal(form);
+      const input = event.target as HTMLElement;
+      if (!input.matches("[data-qty]")) return;
+      updateLineSummary(input.closest<HTMLElement>("[data-row]")!);
+      updateTotal(form);
     });
   }
   if (editData.menu.length) addLine(saleForm);
