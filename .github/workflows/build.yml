@@ -13,7 +13,7 @@ concurrency:
 env:
   ASTRO_TELEMETRY_DISABLED: "1"
   WRANGLER_SEND_METRICS: "false"
-  RELEASE_SHA: 2258fa52d287662a82347cb301dfabcb76643575
+  RELEASE_SHA: 5c983d8a76ef98ffe4e2e15f977b09d403413f27
   PREVIEW_ALIAS: feature-pesanan-banyak-menu-terbaru
 
 jobs:
