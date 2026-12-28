@@ -1,0 +1,22 @@
+---
+import { SERVING_LABELS, SERVING_MODES, type ServingMode } from "../../lib/menuServing";
+
+interface Props {
+  mode?: ServingMode;
+  required?: boolean;
+}
+const { mode, required = false } = Astro.props;
+---
+
+<fieldset class="min-w-0" data-error-after>
+  <legend class="mb-2 text-sm font-semibold">Penyajian</legend>
+  <div class="grid grid-cols-3 gap-1.5">
+    {SERVING_MODES.map((choice) => (
+      <label class="chip min-h-11 min-w-0 justify-center px-1.5 text-center text-xs sm:text-sm">
+        <input type="radio" class="sr-only" name="servingMode" value={choice} checked={mode === choice} required={required} />
+        {SERVING_LABELS[choice]}
+      </label>
+    ))}
+  </div>
+  <p class="mt-2 text-xs text-stone-600">Ice Level mengikuti penyajian. Untuk Panas &amp; dingin, pilihan es muncul setelah pilih Iced.</p>
+</fieldset>

@@ -20,6 +20,101 @@ const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { ALL_DAYS, dateState, dayState, orderDateLabel, orderState, resolveOrderDate } = await import("../src/lib/orderHours.ts");
 const { HOLIDAYS, HOLIDAYS_COVER_UNTIL, holidayOn } = await import("../src/lib/holidays.ts");
 const { defaultChoice, editedSaleVariant, editedVariant, hasSubmittedOptionFields, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
+const { readVariantsForMenu } = await import("../src/lib/menuVariantAssignments.ts");
+const { seedSharedVariants } = await import("../src/lib/sharedVariants.ts");
+const { matchesMenuName, menuListUrl, menuVariantUrl } = await import("../src/lib/menuSearch.ts");
+const { servingModeFor } = await import("../src/lib/menuServing.ts");
+
+test("Penyajian reads existing Hot and Iced choices while leaving ambiguous menus unassigned", () => {
+  const old = (choices) => ({ options: [{ name: "Suhu", choices }] });
+  assert.equal(servingModeFor(old(["Panas", "Iced"])), "both");
+  assert.equal(servingModeFor(old(["Hot"])), "hot");
+  assert.equal(servingModeFor(old(["Dingin"])), "cold");
+  assert.equal(servingModeFor(old(["Iced", "Dingin"])), undefined);
+  assert.equal(servingModeFor(old(["Hot bisa iced bisa"])), undefined);
+  assert.equal(servingModeFor({ name: "Kopi Es", options: [] }), undefined);
+  assert.equal(servingModeFor({ ...old(["Panas", "Iced"]), servingMode: "hot" }), "hot");
+});
+
+test("Ice Level follows Penyajian without changing stored Ice Level choices or legacy serving charges", async () => {
+  const { sharedOptions, preserveSharedSources } = await import("../src/lib/sharedVariants.ts");
+  const { optionError, startingPrice } = await import("../src/lib/menuOptions.ts");
+  const oldServing = { groupId: "local:serving", name: "Suhu", choices: ["Hot", "Dingin"], extra: { Dingin: 2000 } };
+  const menu = { id: 41, name: "Minuman Uji", options: [oldServing] };
+  const config = seedSharedVariants([menu]);
+  config.menus[41] = { ice: { enabled: true, choices: [0, 2], iceMode: "direct" } };
+
+  const both = sharedOptions({ ...menu, servingMode: "both" }, config);
+  assert.deepEqual(both[1].requires, { index: 0, choice: "Dingin" });
+  assert.equal(optionError({ ...menu, options: both }, ["Hot", ""]), null);
+  assert.match(optionError({ ...menu, options: both }, ["Dingin", ""]), /Pilih ice level/);
+  const cold = sharedOptions({ ...menu, servingMode: "cold" }, config);
+  assert.deepEqual(cold[0].choices, ["Dingin"]);
+  assert.equal(cold[0].groupId, oldServing.groupId);
+  assert.equal(cold[1].requires, undefined);
+  assert.equal(startingPrice({ price: 15000, options: cold }), 17000);
+  const hotMenu = { ...menu, servingMode: "hot" };
+  const hot = sharedOptions(hotMenu, config);
+  assert.deepEqual(hot[0].choices, ["Hot"]);
+  assert.equal(hot[1], undefined);
+  const form = new FormData();
+  form.set("menu_id", "41");
+  const result = readVariantsForMenu(form, hotMenu, config, config);
+  assert.equal(result.changed, false);
+  assert.deepEqual(result.config.menus[41].ice.choices, [0, 2]);
+  assert.deepEqual(preserveSharedSources(menu, [], config), [oldServing]);
+
+  const noLegacy = { ...menu, options: [] };
+  assert.deepEqual(sharedOptions({ ...noLegacy, servingMode: "both" }, config)[1].choices, ["Hot", "Iced"]);
+  assert.deepEqual(sharedOptions({ ...noLegacy, servingMode: "both" }, config)[0].requires, { index: 1, choice: "Iced" });
+  assert.equal(sharedOptions({ ...noLegacy, servingMode: "cold" }, config)[0].requires, undefined);
+  const legacyIce = { ...noLegacy, options: [{ name: "Ice Level", choices: ["No Ice"] }] };
+  assert.deepEqual(sharedOptions({ ...legacyIce, servingMode: "hot" }), []);
+  assert.deepEqual(sharedOptions({ ...legacyIce, servingMode: "both" })[0].requires, { index: 1, choice: "Iced" });
+});
+
+test("menu search finds multiple matches and carries the query through variant navigation", () => {
+  const names = ["Es Kopi Josjis", "Dirty Latte", "Matcha Latte", "Filter (V60)"];
+  assert.deepEqual(names.filter((name) => matchesMenuName(name, " LATTE ")), ["Dirty Latte", "Matcha Latte"]);
+  assert.deepEqual(names.filter((name) => matchesMenuName(name, "V60")), ["Filter (V60)"]);
+  assert.equal(names.some((name) => matchesMenuName(name, "mocha")), false);
+  assert.equal(menuVariantUrl(3, "Iced & Hot"), "/dashboard/varian?menu=3&q=Iced+%26+Hot");
+  assert.equal(menuListUrl("Iced & Hot"), "/dashboard/menu?q=Iced+%26+Hot");
+});
+
+test("editing all variants for one of four menus preserves the other menu assignments and shared prices", () => {
+  const menus = [
+    { id: 2, options: [] },
+    { id: 7, options: [{ name: "Penyajian", choices: ["Hot", "Iced"] }] },
+    { id: 11, options: [] },
+    { id: 30, options: [] },
+  ];
+  const catalog = seedSharedVariants(menus);
+  catalog.menus = {
+    2: { milk: { enabled: true, choices: [0, 1] } },
+    11: { sugar: { enabled: true, choices: [1] } },
+    30: { espresso: { enabled: true, choices: [0, 1] } },
+  };
+  const form = new FormData();
+  form.set("menu_id", "7");
+  form.set("enabled-espresso", "on");
+  form.append("choices-espresso", "0");
+  form.append("choices-espresso", "2");
+  form.set("enabled-ice", "on");
+  form.set("choices-ice", "1");
+  form.set("ice-mode", "iced");
+  form.set("choice_price", "0");
+  const result = readVariantsForMenu(form, menus[1], catalog, catalog);
+  assert.equal(result.changed, true);
+  assert.deepEqual(result.config.menus, {
+    ...catalog.menus,
+    7: { espresso: { enabled: true, choices: [0, 2] }, ice: { enabled: true, choices: [1], iceMode: "iced" } },
+  });
+  assert.equal(result.config.groups.espresso[2].price, 14000);
+  assert.equal(readVariantsForMenu(form, menus[0], catalog, catalog).stale, true);
+  form.append("menu_id", "11");
+  assert.equal(readVariantsForMenu(form, menus[1], catalog, catalog).stale, true);
+});
 
 test("staff edit detects submitted options when Ice Level at index zero is omitted", () => {
   const groups = [
@@ -477,7 +572,7 @@ test("Ice Level mode belongs to the menu and preserves existing shared settings"
   const item = { name: americano.name, price: 15000, options };
   assert.deepEqual(options[2].requires, { index: 0, choice: "Iced" });
   config.menus[3].ice.iceMode = "direct";
-  assert.deepEqual(sharedOptions(americano, config)[2], { groupId: "shared:ice", name: "Ice Level", choices: ["No Ice"], extra: { "No Ice": 1500 } });
+  assert.deepEqual(sharedOptions(americano, config)[2].requires, { index: 0, choice: "Iced" });
   config.menus[1] = { ice: { enabled: true, choices: [0], iceMode: "direct" } };
   assert.deepEqual(sharedOptions(latte, config)[1], { groupId: "shared:ice", name: "Ice Level", choices: ["Normal Ice"] });
 

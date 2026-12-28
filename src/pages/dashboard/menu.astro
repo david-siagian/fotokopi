@@ -6,9 +6,12 @@ import Sheet from "../../components/Sheet.astro";
 import DeleteButton from "../../components/DeleteButton.astro";
 import BeanPicker from "../../components/menu/BeanPicker.astro";
 import VariantEditor from "../../components/menu/VariantEditor.astro";
+import ServingModeField from "../../components/menu/ServingModeField.astro";
 import BeanFields from "../../components/menu/BeanFields.astro";
 import AddonPicker from "../../components/menu/AddonPicker.astro";
 import { rupiah } from "../../lib/format";
+import { matchesMenuName, MENU_SEARCH_MAX_LENGTH, menuListUrl, menuSearchValue, menuVariantUrl } from "../../lib/menuSearch";
+import { isServingGroup, SERVING_LABELS, SERVING_MODES, servingModeFor } from "../../lib/menuServing";
 import { getDb } from "../../db/client";
 import { addons, beans, menuAddons, menuBeans, menuItems, trialRecipes } from "../../db/schema";
 import { BEANS_GROUP, withLocalOptionIds } from "../../lib/menuOptions";
@@ -19,6 +22,8 @@ import { catalogChangedMessage, loadSharedVariants, readCatalogRevision, saveCat
 import { isSharedSource, newAddonConflict, newVariantConflict, preserveSharedSources, sharedVariantsForAdmin, sharedGroupKey, sharedOptions, SHARED_GROUP_NAMES } from "../../lib/sharedVariants";
 
 const db = getDb();
+const menuQuery = menuSearchValue(Astro.url.searchParams.get("q") ?? "");
+const listUrl = menuListUrl(menuQuery);
 
 const MenuInput = z.object({
   name: z.string().trim().min(1, "Nama menu wajib diisi").max(80),
@@ -26,6 +31,7 @@ const MenuInput = z.object({
   price: z.coerce.number().int("Harga harus bilangan bulat").min(0, "Harga tidak boleh negatif").max(10_000_000),
   sortOrder: z.coerce.number().int().min(0).max(999),
   isActive: z.boolean(),
+  servingMode: z.enum(SERVING_MODES, "Pilih Penyajian.").optional(),
 });
 const BeanInput = z.object({
   name: z.string().trim().min(1, "Nama beans wajib diisi").max(60),
@@ -43,11 +49,11 @@ if (Astro.request.method === "POST") {
   const intent = String(form.get("intent"));
   const id = Number(form.get("id"));
   const revision = await readCatalogRevision(db);
-  const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, "/dashboard/menu", at);
+  const fail = (message: string, at?: FieldRef) => rejectForm(Astro, message, listUrl, at);
   // Data di halaman sudah usang (diubah di tab lain): tutup dialog dan muat ulang supaya terlihat yang terbaru.
   const reload = (message: string) => {
     setFlash(Astro.cookies, { type: "error", message });
-    return Astro.redirect("/dashboard/menu");
+    return Astro.redirect(listUrl);
   };
 
   if (intent === "save_menu" || intent === "create_menu") {
@@ -57,6 +63,7 @@ if (Astro.request.method === "POST") {
       price: form.get("price"),
       sortOrder: form.get("sort_order") || 0,
       isActive: intent === "create_menu" || form.get("is_active") === "on",
+      servingMode: form.get("servingMode") ?? undefined,
     });
     const variantForm = parsed.success ? readMenuVariantFormAt(form) : [];
     const options = Array.isArray(variantForm) ? variantForm : variantForm.message;
@@ -66,7 +73,9 @@ if (Astro.request.method === "POST") {
       : [[], undefined] as const;
     const current = update ? currentMenus.find((menu) => menu.id === id) : undefined;
     const shared = sharedVariantsForAdmin(currentMenus, stored?.config);
-    const currentGroups = current ? withLocalOptionIds(current.options).filter((group) => !isSharedSource(current, group, shared)) : [];
+    const currentGroups = current ? withLocalOptionIds(current.options).filter((group) =>
+      !isServingGroup(group.name) && !isSharedSource(current, group, shared)
+    ) : [];
     const includedIds = typeof options === "string" ? [] : options.flatMap((group) => group.groupId ? [group.groupId] : []);
     const invalidIds = new Set(includedIds).size !== includedIds.length ||
       includedIds.some((groupId) => !currentGroups.some((group) => group.groupId === groupId));
@@ -79,6 +88,12 @@ if (Astro.request.method === "POST") {
       return fail(firstIssue(parsed.error), issueField(parsed.error, { sortOrder: "sort_order", isActive: "is_active" }));
     } else if (!Array.isArray(variantForm)) {
       return fail(variantForm.message, variantForm.field ? { field: variantForm.field, index: variantForm.index } : undefined);
+    } else if (!update && !parsed.data.servingMode) {
+      return fail("Pilih Penyajian untuk menu ini.", { field: "servingMode" });
+    } else if (variantForm.some((group) => isServingGroup(group.name))) {
+      const index = variantForm.findIndex((group) => isServingGroup(group.name));
+      const groupKey = form.getAll("variant_group")[index];
+      return fail("Pilih cara penyajian di bagian Penyajian.", { field: `variant_group_name_${groupKey}` });
     } else if (invalidShared) {
       return fail("Atur Espresso, Sugar Level, Milk Option, dan Ice Level lewat halaman Varian.");
     } else if (update && !current) {
@@ -94,6 +109,7 @@ if (Astro.request.method === "POST") {
         sortOrder: parsed.data.sortOrder,
         options: current ? preserveSharedSources({ ...current, options: withLocalOptionIds(current.options) }, local, shared) : local,
         isActive: parsed.data.isActive,
+        servingMode: parsed.data.servingMode ?? current?.servingMode ?? null,
       };
       const variantConflict = newVariantConflict(
         current && { menu: current, config: shared },
@@ -236,7 +252,7 @@ if (Astro.request.method === "POST") {
     ]))) return reload(catalogChangedMessage);
     if (gone) setFlash(Astro.cookies, { type: "success", message: `Add on "${gone.name}" dihapus. Penjualan lama tetap mencatat namanya.` });
   }
-  return Astro.redirect("/dashboard/menu");
+  return Astro.redirect(listUrl);
 }
 
 const flash = takeFlash(Astro.cookies, Astro.request);
@@ -252,6 +268,7 @@ const [menu, addonList, beanList, links, addonLinks, storedShared] = await Promi
   loadSharedVariants(db),
 ]);
 const shared = sharedVariantsForAdmin(menu, storedShared.config);
+const visibleCount = menu.filter((item) => matchesMenuName(item.name, menuQuery)).length;
 const menusOfAddon = (addonId: number) => menu.filter((m) => addonLinks.some((l) => l.addonId === addonId && l.menuItemId === m.id));
 const addonsOfMenu = (menuId: number) => new Set(addonLinks.filter((l) => l.menuItemId === menuId).map((l) => l.addonId));
 const beansOf = (menuId: number) => new Set(links.filter((l) => l.menuItemId === menuId).map((l) => l.beanId));
@@ -281,20 +298,24 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
       <h2 class="text-lg font-semibold">Menu</h2>
       <a class="btn-secondary min-h-11 px-3 text-sm" href="/dashboard/varian">Varian</a>
     </div>
-    <ul class="card divide-y divide-stone-100 overflow-hidden">
-      {menu.length === 0 && <li class="px-4 py-8 text-center text-stone-500">Belum ada menu.</li>}
+    {menu.length > 0 && (
+      <form action="/dashboard/menu" method="get" role="search" aria-label="Cari menu" class="mb-3">
+        <label class="sr-only" for="menu-search">Cari menu</label>
+        <input class="input min-h-11" type="text" inputmode="search" enterkeyhint="search" id="menu-search" name="q"
+          value={menuQuery} maxlength={MENU_SEARCH_MAX_LENGTH} placeholder="Cari menu" autocomplete="off" />
+        <noscript><button class="btn-secondary mt-2" type="submit">Cari</button></noscript>
+      </form>
+    )}
+    <ul id="menu-search-results" class="card divide-y divide-stone-100 overflow-hidden" hidden={!visibleCount}>
       {
         menu.map((m) => {
-          const options = sharedOptions(m, shared);
+          const serving = servingModeFor(m);
           return (
-            <li>
+            <li data-menu-name={m.name} hidden={!matchesMenuName(m.name, menuQuery)}>
               <button type="button" data-sheet-open={`menu-sheet-${m.id}`} class:list={["flex w-full items-start justify-between gap-3 px-4 py-3 text-left hover:bg-stone-50", !m.isActive && "opacity-60"]}>
                 <span class="min-w-0">
-                  <span class="block font-semibold">{m.name}{!m.isActive && <span class="ml-2 rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600">Nonaktif</span>}</span>
-                  {m.description && <span class="block text-sm text-stone-500">{m.description}</span>}
-                  {(options.length > 0 || beansOf(m.id).size > 0) && (
-                    <span class="mt-0.5 block text-xs text-stone-500">{[...options.map((o) => o.name), ...(beansOf(m.id).size ? [BEANS_GROUP] : [])].join(" · ")}</span>
-                  )}
+                  <span class="block font-semibold wrap-anywhere">{m.name}{!m.isActive && <span class="ml-2 rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600">Nonaktif</span>}</span>
+                  <span class="mt-0.5 block text-xs text-stone-600">{serving ? SERVING_LABELS[serving] : "Penyajian belum diatur"}</span>
                 </span>
                 <span class="shrink-0 font-semibold tabular-nums">{rupiah(m.price)}</span>
               </button>
@@ -303,6 +324,10 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
         })
       }
     </ul>
+    <p class="card px-4 py-6 text-center text-sm text-stone-600" data-menu-empty hidden={visibleCount > 0}>
+      {menu.length ? "Tidak ada menu yang cocok." : "Belum ada menu."}
+    </p>
+    <p class="sr-only" role="status" data-menu-count>{visibleCount} menu</p>
   </section>
 
   <section class="mb-6">
@@ -394,6 +419,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
         <label class="label" for="new-desc">Deskripsi</label>
         <input class="input" id="new-desc" name="description" maxlength="200" value={rilis?.description?.slice(0, 200) ?? ""} />
       </div>
+      <ServingModeField required />
       <p class="text-xs text-stone-600">Setelah menu disimpan, buka Varian untuk mengatur Espresso, Sugar Level, Milk Option, dan Ice Level.</p>
       <VariantEditor />
       <BeanPicker beans={beanList} picked={new Set()} />
@@ -422,46 +448,59 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
   </Sheet>
 
   {
-    menu.map((m) => (
-      <Sheet id={`menu-sheet-${m.id}`} title="Ubah Menu">
-        <form method="post" class="space-y-4">
-          <input type="hidden" name="intent" value="save_menu" />
-          <input type="hidden" name="id" value={m.id} />
-          <div>
-            <label class="label" for={`m-name-${m.id}`}>Nama</label>
-            <input class="input" id={`m-name-${m.id}`} name="name" value={m.name} required maxlength="80" />
-          </div>
-          <div class="grid grid-cols-2 gap-3">
+    menu.map((m) => {
+      const activeOptions = sharedOptions(m, storedShared.config);
+      const serving = servingModeFor(m);
+      const variants = activeOptions.filter((group) => !isServingGroup(group.name));
+      const shownGroups = [...variants.map((group) => group.name), ...(beansOf(m.id).size ? [BEANS_GROUP] : [])];
+      return (
+        <Sheet id={`menu-sheet-${m.id}`} title="Ubah Menu">
+          <form method="post" class="space-y-4">
+            <input type="hidden" name="intent" value="save_menu" />
+            <input type="hidden" name="id" value={m.id} />
+            <p class="font-semibold wrap-anywhere">{m.name}</p>
+            <ServingModeField mode={serving} />
+            <section class="rounded-2xl border border-stone-200 p-3">
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <h3 class="text-sm font-semibold">Varian aktif</h3>
+                  <a href={menuVariantUrl(m.id, menuQuery)} data-menu-variant-link={m.id}
+                    class="btn-secondary min-h-11 px-3 text-sm">Atur varian</a>
+                </div>
+                <p class="mt-1 text-sm text-stone-600 wrap-anywhere">{shownGroups.join(" · ") || "Belum ada varian aktif."}</p>
+              </div>
+            </section>
             <div>
-              <label class="label" for={`m-price-${m.id}`}>Harga (Rp)</label>
-              <input class="input" type="number" inputmode="numeric" id={`m-price-${m.id}`} name="price" data-rupiah value={m.price} required />
+              <label class="label" for={`m-name-${m.id}`}>Nama</label>
+              <input class="input" id={`m-name-${m.id}`} name="name" value={m.name} required maxlength="80" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="label" for={`m-price-${m.id}`}>Harga (Rp)</label>
+                <input class="input" type="number" inputmode="numeric" id={`m-price-${m.id}`} name="price" data-rupiah value={m.price} required />
+              </div>
+              <div>
+                <label class="label" for={`m-sort-${m.id}`}>Urutan</label>
+                <input class="input" type="number" id={`m-sort-${m.id}`} name="sort_order" value={m.sortOrder} min="0" />
+              </div>
             </div>
             <div>
-              <label class="label" for={`m-sort-${m.id}`}>Urutan</label>
-              <input class="input" type="number" id={`m-sort-${m.id}`} name="sort_order" value={m.sortOrder} min="0" />
+              <label class="label" for={`m-desc-${m.id}`}>Deskripsi</label>
+              <input class="input" id={`m-desc-${m.id}`} name="description" value={m.description ?? ""} maxlength="200" />
             </div>
-          </div>
-          <div>
-            <label class="label" for={`m-desc-${m.id}`}>Deskripsi</label>
-            <input class="input" id={`m-desc-${m.id}`} name="description" value={m.description ?? ""} maxlength="200" />
-          </div>
-          <div class="rounded-2xl border border-stone-200 p-3">
-            <p class="text-sm font-semibold">Varian terpusat</p>
-            <p class="mt-1 text-sm text-stone-600">Atur Espresso, Sugar Level, Milk Option, dan Ice Level untuk menu ini.</p>
-            <a href={`/dashboard/varian?menu=${m.id}`} class="btn-secondary mt-2 min-h-11 px-3 text-sm">Pilihan racikan</a>
-          </div>
-          <VariantEditor groups={withLocalOptionIds(m.options).filter((group) => !isSharedSource(m, group, shared))} />
-          <BeanPicker beans={beanList} picked={beansOf(m.id)} />
-          <AddonPicker addons={addonList} picked={addonsOfMenu(m.id)} />
-          <label class="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="is_active" checked={m.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif dijual
-          </label>
-          <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-            <button class="btn-primary w-full">Simpan</button>
-          </div>
-        </form>
-      </Sheet>
-    ))
+            <VariantEditor groups={withLocalOptionIds(m.options).filter((group) => !isServingGroup(group.name) && !isSharedSource(m, group, shared))} />
+            <BeanPicker beans={beanList} picked={beansOf(m.id)} />
+            <AddonPicker addons={addonList} picked={addonsOfMenu(m.id)} />
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="is_active" checked={m.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif dijual
+            </label>
+            <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+              <button class="btn-primary w-full">Simpan</button>
+            </div>
+          </form>
+        </Sheet>
+      );
+    })
   }
 
   <Sheet id="bean-new-sheet" title="Tambah Beans">
@@ -524,6 +563,38 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
 </Layout>
 
 <script>
+  import { matchesMenuName, menuSearchValue, menuVariantUrl } from "../../lib/menuSearch";
+
+  const search = document.querySelector<HTMLInputElement>("#menu-search");
+  const results = document.querySelector<HTMLUListElement>("#menu-search-results");
+  const empty = document.querySelector<HTMLElement>("[data-menu-empty]");
+  const count = document.querySelector<HTMLElement>("[data-menu-count]");
+  if (search && results && empty && count) {
+    const rows = [...results.querySelectorAll<HTMLElement>("[data-menu-name]")];
+    const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-menu-variant-link]")];
+    const applySearch = () => {
+      const query = menuSearchValue(search.value);
+      let visible = 0;
+      for (const row of rows) {
+        row.hidden = !matchesMenuName(row.dataset.menuName ?? "", query);
+        if (!row.hidden) visible++;
+      }
+      results.hidden = visible === 0;
+      empty.hidden = visible > 0;
+      count.textContent = `${visible} menu`;
+      const url = new URL(location.href);
+      if (query) url.searchParams.set("q", query);
+      else url.searchParams.delete("q");
+      history.replaceState(history.state, "", url);
+      for (const link of links) link.href = menuVariantUrl(Number(link.dataset.menuVariantLink), query);
+    };
+    search.addEventListener("input", applySearch);
+    search.form?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      applySearch();
+    });
+    window.addEventListener("pageshow", applySearch);
+  }
   // Datang dari tombol Rilis: buka lembar Tambah Menu otomatis, lalu bersihkan URL.
   const auto = document.querySelector("[data-autoopen]")?.closest("dialog") as HTMLDialogElement | null;
   if (auto) {

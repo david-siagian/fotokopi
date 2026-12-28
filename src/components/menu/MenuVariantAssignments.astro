@@ -1,0 +1,77 @@
+---
+import { rupiah } from "../../lib/format";
+import { menuGroupFields } from "../../lib/menuVariantAssignments";
+import { getSharedAssignment, iceAvailability, SHARED_GROUP_NAMES, SHARED_GROUPS, type SharedVariants, type VariantMenu } from "../../lib/sharedVariants";
+
+interface Props {
+  menu: VariantMenu & { name: string };
+  config: SharedVariants;
+  catalogRevision: number;
+}
+const { menu, config, catalogRevision } = Astro.props;
+const groups = SHARED_GROUPS.map((key) => {
+  const assignment = getSharedAssignment(config, menu, key);
+  const ice = key === "ice" ? iceAvailability(menu, assignment) : undefined;
+  return { key, assignment: ice?.blocked ? undefined : assignment, ice };
+});
+---
+
+<form method="post" data-inline-errors class="mt-5 space-y-2">
+  <input type="hidden" name="revision" value={config.revision} />
+  <input type="hidden" name="catalog_revision" value={catalogRevision} />
+  <input type="hidden" name="menu_id" value={menu.id} />
+  {groups.map(({ key, assignment, ice }) => {
+    const fields = menuGroupFields(key);
+    const name = SHARED_GROUP_NAMES[key];
+    return (
+      <details name="menu-variant" class="card overflow-hidden">
+        <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+          <span class="font-semibold">{name}</span>
+          <span class="flex items-center gap-2 text-right text-xs text-stone-600">
+            <span data-variant-summary>{ice?.blocked ? "Tidak tampil" : !assignment ? "Khusus menu" : assignment.enabled ? `${assignment.choices.length} pilihan` : "Nonaktif"}</span>
+            <span aria-hidden="true">⌄</span>
+          </span>
+        </summary>
+        {assignment ? (
+          <div class="group border-t border-stone-100 px-4 pb-2" data-error-after data-menu-assignment>
+            <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm font-medium">
+              Aktifkan {name}
+              <input type="checkbox" name={fields.enabled} checked={assignment.enabled} class="size-4 shrink-0 accent-maroon-700" data-assignment-enabled />
+            </label>
+            <fieldset class="hidden min-w-0 group-has-[[data-assignment-enabled]:checked]:block">
+              <legend class="sr-only">Pilihan {name} untuk {menu.name}</legend>
+              {ice && <p class="pb-2 text-xs text-stone-600">{ice.note}</p>}
+              <div class="divide-y divide-stone-100 border-t border-stone-100">
+                {config.groups[key].map((choice, index) => (
+                  <label class="flex min-h-11 items-center gap-3 py-2 text-sm">
+                    <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name={fields.choices} value={index}
+                      checked={assignment.choices.includes(index)} data-assignment-choice />
+                    <span class="min-w-0 flex-1 wrap-anywhere">{choice.name}</span>
+                    {choice.price > 0 && <span class="shrink-0 text-xs tabular-nums text-stone-600">+{rupiah(choice.price)}</span>}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+        ) : <p class="border-t border-stone-100 px-4 py-3 text-sm text-stone-600">{ice?.blocked || "Pilihan ini dikelola di Varian khusus menu pada lembar Ubah Menu."}</p>}
+      </details>
+    );
+  })}
+  {groups.some(({ assignment }) => assignment) && (
+    <div class="pt-2">
+      <button class="btn-primary min-h-11 w-full" type="submit">Simpan varian</button>
+    </div>
+  )}
+</form>
+
+<script>
+  for (const group of document.querySelectorAll<HTMLElement>("[data-menu-assignment]")) {
+    const enabled = group.querySelector<HTMLInputElement>("[data-assignment-enabled]");
+    const summary = group.closest("details")?.querySelector("[data-variant-summary]");
+    if (!enabled || !summary) continue;
+    group.addEventListener("change", () => {
+      const count = group.querySelectorAll("[data-assignment-choice]:checked").length;
+      summary.textContent = enabled.checked ? `${count} pilihan` : "Nonaktif";
+    });
+  }
+</script>
