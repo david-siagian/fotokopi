@@ -32,10 +32,10 @@ const Row = grouped ? "summary" : checklist ? "label" : "div";
           <path d="m9 6 6 6-6 6" />
         </svg>
       )}
-      <span class:list={["min-w-0 flex-1 wrap-anywhere", checked && "text-stone-500 line-through"]}>
+      <span class="min-w-0 flex-1 wrap-anywhere">
         <span class="font-medium tabular-nums">{number(item.qty)}×</span> {item.name}
         {(item.variant || item.addons.length > 0) && (
-          <span class:list={["block text-xs", checked ? "text-stone-500" : "text-stone-600"]}>
+          <span class="block text-xs text-stone-600">
             {item.variant}{item.variant && item.addons.length > 0 && " · "}{item.addons.join(", ")}
           </span>
         )}
