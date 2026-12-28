@@ -9,6 +9,12 @@
   const CHECK =
     '<svg viewBox="0 0 24 24" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  function optionParts(option: HTMLOptionElement | undefined) {
+    const label = option?.textContent?.trim() ?? "";
+    const priced = /^(.*) — (\+?Rp\s*\d[\d.,]*)$/.exec(label);
+    return { name: priced?.[1] ?? label, price: priced?.[2] };
+  }
+
   let openClose: (() => void) | null = null;
   let seq = 0;
 
@@ -40,14 +46,13 @@
     wrap.append(btn);
     sel.addEventListener("focus", () => btn.focus());
 
-    const text = (o: HTMLOptionElement | undefined) => o?.textContent?.trim() ?? "";
     const sync = () => {
       const o = sel.selectedOptions[0];
       const empty = !o || o.value === "";
-      const label = text(o);
-      const priced = sel.hasAttribute("data-split-selected-price") ? /^(.*) — (\+?Rp[\s\d].*)$/.exec(label) : null;
-      const price = priced ? `<span class="shrink-0 whitespace-nowrap text-xs text-stone-600 tabular-nums md:text-sm">${esc(priced[2])}</span>` : "";
-      btn.innerHTML = `<span class="min-w-0 flex-1 truncate ${empty ? "text-stone-400" : ""}">${esc(priced?.[1] ?? label)}</span>${price}${CHEV}`;
+      const { name, price } = optionParts(o);
+      btn.innerHTML = `<span class="min-w-0 flex-1 truncate ${empty ? "text-stone-400" : ""}">${esc(name)}</span>${
+        price ? `<span class="shrink-0 whitespace-nowrap text-xs text-stone-600 tabular-nums md:text-sm">${esc(price)}</span>` : ""
+      }${CHEV}`;
       btn.disabled = sel.disabled;
     };
     sync();
@@ -122,10 +127,9 @@
         li.setAttribute("aria-selected", String(selected));
         li.className =
           "flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-base transition-colors data-active:bg-stone-100 aria-selected:font-semibold md:min-h-10 md:text-sm";
-        // "Nama — Rp20.000": harga di kanan dengan warna lebih lembut.
-        const [name, ...rest] = text(o).split(" — ");
+        const { name, price } = optionParts(o);
         li.innerHTML = `<span class="min-w-0 flex-1">${esc(name)}</span>${
-          rest.length ? `<span class="shrink-0 font-normal text-stone-400 tabular-nums">${esc(rest.join(" — "))}</span>` : ""
+          price ? `<span class="shrink-0 font-normal text-stone-400 tabular-nums">${esc(price)}</span>` : ""
         }${selected ? '<span class="text-maroon-700">' + CHECK + "</span>" : ""}`;
         li.addEventListener("pointermove", () => active !== n && setActive(n));
         li.addEventListener("click", () => choose(o));
