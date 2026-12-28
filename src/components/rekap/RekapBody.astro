@@ -2,10 +2,11 @@
 // Bagian yang bergantung data: dirender setelah rangka terkirim (streaming).
 import StatCard from "../StatCard.astro";
 import { getDb } from "../../db/client";
-import { getRecap } from "../../db/queries";
+import { getBeanRecap, getRecap } from "../../db/queries";
 import { number, rupiah, shortDate } from "../../lib/format";
 
-const rows = await getRecap(getDb());
+const db = getDb();
+const [rows, beanRecap] = await Promise.all([getRecap(db), getBeanRecap(db)]);
 
 // Laba kumulatif dihitung dari tanggal paling awal; tabel ditampilkan dari yang terbaru.
 const cumulative = new Map<string, number>();
@@ -166,4 +167,20 @@ const signed = (n: number) => (n < 0 ? "text-red-700" : n > 0 ? "text-emerald-70
       )
     }
   </section>
+  {beanRecap.length > 0 && (
+    <section class="card mt-5 overflow-hidden" aria-labelledby="bean-recap-title">
+      <div class="border-b border-black/5 px-4 py-3">
+        <h2 id="bean-recap-title" class="card-title">Beans terjual</h2>
+        <p class="text-sm text-stone-500">Cup dengan pilihan beans tercatat.</p>
+      </div>
+      <ul class="divide-y divide-stone-100">
+        {beanRecap.map(({ name, qty }) => (
+          <li class="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+            <span class="min-w-0 wrap-anywhere">{name}</span>
+            <span class="shrink-0 tabular-nums">{number(qty)} cup</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
 </div>

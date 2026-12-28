@@ -11,11 +11,13 @@ export type MenuOptionGroup = {
   extra?: Record<string, number>;
   /** Pilihan yang tersambung ke menu tapi sedang habis. */
   soldOut?: string[];
+  /** Identitas beans katalog, diisi dari menu_beans. */
+  beanIds?: Record<string, number>;
   /** Tampilkan grup hanya jika pilihan ini dipilih di grup lain. */
   requires?: { index: number; choice: string };
 };
 
-export type OptionPriceDetail = { groupId: string; group: string; choice: string; price: number };
+export type OptionPriceDetail = { groupId: string; group: string; choice: string; price: number; beanId?: number };
 
 const createdAt = () =>
   integer("created_at", { mode: "timestamp" })

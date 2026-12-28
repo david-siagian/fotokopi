@@ -25,9 +25,11 @@ const optionGroupId = (group: MenuOptionGroup, index: number) => group.groupId ?
 export const withLocalOptionIds = (groups: MenuOptionGroup[]) =>
   groups.map((group, i) => ({ ...group, groupId: optionGroupId(group, i) }));
 
-const optionPriceDetail = (group: MenuOptionGroup, index: number, choice: string): OptionPriceDetail => ({
-  groupId: optionGroupId(group, index), group: group.name, choice, price: group.extra?.[choice] ?? 0,
-});
+function optionPriceDetail(group: MenuOptionGroup, index: number, choice: string): OptionPriceDetail {
+  const beanId = group.beanIds && Object.hasOwn(group.beanIds, choice) ? group.beanIds[choice] : undefined;
+  return { groupId: optionGroupId(group, index), group: group.name, choice, price: group.extra?.[choice] ?? 0,
+    ...(beanId !== undefined ? { beanId } : {}) };
+}
 
 export const optionPriceDetails = (options: MenuOptionGroup[], chosen: string[]): OptionPriceDetail[] =>
   options.flatMap((group, i) => chosen[i] && optionApplies(group, chosen) ? [optionPriceDetail(group, i, chosen[i])] : []);
@@ -185,7 +187,8 @@ export function repriceEdit(
 
   const base = minimumEditedPrice(row);
   const hidden = hiddenLegacyOptions(item.options, legacyChoices, previous);
-  const known = [...optionPriceDetails(item.options, previous), ...hidden.map(({ detail }) => detail)];
+  const known: OptionPriceDetail[] = [...optionPriceDetails(item.options, previous).map(({ beanId, ...detail }) => detail),
+    ...hidden.map(({ detail }) => detail)];
   const complete = known.length === recorded.length && item.options.every((group, i) =>
     !previous[i] || hasChoice(group, previous[i]));
   // Riwayat lama: rincian bisa ditebak bila satu pilihan, semua gratis, atau harga katalog belum berubah.
@@ -198,10 +201,8 @@ export function repriceEdit(
   if (snapshot) {
     const currentGroups = new Map(item.options.map((group, i) => [optionGroupId(group, i), group]));
     const details = [
-      ...next.map((option) => ({
-        ...option,
-        price: snapshot.find((old) => old.groupId === option.groupId && old.choice === option.choice)?.price ?? option.price,
-      })),
+      ...next.map((option) => snapshot.find((old) => old.groupId === option.groupId &&
+        (old.choice === option.choice || (old.beanId !== undefined && old.beanId === option.beanId))) ?? option),
       ...snapshot.filter((option) => {
         const group = currentGroups.get(option.groupId);
         if (!group) return true;
