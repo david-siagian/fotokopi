@@ -119,7 +119,9 @@ if (Astro.request.method === "POST") {
   if (!(await saveSharedVariants(db, catalogRevision, stored.raw, config))) {
     return reload(catalogChangedMessage);
   }
-  setFlash(Astro.cookies, { type: "success", message: priceView ? "Nama dan harga varian tersimpan." : "Pilihan menu tersimpan." });
+  const message = selectedMenu ? `Varian ${selectedMenu.name} tersimpan.`
+    : priceView ? "Nama dan harga varian tersimpan." : "Pilihan menu tersimpan.";
+  setFlash(Astro.cookies, { type: "success", message });
   return Astro.redirect(selectedMenu ? backToMenu : editPath);
 }
 
