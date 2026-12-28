@@ -1,0 +1,18 @@
+---
+interface Props {
+  id: number;
+  checked: boolean;
+  label?: string;
+}
+const { id, checked, label } = Astro.props;
+---
+
+<input type="checkbox" class="sr-only" data-ready-id={id} checked={checked} aria-label={label} />
+<span
+  class="grid size-5 shrink-0 place-items-center rounded-md bg-white ring-1 ring-black/25 transition group-has-checked:bg-emerald-600 group-has-checked:ring-emerald-600"
+  aria-hidden="true"
+>
+  <svg viewBox="0 0 24 24" class="size-3.5 text-snow opacity-0 transition group-has-checked:opacity-100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+</span>

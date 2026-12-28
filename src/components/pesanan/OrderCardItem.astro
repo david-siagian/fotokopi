@@ -1,0 +1,66 @@
+---
+import ReadyCheckbox from "./ReadyCheckbox.astro";
+import { number } from "../../lib/format";
+import type { OrderCardItem } from "../../lib/orderCardItems";
+
+interface Props {
+  item: OrderCardItem;
+  checklist: boolean;
+}
+const { item, checklist } = Astro.props;
+const first = item.rows[0]!;
+const grouped = checklist && item.rows.length > 1;
+const checked = checklist && item.readyQty === item.qty;
+const Wrapper = grouped ? "details" : "div";
+const Row = grouped ? "summary" : checklist ? "label" : "div";
+---
+
+<li>
+  <Wrapper data-card-disclosure={grouped ? "ready-" + first.id : undefined} class:list={[grouped && "group/details"]}>
+    <Row
+      class:list={[
+        "flex min-w-0 items-center gap-3 py-1.5",
+        checklist &&
+          "-mx-2 min-h-11 cursor-pointer rounded-xl px-2 transition select-none hover:bg-stone-50 focus-visible:ring-2 focus-visible:ring-maroon-200 has-focus-visible:ring-2 has-focus-visible:ring-maroon-200",
+        grouped ? "list-none [&::-webkit-details-marker]:hidden" : checklist && "group",
+      ]}
+      data-order-card-item
+    >
+      {checklist && !grouped && <ReadyCheckbox id={first.id} checked={checked} />}
+      {grouped && (
+        <svg viewBox="0 0 24 24" class="size-5 shrink-0 text-stone-600 transition group-open/details:rotate-90" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      )}
+      <span class:list={["min-w-0 flex-1 wrap-anywhere", checked && "text-stone-500 line-through"]}>
+        <span class="font-medium tabular-nums">{number(item.qty)}×</span> {item.name}
+        {(item.variant || item.addons.length > 0) && (
+          <span class:list={["block text-xs", checked ? "text-stone-500" : "text-stone-600"]}>
+            {item.variant}{item.variant && item.addons.length > 0 && " · "}{item.addons.join(", ")}
+          </span>
+        )}
+      </span>
+      {grouped && item.readyQty > 0 && (
+        <span class="shrink-0 text-xs tabular-nums text-stone-600">
+          {checked ? "Siap" : number(item.readyQty) + "/" + number(item.qty) + " siap"}
+        </span>
+      )}
+    </Row>
+    {grouped && (
+      <ul class="ml-5 mb-1 border-l border-stone-200 pl-2">
+        {item.rows.map((row, i) => (
+          <li>
+            <label class="group flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 text-stone-700 hover:bg-stone-50 has-focus-visible:ring-2 has-focus-visible:ring-maroon-200">
+              <ReadyCheckbox
+                id={row.id}
+                checked={row.readyAt !== null}
+                label={item.name + ", Baris " + (i + 1) + ", " + number(row.qty) + " gelas"}
+              />
+              Baris {i + 1} · {number(row.qty)} gelas
+            </label>
+          </li>
+        ))}
+      </ul>
+    )}
+  </Wrapper>
+</li>
