@@ -187,7 +187,7 @@ export function repriceEdit(
 
   const base = minimumEditedPrice(row);
   const hidden = hiddenLegacyOptions(item.options, legacyChoices, previous);
-  const known = [...optionPriceDetails(item.options, previous).map(({ beanId, ...detail }) => detail),
+  const known: OptionPriceDetail[] = [...optionPriceDetails(item.options, previous).map(({ beanId, ...detail }) => detail),
     ...hidden.map(({ detail }) => detail)];
   const complete = known.length === recorded.length && item.options.every((group, i) =>
     !previous[i] || hasChoice(group, previous[i]));
