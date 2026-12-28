@@ -128,3 +128,10 @@ export function dayState(day: OrderDay, hours: OrderHours, todayCutoff: string |
 }
 
 export const dayClosedMessage = (s: Extract<DayState, { open: false }>) => `${s.title}. ${s.detail}`;
+
+export function orderCapacityMessage(remaining: number | null, cups: number): string | null {
+  if (remaining === null) return null;
+  if (remaining <= 0) return "Tanggal ini sudah penuh. Pilih tanggal lain.";
+  if (cups > remaining) return `Tersisa ${remaining} gelas. Kurangi jumlah atau pilih tanggal lain.`;
+  return null;
+}

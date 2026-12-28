@@ -17,7 +17,7 @@ registerHooks({
 });
 
 const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
-const { ALL_DAYS, dateState, dayState, orderDateLabel, orderState, resolveOrderDate } = await import("../src/lib/orderHours.ts");
+const { ALL_DAYS, dateState, dayState, orderCapacityMessage, orderDateLabel, orderState, resolveOrderDate } = await import("../src/lib/orderHours.ts");
 const { HOLIDAYS, HOLIDAYS_COVER_UNTIL, holidayOn } = await import("../src/lib/holidays.ts");
 const { defaultChoice, editedSaleVariant, editedVariant, hasSubmittedOptionFields, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
 const { readVariantsForMenu } = await import("../src/lib/menuVariantAssignments.ts");
@@ -138,6 +138,14 @@ test("isIsoDate and shiftDate handle calendar edges accurately", () => {
   assert.equal(isIsoDate("not-a-date"), false);
   assert.equal(shiftDate("2026-12-31", 1), "2027-01-01");
   assert.equal(shiftDate("2026-03-01", -1), "2026-02-28");
+});
+
+test("order capacity distinguishes a full date from a cart that exceeds the remaining cups", () => {
+  assert.equal(orderCapacityMessage(0, 1), "Tanggal ini sudah penuh. Pilih tanggal lain.");
+  assert.equal(orderCapacityMessage(-1, 1), "Tanggal ini sudah penuh. Pilih tanggal lain.");
+  assert.equal(orderCapacityMessage(2, 3), "Tersisa 2 gelas. Kurangi jumlah atau pilih tanggal lain.");
+  assert.equal(orderCapacityMessage(2, 2), null);
+  assert.equal(orderCapacityMessage(null, 3), null);
 });
 
 test("orderState and dayState handle tomorrow and today cutoff windows in WIB", () => {
