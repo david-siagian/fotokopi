@@ -349,7 +349,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
           : "";
         const required = !unrecorded || (g.requires && parts?.[g.requires.index] !== g.requires.choice);
         return `<div${g.extra ? ' class="sm:col-span-2"' : ""}${condition}><label class="label" for="opt_${rowId}_${i}">${esc(g.name)}</label>
-          <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}"${required ? " required" : ""}>
+          <select class="input" id="opt_${rowId}_${i}" name="opt_${rowId}_${i}" data-split-selected-price${required ? " required" : ""}>
             ${unrecorded}${legacy}${g.choices.map((c) => `<option value="${esc(c)}"${c === cur ? " selected" : ""}>${esc(optionLabel(g, c, parts && c === cur ? storedPrice : undefined))}</option>`).join("")}
           </select></div>`;
       })
@@ -409,7 +409,7 @@ const dayLabel = date === today ? "Hari ini" : date === tomorrow ? "Besok" : wee
             <label class="label mb-0" for="item_${rowId}" data-menu-label>Menu</label>
             ${original ? "" : '<button type="button" class="min-h-11 shrink-0 px-1 text-sm font-medium text-maroon-700 hover:underline" data-remove-line>Hapus menu</button>'}
           </div>
-          <select class="input" id="item_${rowId}" name="item_${rowId}" data-item${original ? "" : " required"}>
+          <select class="input" id="item_${rowId}" name="item_${rowId}" data-item data-split-selected-price${original ? "" : " required"}>
             ${original ? "" : '<option value="">Pilih menu…</option>'}
             ${choices.map((item) => `<option value="${item.id ?? ""}"${item.id === original?.menuItemId ? " selected" : ""}>${esc(item.name)}${"price" in item ? ` — ${rp.format(item.price)}` : ""}</option>`).join("")}
           </select>
