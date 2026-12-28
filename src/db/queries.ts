@@ -5,6 +5,7 @@ import { isIsoDate } from "../lib/format";
 import { BEANS_GROUP } from "../lib/menuOptions";
 import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type StoredSharedVariants, type VariantMenu } from "../lib/sharedVariants";
 import { sharedVariantsQuery } from "./sharedVariants";
+import { BEAN_ALIAS_PREFIX, saleBeanLabels } from "../lib/saleBeanLabels";
 import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderDateOverride, type OrderDateSettings, type OrderHours } from "../lib/orderHours";
 
 export type SavedSaleAddon = { saleAddonId: number; id: number | null; name: string; price: number };
@@ -142,13 +143,14 @@ export type DistributionRow = {
 };
 
 /** Distribusi item terjual (dihitung dari baris penjualan yang sudah diambil). */
-export function itemDistribution(rows: SaleRow[]): DistributionRow[] {
+export function itemDistribution(rows: SaleRow[], variantLabel: (sale: SaleRow) => string | null = (sale) => sale.variant): DistributionRow[] {
   const map = new Map<string, { qty: number; revenue: number; variants: Map<string, number> }>();
   for (const s of rows) {
     const e = map.get(s.itemName) ?? { qty: 0, revenue: 0, variants: new Map() };
     e.qty += s.qty;
     e.revenue += s.total;
-    if (s.variant) e.variants.set(s.variant, (e.variants.get(s.variant) ?? 0) + s.qty);
+    const label = variantLabel(s);
+    if (label) e.variants.set(label, (e.variants.get(label) ?? 0) + s.qty);
     map.set(s.itemName, e);
   }
   const totalQty = [...map.values()].reduce((n, e) => n + e.qty, 0) || 1;
@@ -234,6 +236,27 @@ export async function getRecap(db: Db): Promise<RecapRow[]> {
     left join e on e.d = days.d
     order by days.d desc
   `);
+}
+
+export async function getSaleBeanLabels(db: Db) {
+  const [names, aliases] = await db.batch([
+    db.select({ name: beans.name }).from(beans),
+    db.select().from(settings).where(sql`substr(${settings.key}, 1, ${BEAN_ALIAS_PREFIX.length}) = ${BEAN_ALIAS_PREFIX}`),
+  ]);
+  return saleBeanLabels(names.map(({ name }) => name), aliases.map(({ key, value }) => ({
+    oldName: key.slice(BEAN_ALIAS_PREFIX.length),
+    name: value,
+  })));
+}
+
+export async function getBeanRecap(db: Db) {
+  const [labels, rows] = await Promise.all([
+    getSaleBeanLabels(db),
+    db.select({ variant: sales.variant, optionPriceDetails: sales.optionPriceDetails, qty: sql<number>`sum(${sales.qty})` })
+      .from(sales).where(and(isNull(sales.cancelledAt), isNotNull(sales.variant)))
+      .groupBy(sales.variant, sales.optionPriceDetails),
+  ]);
+  return labels.count(rows);
 }
 
 /** "public": pembeli hanya melihat beans yang tersedia. "staff": semua beans yang tersambung, termasuk yang habis. */
