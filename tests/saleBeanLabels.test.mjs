@@ -54,6 +54,30 @@ test("Rekap groups stable IDs across successive renames and keeps distinct beans
   assert.deepEqual(report.count([cupcake, deleted]), [{ name: "Blueberry Cupcakes", qty: 4 }, { name: "Blueberry Cupcakes", qty: 1 }]);
 });
 
+test("confirmed Cupcakes merge groups named and ID-based histories without changing their snapshots", () => {
+  const aliases = [
+    { oldName: "Blueberry", name: "Blueberry Waves", beanId: 7 },
+    { oldName: "Blueberry Cupcakes", name: "Blueberry Waves", mergeSourceId: 8 },
+  ];
+  const report = saleBeanLabels([{ id: 7, name: "Blueberry Waves" }, { id: 8, name: "Cupcakes edisi lama" }], aliases);
+  const rows = [
+    { variant: "Blueberry", optionPriceDetails: null, qty: 2 },
+    { variant: "Blueberry Cupcakes", optionPriceDetails: null, qty: 1 },
+    { variant: "Blueberry Waves", optionPriceDetails: [bean("Blueberry Waves", 7)], qty: 3 },
+    { variant: "Cupcakes edisi lama", optionPriceDetails: [bean("Cupcakes edisi lama", 8)], qty: 4, itemPrice: 26000 },
+  ];
+  const original = structuredClone(rows);
+  assert.deepEqual(report.count(rows), [{ name: "Blueberry Waves", qty: 10 }]);
+  assert.equal(report.variant(rows[3]), "Blueberry Waves");
+  assert.deepEqual(rows, original);
+
+  const withOnlyCupcakes = saleBeanLabels([{ id: 8, name: "Blueberry Cupcakes" }], [
+    { oldName: "Blueberry", name: "Blueberry Waves" },
+    { oldName: "Blueberry Cupcakes", name: "Blueberry Waves", mergeSourceId: null },
+  ]);
+  assert.deepEqual(withOnlyCupcakes.count([rows[0], rows[1], rows[3]]), [{ name: "Blueberry Waves", qty: 7 }]);
+});
+
 test("new sales snapshot the beans ID and editing another option preserves the old bean name and price", async () => {
   const { newSalePrice, repriceEdit } = await import("../src/lib/menuOptions.ts");
   const options = [

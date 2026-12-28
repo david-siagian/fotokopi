@@ -5,7 +5,7 @@ import { isIsoDate } from "../lib/format";
 import { BEANS_GROUP } from "../lib/menuOptions";
 import { parseSharedVariants, SHARED_VARIANTS_SETTING, sharedOptions, type StoredSharedVariants, type VariantMenu } from "../lib/sharedVariants";
 import { sharedVariantsQuery } from "./sharedVariants";
-import { BEAN_ALIAS_ID_PREFIX, BEAN_ALIAS_PREFIX, saleBeanLabels } from "../lib/saleBeanLabels";
+import { BEAN_ALIAS_ID_PREFIX, BEAN_ALIAS_PREFIX, BEAN_ALIAS_SOURCE_PREFIX, saleBeanLabels } from "../lib/saleBeanLabels";
 import { ALL_DAYS, DEFAULT_ORDER_HOURS, DEFAULT_TODAY_CUTOFF, isHHMM, type OrderDateOverride, type OrderDateSettings, type OrderHours } from "../lib/orderHours";
 
 export type SavedSaleAddon = { saleAddonId: number; id: number | null; name: string; price: number };
@@ -244,13 +244,19 @@ export async function getSaleBeanLabels(db: Db) {
     db.select().from(settings).where(sql`
       substr(${settings.key}, 1, ${BEAN_ALIAS_PREFIX.length}) = ${BEAN_ALIAS_PREFIX}
       or substr(${settings.key}, 1, ${BEAN_ALIAS_ID_PREFIX.length}) = ${BEAN_ALIAS_ID_PREFIX}
+      or substr(${settings.key}, 1, ${BEAN_ALIAS_SOURCE_PREFIX.length}) = ${BEAN_ALIAS_SOURCE_PREFIX}
     `),
   ]);
   const entries = new Map(aliases.map(({ key, value }) => [key, value]));
   return saleBeanLabels(catalog, aliases.filter(({ key }) => key.startsWith(BEAN_ALIAS_PREFIX)).map(({ key, value }) => {
     const oldName = key.slice(BEAN_ALIAS_PREFIX.length);
     const pinned = Number(entries.get(BEAN_ALIAS_ID_PREFIX + oldName));
-    return { oldName, name: value, ...(Number.isSafeInteger(pinned) && pinned > 0 ? { beanId: pinned } : {}) };
+    const source = entries.get(BEAN_ALIAS_SOURCE_PREFIX + oldName);
+    return {
+      oldName, name: value,
+      ...(Number.isSafeInteger(pinned) && pinned > 0 ? { beanId: pinned } : {}),
+      ...(source === undefined ? {} : { mergeSourceId: Number(source) || null }),
+    };
   }));
 }
 
@@ -267,6 +273,17 @@ export function bindSaleBeanAliases(db: Db, beanId: number, name: string) {
       )
     `),
   ).onConflictDoNothing();
+}
+
+export function bindSaleBeanMergeSources(db: Db, beanId: number, name: string) {
+  return db.update(settings).set({ value: String(beanId) }).where(sql`
+    ${settings.value} = ''
+    and substr(${settings.key}, 1, ${BEAN_ALIAS_SOURCE_PREFIX.length}) = ${BEAN_ALIAS_SOURCE_PREFIX}
+    and lower(trim(substr(${settings.key}, ${BEAN_ALIAS_SOURCE_PREFIX.length + 1}))) = lower(trim(${name}))
+    and not exists (
+      select 1 from ${beans} where ${beans.id} <> ${beanId} and lower(trim(${beans.name})) = lower(trim(${name}))
+    )
+  `);
 }
 
 export async function getBeanRecap(db: Db) {
