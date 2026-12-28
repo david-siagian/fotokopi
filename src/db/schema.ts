@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { integer, primaryKey, real, sqliteTable, text, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { SERVING_MODES } from "../lib/menuServing";
 
 /** Grup pilihan untuk sebuah menu, mis. { name: "Penyajian", choices: ["Hot", "Iced"] }. */
 export type MenuOptionGroup = {
@@ -43,6 +44,7 @@ export const menuItems = sqliteTable("menu_items", {
   description: text("description"),
   price: integer("price").notNull(),
   options: text("options", { mode: "json" }).$type<MenuOptionGroup[]>().notNull().default([]),
+  servingMode: text("serving_mode", { enum: SERVING_MODES }),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
   /** Catatan resep (penjelasan cara membuat, dll). */

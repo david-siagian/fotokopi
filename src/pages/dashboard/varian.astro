@@ -11,16 +11,16 @@ import { rupiah } from "../../lib/format";
 import { menuListUrl, menuSearchValue, menuVariantUrl } from "../../lib/menuSearch";
 import { menuGroupFields, readVariantAssignment, readVariantsForMenu } from "../../lib/menuVariantAssignments";
 import {
-  getSharedAssignment, hasIcedServing, newAddonConflict, newVariantConflict, readSharedChoices, sharedVariantsForAdmin, SHARED_GROUP_NAMES, SHARED_GROUPS,
+  getSharedAssignment, iceAvailability, newAddonConflict, newVariantConflict, readSharedChoices, sharedVariantsForAdmin, SHARED_GROUP_NAMES, SHARED_GROUPS,
   type SharedAssignment, type SharedGroupKey,
 } from "../../lib/sharedVariants";
 
 const db = getDb();
-const catalogRevision = Astro.request.method === "POST" ? await readCatalogRevision(db) : 0;
-const [menus, stored] = await Promise.all([
-  db.select({ id: menuItems.id, name: menuItems.name, options: menuItems.options, isActive: menuItems.isActive })
+const [menus, stored, catalogRevision] = await Promise.all([
+  db.select({ id: menuItems.id, name: menuItems.name, options: menuItems.options, isActive: menuItems.isActive, servingMode: menuItems.servingMode })
     .from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.id)),
   loadSharedVariants(db),
+  readCatalogRevision(db),
 ]);
 let config = sharedVariantsForAdmin(menus, stored.config);
 const key = SHARED_GROUPS.find((group) => group === Astro.url.searchParams.get("grup")) ?? "espresso";
@@ -41,10 +41,13 @@ const pathFor = (group: SharedGroupKey, viewPrices = priceView) =>
     ...(viewPrices ? { tampilan: "harga" } : {}),
   });
 const editPath = selectedMenu ? menuVariantUrl(selectedMenu.id, query) : pathFor(key);
-const targets = menus.map((menu) => ({ menu, assignment: getSharedAssignment(config, menu, key) }));
+const targets = menus.map((menu) => {
+  const assignment = getSharedAssignment(config, menu, key);
+  const ice = key === "ice" ? iceAvailability(menu, assignment) : undefined;
+  return { menu, assignment: ice?.blocked ? undefined : assignment, ice };
+});
 const editable = targets.flatMap(({ menu, assignment }) => assignment ? [{ menu, assignment }] : []);
 const chosenId = (menuId: number) => "pilihan-" + menuId;
-const iceModeId = (menuId: number) => "ice-mode-" + menuId;
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -55,7 +58,7 @@ if (Astro.request.method === "POST") {
     setFlash(Astro.cookies, { type: "error", message });
     return Astro.redirect(editPath);
   };
-  if (form.get("revision") !== String(config.revision)) {
+  if (form.get("revision") !== String(config.revision) || form.get("catalog_revision") !== String(catalogRevision)) {
     return reload("Varian sudah diperbarui. Periksa pilihan terbaru sebelum menyimpan ulang.");
   }
   const previous = selectedMenu ? stored.config : structuredClone(config);
@@ -82,8 +85,7 @@ if (Astro.request.method === "POST") {
       const on = enabled.has(id);
       // Kotak centang menu ini (urutan sama dengan daftar di halaman): pesan tampil di bawahnya.
       const atMenu = { field: "enabled", index: editable.findIndex((target) => target.menu.id === menu.id) };
-      const result = readVariantAssignment(menu, key, choices.length, assignment, on,
-        form.getAll(chosenId(menu.id)), form.get(iceModeId(menu.id)));
+      const result = readVariantAssignment(key, choices.length, assignment, on, form.getAll(chosenId(menu.id)));
       if ("error" in result) return result.stale ? reload(result.error) : fail(result.error, atMenu);
       updates.push({ id: menu.id, assignment: result.assignment });
     }
@@ -141,7 +143,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
         <h1 class="min-w-0 text-2xl font-semibold tracking-tight">Atur varian</h1>
         <p class="mt-1 text-base font-semibold wrap-anywhere">{selectedMenu.name}</p>
         <p class="mt-1 text-sm text-stone-600">Perubahan berlaku untuk menu ini. Nama dan harga diatur di halaman Varian.</p>
-        <MenuVariantAssignments menu={selectedMenu} config={config} />
+        <MenuVariantAssignments menu={selectedMenu} config={config} catalogRevision={catalogRevision} />
       </>
     ) : (
     <>
@@ -162,6 +164,7 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
     {priceView ? (
       <form method="post" data-inline-errors class="mt-4 space-y-4">
         <input type="hidden" name="revision" value={config.revision} />
+        <input type="hidden" name="catalog_revision" value={catalogRevision} />
         <p class="text-sm text-stone-600">Harga ini berlaku untuk pesanan baru pada semua menu yang memakai pilihan tersebut.</p>
         <div class="card space-y-3 p-3">
           <div class="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-2 text-xs font-medium text-stone-600" aria-hidden="true">
@@ -182,9 +185,10 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
       <form method="post" data-inline-errors data-variant-assignments class="mt-4 space-y-2.5">
         <p class="text-sm text-stone-600">Centang menu untuk mengaktifkan varian ini. Buka pilihan di bawah, lalu centang menu yang menawarkan pilihan itu.</p>
         {key === "ice" && (
-          <p class="text-sm text-stone-600">Mode Setelah pilih Iced tersedia untuk menu yang punya opsi Iced di Penyajian.</p>
+          <p class="text-sm text-stone-600">Cara tampil Ice Level mengikuti Penyajian di Ubah Menu.</p>
         )}
         <input type="hidden" name="revision" value={config.revision} />
+        <input type="hidden" name="catalog_revision" value={catalogRevision} />
         {editable.map(({ menu }) => <input type="hidden" name="menu_id" value={menu.id} />)}
         <details class="card overflow-hidden" open={activeCount === 0}>
           <summary class="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
@@ -201,37 +205,21 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
                 <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" data-enable-all />
               </label>
             )}
-            {targets.map(({ menu, assignment }) => (
+            {targets.map(({ menu, assignment, ice }) => (
               assignment ? (
                 <div data-error-after>
                   <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2 text-sm">
-                    <span class="min-w-0 wrap-anywhere">{menuLabel(menu.name, menu.isActive)}</span>
+                    <span class="min-w-0 wrap-anywhere">
+                      {menuLabel(menu.name, menu.isActive)}
+                      {ice && <span class="block text-xs text-stone-600">{ice.note}</span>}
+                    </span>
                     <input type="checkbox" class="size-4 shrink-0 accent-maroon-700" name="enabled" value={menu.id} checked={assignment.enabled} data-enable={menu.id} />
                   </label>
-                  {key === "ice" && (
-                    <fieldset class="min-w-0 pb-3" data-ice-mode={menu.id} hidden={!assignment.enabled} disabled={!assignment.enabled}>
-                      <legend class="sr-only">Cara tampil Ice Level untuk {menu.name}</legend>
-                      <div class="flex flex-wrap gap-1.5">
-                        <label class="chip px-3">
-                          <input type="radio" class="sr-only" name={iceModeId(menu.id)} value="direct" checked={assignment.iceMode === "direct"} />
-                          Langsung tampil
-                        </label>
-                        <label class="chip px-3 has-disabled:cursor-default has-disabled:opacity-60">
-                          <input type="radio" class="sr-only" name={iceModeId(menu.id)} value="iced" checked={assignment.iceMode === "iced"}
-                            disabled={!hasIcedServing(menu) && assignment.iceMode !== "iced"} />
-                          Setelah pilih Iced
-                        </label>
-                      </div>
-                      {assignment.iceMode === "iced" && !hasIcedServing(menu) && (
-                        <p class="mt-1.5 text-xs text-stone-600">Tambahkan pilihan Iced di Penyajian, atau pilih Langsung tampil.</p>
-                      )}
-                    </fieldset>
-                  )}
                 </div>
               ) : (
                 <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
                   <span>{menuLabel(menu.name, menu.isActive)}</span>
-                  <span class="text-right text-xs text-stone-600">Diatur di Ubah Menu</span>
+                  <span class="text-right text-xs text-stone-600">{ice?.blocked || "Diatur di Ubah Menu"}</span>
                 </div>
               )
             ))}
@@ -286,7 +274,6 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
     const enabled = [...form.querySelectorAll<HTMLInputElement>("[data-enable]")];
     const options = [...form.querySelectorAll<HTMLInputElement>("[data-for-menu]")];
     const hints = form.querySelectorAll<HTMLElement>("[data-group-off]");
-    const iceModes = form.querySelectorAll<HTMLFieldSetElement>("[data-ice-mode]");
     const bulk = form.querySelector<HTMLInputElement>("[data-enable-all]");
     const error = form.querySelector<HTMLElement>("[data-variant-error]")!;
     const save = form.querySelector<HTMLButtonElement>("button[type=submit]");
@@ -300,10 +287,6 @@ const menuLabel = (name: string, active: boolean) => active ? name : `${name} (n
       }
       for (const box of options) box.disabled = !active.has(box.dataset.forMenu!);
       for (const hint of hints) hint.classList.toggle("hidden", active.has(hint.dataset.groupOff!));
-      for (const field of iceModes) {
-        field.hidden = !active.has(field.dataset.iceMode!);
-        field.disabled = field.hidden;
-      }
       form!.querySelector("[data-enabled-count]")!.textContent = `Aktif di ${active.size} menu`;
       for (const total of form!.querySelectorAll<HTMLElement>("[data-option-count]")) {
         const count = options.filter((box) => box.dataset.option === total.dataset.optionCount && box.checked && !box.disabled).length;

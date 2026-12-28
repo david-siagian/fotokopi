@@ -2,12 +2,13 @@ import { z } from "zod";
 import type { MenuOptionGroup } from "../db/schema";
 import type { FormError } from "./formErrors.ts";
 import { withLocalOptionIds } from "./menuOptions";
+import { applyServingMode, isIcedChoice, isServingGroup, servingModeFor, type ServingMenu } from "./menuServing";
 
 export const SHARED_VARIANTS_SETTING = "shared_menu_variants";
 const originalGroups = ["espresso", "sugar", "milk"] as const;
 export const SHARED_GROUPS = [...originalGroups, "ice"] as const;
 export type SharedGroupKey = typeof SHARED_GROUPS[number];
-export type VariantMenu = { id: number; options: MenuOptionGroup[] };
+export type VariantMenu = ServingMenu & { id: number };
 
 export const SHARED_GROUP_NAMES: Record<SharedGroupKey, string> = {
   espresso: "Espresso",
@@ -148,6 +149,7 @@ export function newAddonConflict(
     for (const group of menu.options) {
       if (isSharedSource(menu, group, config)) continue;
       const key = sharedGroupKey(group.name);
+      if (key === "ice" && servingModeFor(menu) === "hot") continue;
       for (const name of group.choices) {
         const index = key ? defaults[key].findIndex((choice) => normalizedChoiceName(choice.name) === normalizedChoiceName(name)) : -1;
         const identity = index < 0 ? JSON.stringify([normalizedChoiceName(group.name), normalizedChoiceName(name)]) : `${key}:${index}`;
@@ -158,8 +160,7 @@ export function newAddonConflict(
     }
     for (const key of SHARED_GROUPS) {
       const assignment = config?.menus[menu.id]?.[key];
-      if (!assignment?.enabled) continue;
-      if (key === "ice" && iceModeOf(menu, assignment) === "iced" && !hasIcedServing(menu)) continue;
+      if (!assignment || !sharedAssignmentApplies(menu, key, assignment)) continue;
       for (const index of assignment.choices) {
         const label = config?.groups[key]?.[index]?.name;
         if (!label) continue;
@@ -183,23 +184,26 @@ export function newAddonConflict(
   return [...conflicts(after)].find(([, identities]) => identities.some((identity) => !existing.has(identity)))?.[0];
 }
 
-const normalized = (value: string) => value.trim().toLowerCase();
-
-export const isServingGroup = (name: string) => ["penyajian", "temperature", "suhu"].includes(normalized(name));
-
 function icedChoice(options: MenuOptionGroup[]): MenuOptionGroup["requires"] {
   for (const [index, group] of options.entries()) {
     if (!isServingGroup(group.name)) continue;
-    const choice = group.choices.find((name) => ["iced", "ice", "dingin", "es"].includes(normalized(name)));
+    const choice = group.choices.find(isIcedChoice);
     if (choice) return { index, choice };
   }
 }
 
-export const hasIcedServing = (menu: VariantMenu) => Boolean(icedChoice(menu.options));
-
 /** Pertahankan cara tampil untuk pengaturan yang disimpan sebelum mode dapat dipilih. */
 const iceModeOf = (menu: VariantMenu, assignment: SharedAssignment) =>
-  assignment.iceMode ?? (assignment.source && !hasIcedServing(menu) ? "direct" : "iced");
+  assignment.iceMode ?? (assignment.source && !icedChoice(menu.options) ? "direct" : "iced");
+
+export function iceAvailability(menu: VariantMenu, assignment?: SharedAssignment) {
+  const mode = servingModeFor(menu);
+  const blocked = mode === "hot" ? "Tidak tampil untuk Panas saja"
+    : !mode && !assignment?.enabled ? "Atur Penyajian di Ubah Menu dulu" : undefined;
+  const note = mode === "both" ? "Tampil setelah pilih Iced"
+    : mode === "cold" ? "Langsung tampil untuk Dingin saja" : "Atur Penyajian di Ubah Menu agar Ice Level mengikuti pilihanmu";
+  return { blocked, note };
+}
 
 /** Opsi lokal yang berbeda harga tetap bisa dikelola di menu asal. */
 export function getSharedAssignment(config: SharedVariants, menu: VariantMenu, key: SharedGroupKey): SharedAssignment | undefined {
@@ -210,7 +214,7 @@ export function getSharedAssignment(config: SharedVariants, menu: VariantMenu, k
     const choices = config.groups[key].flatMap((_, index) =>
       key === "espresso" && index === doubleShotIndex ? [] : [index]
     );
-    if (key === "ice") return { enabled: false, choices, iceMode: hasIcedServing(menu) ? "iced" : "direct" };
+    if (key === "ice") return { enabled: false, choices, iceMode: icedChoice(menu.options) ? "iced" : "direct" };
     return { enabled: false, choices };
   }
   const [group] = local;
@@ -273,13 +277,15 @@ function menuGroup(key: SharedGroupKey, choices: SharedChoice[], groupId: string
 }
 
 function sharedAssignmentApplies(menu: VariantMenu, key: SharedGroupKey, assignment: SharedAssignment) {
-  return assignment.enabled && (key !== "ice" || iceModeOf(menu, assignment) !== "iced" || hasIcedServing(menu));
+  if (!assignment.enabled || key !== "ice") return assignment.enabled;
+  const mode = servingModeFor(menu);
+  return mode ? mode !== "hot" : iceModeOf(menu, assignment) !== "iced" || Boolean(icedChoice(menu.options));
 }
 
 export function sharedOptions(menu: VariantMenu, config?: StoredSharedVariants): MenuOptionGroup[] {
   const assigned = config?.menus[menu.id];
   const localOptions = withLocalOptionIds(menu.options);
-  const conditionalIce = assigned?.ice?.enabled && iceModeOf(menu, assigned.ice) === "iced";
+  const servingMode = servingModeFor(menu);
 
   function resolve(key: SharedGroupKey, assignment: SharedAssignment, groupId = `shared:${key}`): MenuOptionGroup[] {
     const choices = config?.groups[key];
@@ -297,8 +303,23 @@ export function sharedOptions(menu: VariantMenu, config?: StoredSharedVariants):
     const assignment = assigned?.[key];
     if (assignment && !menu.options.some((local) => local.name === assignment.source)) options.push(...resolve(key, assignment));
   }
-  const requires = conditionalIce && icedChoice(options);
-  return requires ? options.map((group) => group.name === SHARED_GROUP_NAMES.ice ? { ...group, requires } : group) : options;
+  const available = applyServingMode(
+    servingMode === "hot" ? options.filter((group) => sharedGroupKey(group.name) !== "ice") : options,
+    servingMode,
+  );
+  const legacyConditional = !servingMode && assigned?.ice?.enabled && iceModeOf(menu, assigned.ice) === "iced";
+  const requires = (servingMode === "both" || legacyConditional) && icedChoice(available);
+  return available.map((group) => {
+    if (requires && (servingMode === "both" ? sharedGroupKey(group.name) === "ice" : group.name === SHARED_GROUP_NAMES.ice)) {
+      return { ...group, requires };
+    }
+    if (servingMode === "cold" && group.requires && sharedGroupKey(group.name) === "ice") {
+      const standalone = { ...group };
+      delete standalone.requires;
+      return standalone;
+    }
+    return group;
+  });
 }
 
 export function isSharedSource(menu: VariantMenu, group: MenuOptionGroup, config?: StoredSharedVariants): boolean {
@@ -360,7 +381,7 @@ export function newVariantConflict(before: VariantCatalogEntry | undefined, { me
 export function preserveSharedSources(menu: VariantMenu, local: MenuOptionGroup[], config?: StoredSharedVariants): MenuOptionGroup[] {
   let nextLocal = 0;
   const options = menu.options.flatMap((group) => {
-    if (isSharedSource(menu, group, config)) return [group];
+    if (isServingGroup(group.name) || isSharedSource(menu, group, config)) return [group];
     const replacement = local[nextLocal++];
     return replacement ? [replacement] : [];
   });
