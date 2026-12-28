@@ -20,6 +20,52 @@ const { isIsoDate, shiftDate } = await import("../src/lib/format.ts");
 const { ALL_DAYS, dateState, dayState, orderDateLabel, orderState, resolveOrderDate } = await import("../src/lib/orderHours.ts");
 const { HOLIDAYS, HOLIDAYS_COVER_UNTIL, holidayOn } = await import("../src/lib/holidays.ts");
 const { defaultChoice, editedSaleVariant, editedVariant, hasSubmittedOptionFields, optionError, repriceEdit, savedVariantChoices, startingPrice } = await import("../src/lib/menuOptions.ts");
+const { readVariantsForMenu } = await import("../src/lib/menuVariantAssignments.ts");
+const { seedSharedVariants } = await import("../src/lib/sharedVariants.ts");
+const { matchesMenuName, menuListUrl, menuVariantUrl } = await import("../src/lib/menuSearch.ts");
+
+test("menu search finds multiple matches and carries the query through variant navigation", () => {
+  const names = ["Es Kopi Josjis", "Dirty Latte", "Matcha Latte", "Filter (V60)"];
+  assert.deepEqual(names.filter((name) => matchesMenuName(name, " LATTE ")), ["Dirty Latte", "Matcha Latte"]);
+  assert.deepEqual(names.filter((name) => matchesMenuName(name, "V60")), ["Filter (V60)"]);
+  assert.equal(names.some((name) => matchesMenuName(name, "mocha")), false);
+  assert.equal(menuVariantUrl(3, "Iced & Hot"), "/dashboard/varian?menu=3&q=Iced+%26+Hot");
+  assert.equal(menuListUrl("Iced & Hot"), "/dashboard/menu?q=Iced+%26+Hot");
+});
+
+test("editing all variants for one of four menus preserves the other menu assignments and shared prices", () => {
+  const menus = [
+    { id: 2, options: [] },
+    { id: 7, options: [{ name: "Penyajian", choices: ["Hot", "Iced"] }] },
+    { id: 11, options: [] },
+    { id: 30, options: [] },
+  ];
+  const catalog = seedSharedVariants(menus);
+  catalog.menus = {
+    2: { milk: { enabled: true, choices: [0, 1] } },
+    11: { sugar: { enabled: true, choices: [1] } },
+    30: { espresso: { enabled: true, choices: [0, 1] } },
+  };
+  const form = new FormData();
+  form.set("menu_id", "7");
+  form.set("enabled-espresso", "on");
+  form.append("choices-espresso", "0");
+  form.append("choices-espresso", "2");
+  form.set("enabled-ice", "on");
+  form.set("choices-ice", "1");
+  form.set("ice-mode", "iced");
+  form.set("choice_price", "0");
+  const result = readVariantsForMenu(form, menus[1], catalog, catalog);
+  assert.equal(result.changed, true);
+  assert.deepEqual(result.config.menus, {
+    ...catalog.menus,
+    7: { espresso: { enabled: true, choices: [0, 2] }, ice: { enabled: true, choices: [1], iceMode: "iced" } },
+  });
+  assert.equal(result.config.groups.espresso[2].price, 14000);
+  assert.equal(readVariantsForMenu(form, menus[0], catalog, catalog).stale, true);
+  form.append("menu_id", "11");
+  assert.equal(readVariantsForMenu(form, menus[1], catalog, catalog).stale, true);
+});
 
 test("staff edit detects submitted options when Ice Level at index zero is omitted", () => {
   const groups = [

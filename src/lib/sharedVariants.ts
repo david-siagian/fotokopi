@@ -185,9 +185,11 @@ export function newAddonConflict(
 
 const normalized = (value: string) => value.trim().toLowerCase();
 
+export const isServingGroup = (name: string) => ["penyajian", "temperature", "suhu"].includes(normalized(name));
+
 function icedChoice(options: MenuOptionGroup[]): MenuOptionGroup["requires"] {
   for (const [index, group] of options.entries()) {
-    if (!["penyajian", "temperature", "suhu"].includes(normalized(group.name))) continue;
+    if (!isServingGroup(group.name)) continue;
     const choice = group.choices.find((name) => ["iced", "ice", "dingin", "es"].includes(normalized(name)));
     if (choice) return { index, choice };
   }
