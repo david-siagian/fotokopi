@@ -500,12 +500,15 @@ export async function getOrderHours(db: Db): Promise<OrderHours> {
   return (await getOrderSettings(db)).hours;
 }
 
-export async function saveOrderHours(db: Db, h: OrderHours) {
+/** Simpan batas jam pesan besok (`h`) dan hari ini (`cutoff`) dalam satu transaksi: gagal berarti keduanya tidak berubah. */
+export async function saveOrderHours(db: Db, h: OrderHours, cutoff: OrderDateSettings["todayCutoff"]) {
   const upsert = (key: string, value: string) =>
     db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
   await db.batch([
     upsert("order_hours_enabled", h.enabled ? "1" : "0"),
     upsert("order_close", h.close),
+    upsert("order_today_cutoff", cutoff.time),
+    upsert("order_today_cutoff_enabled", cutoff.enabled ? "1" : "0"),
   ]);
 }
 
@@ -518,15 +521,6 @@ export async function getTodayCutoffSetting(db: Db): Promise<{ time: string; ena
 export async function getTodayCutoff(db: Db): Promise<string | null> {
   const c = await getTodayCutoffSetting(db);
   return c.enabled ? c.time : null;
-}
-
-export async function saveTodayCutoff(db: Db, cutoff: string, enabled = true) {
-  const upsert = (key: string, value: string) =>
-    db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
-  await db.batch([
-    upsert("order_today_cutoff", cutoff),
-    upsert("order_today_cutoff_enabled", enabled ? "1" : "0"),
-  ]);
 }
 
 /** Maksimal cup per tanggal pemesanan; null = tanpa limit. */

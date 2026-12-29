@@ -4,7 +4,7 @@ import Layout from "../../layouts/Layout.astro";
 import DateField from "../../components/DateField.astro";
 import TimeField from "../../components/TimeField.astro";
 import { getDb } from "../../db/client";
-import { countCups, getOrderSettings, saveCloseOnHolidays, saveOpenDays, saveOrderDateOverride, saveOrderHours, saveOrderLimit, saveTodayCutoff } from "../../db/queries";
+import { countCups, getOrderSettings, saveCloseOnHolidays, saveOpenDays, saveOrderDateOverride, saveOrderHours, saveOrderLimit } from "../../db/queries";
 import { firstIssue, rejectForm, setFlash, takeFlash } from "../../lib/flash";
 import { DAY_NAMES, DAY_ORDER, dateState, dayClosedMessage, dotTime, isHHMM, ORDER_DAYS_AHEAD } from "../../lib/orderHours";
 import { HOLIDAYS, HOLIDAYS_COVER_UNTIL } from "../../lib/holidays";
@@ -87,11 +87,13 @@ if (Astro.request.method === "POST") {
     setFlash(Astro.cookies, { type: "error", message: firstIssue(parsed.error) });
   } else {
     try {
-      await saveOrderHours(db, { close: parsed.data.close, enabled: !noHourLimit });
-      await saveTodayCutoff(db, parsed.data.cutoff, !noCutoff);
+      await saveOrderHours(db, { close: parsed.data.close, enabled: !noHourLimit }, {
+        time: parsed.data.cutoff,
+        enabled: !noCutoff,
+      });
       setFlash(Astro.cookies, { type: "success", message: "Pengaturan jam pemesanan tersimpan." });
     } catch {
-      setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan. Pastikan migrasi database sudah dijalankan." });
+      setFlash(Astro.cookies, { type: "error", message: "Gagal menyimpan jam pemesanan. Pengaturan lama tetap berlaku." });
     }
   }
   return Astro.redirect("/dashboard/pengaturan");
