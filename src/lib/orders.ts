@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Db } from "../db/client";
 import { getOrderSubmitContext } from "../db/queries";
-import { dateState, dayClosedMessage, ORDER_DAYS_AHEAD, orderDateLabel, resolveOrderDate } from "./orderHours";
+import { dateState, dayClosedMessage, ORDER_DAYS_AHEAD, orderCapacityMessage, resolveOrderDate } from "./orderHours";
 import { todayWIB } from "./format";
 import { firstIssue, type Flash } from "./flash";
 import { applicableChoices, newSalePrice, optionError, type SalePrice } from "./menuOptions";
@@ -25,15 +25,14 @@ export async function handleOrderForm(db: Db, form: FormData, now = new Date()):
   const today = todayWIB(now);
   const saleDate = resolveOrderDate(form.get("order_date"), form.get("order_day"), today);
   if (!saleDate) {
-    return { type: "error", message: `Pilih tanggal dari hari ini sampai ${ORDER_DAYS_AHEAD} hari ke depan.` };
+    return { type: "error", message: `Pilih tanggal dari hari ini sampai ${ORDER_DAYS_AHEAD} hari ke depan.`, pickupError: true };
   }
-  const dayLabel = orderDateLabel(saleDate, today);
 
   // Semua data validasi diambil dalam satu perjalanan D1.
   const context = await getOrderSubmitContext(db, saleDate);
   const { orderLimit, menu, addonList, existingCups } = context;
   const gate = dateState(saleDate, context, now);
-  if (!gate.open) return { type: "error", message: dayClosedMessage(gate) };
+  if (!gate.open) return { type: "error", message: dayClosedMessage(gate), pickupError: true };
 
   const parsed = OrderInput.safeParse({ buyerName: form.get("buyer_name"), notes: form.get("notes") || undefined });
 
@@ -74,16 +73,12 @@ export async function handleOrderForm(db: Db, form: FormData, now = new Date()):
     });
   }
   if (!error && lines.length === 0) error = "Tambahkan minimal satu menu.";
+  if (error || !parsed.success) return { type: "error", message: error ?? "Input tidak valid" };
 
   // Limit pesanan per hari (diatur admin): tolak cepat sebelum menulis bila sisa kuota tidak cukup.
   const want = lines.reduce((n, l) => n + l.qty, 0);
-  if (!error && orderLimit !== null) {
-    const left = orderLimit - existingCups;
-    if (left <= 0) error = `Pesanan untuk ${dayLabel} sudah penuh.`;
-    else if (want > left) error = `Pesanan untuk ${dayLabel} hampir penuh. Kurangi jumlah pesananmu.`;
-  }
-
-  if (error || !parsed.success) return { type: "error", message: error ?? "Input tidak valid" };
+  const capacityError = orderCapacityMessage(orderLimit === null ? null : orderLimit - existingCups, want);
+  if (capacityError) return { type: "error", message: capacityError, pickupError: true };
 
   const amount = lines.reduce((s, l) => s + (l.price.itemPrice + l.addons.reduce((t, a) => t + a.price, 0)) * l.qty, 0);
   const quoted = form.get("quoted_total");
@@ -158,7 +153,7 @@ export async function handleOrderForm(db: Db, form: FormData, now = new Date()):
       return { type: "error", message: "Ada tambahan yang berubah. Periksa isi keranjang dan totalnya sebelum mengirim ulang.", reviewCart: true };
     }
     if (orderLimit !== null && msg.includes("settings.key")) {
-      return { type: "error", message: `Pesanan untuk ${dayLabel} sudah penuh atau sisa kuota tidak mencukupi.` };
+      return { type: "error", message: "Sisa kuota berubah. Periksa jumlah pesanan atau pilih tanggal lain.", pickupError: true };
     }
     throw e;
   }

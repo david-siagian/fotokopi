@@ -1,12 +1,13 @@
 ---
 import ThemeToggle from "../components/ThemeToggle.astro";
+import DateField from "../components/DateField.astro";
 import Layout from "../layouts/Layout.astro";
 import Sheet from "../components/Sheet.astro";
 import { getDb } from "../db/client";
 import { getPublicOrderPageData, groupOrders } from "../db/queries";
 import { handleOrderForm } from "../lib/orders";
 import { notifyAdmins } from "../lib/pushNotify";
-import { dateState, ORDER_DAYS_AHEAD, orderDateInRange, orderDateLabel, resolveOrderDate } from "../lib/orderHours";
+import { dateState, dayClosedMessage, ORDER_DAYS_AHEAD, orderDateInRange, orderDateLabel, resolveOrderDate } from "../lib/orderHours";
 import { rupiah, shiftDate, todayWIB } from "../lib/format";
 import { setFlash, takeFlash } from "../lib/flash";
 import { isSoldOut, startingPrice } from "../lib/menuOptions";
@@ -59,10 +60,9 @@ const byDate = Object.fromEntries(dates.map((date) => {
   const gate = dateState(date, data, now);
   const orders = groupOrders(rowsByDate.get(date) ?? []).sort((a, b) => a.firstAt.getTime() - b.firstAt.getTime());
   const cups = orders.reduce((sum, order) => sum + order.cups, 0);
-  const full = orderLimit !== null && cups >= orderLimit;
-  return [date, { gate, orders, cups, full, label: orderDateLabel(date, todayDate) }] as const;
+  const remaining = orderLimit === null ? null : Math.max(0, orderLimit - cups);
+  return [date, { gate, orders, cups, remaining, full: remaining === 0, label: orderDateLabel(date, todayDate) }] as const;
 }));
-const closedByDay = Object.fromEntries(dates.map((date) => [date, !byDate[date].gate.open || byDate[date].full]));
 const tabs = [
   { date: todayDate, label: "Hari ini" },
   { date: tomorrow, label: "Besok" },
@@ -100,7 +100,11 @@ const greeting = hour < 4 ? "Selamat malam" : hour < 11 ? "Selamat pagi" : hour 
 const catalog = {
   menu: menu.map((m) => ({ id: m.id, name: m.name, description: m.description, price: m.price, options: m.options, addonIds: m.addonIds, photo: photoOf(m.name) })),
   addons: addonList.map((a) => ({ id: a.id, name: a.name, price: a.price })),
-  closed: closedByDay,
+  pickup: Object.fromEntries(dates.map((date) => {
+    const { gate, remaining } = byDate[date];
+    return [date, { closed: gate.open ? null : dayClosedMessage(gate), remaining }];
+  })),
+  pickupError: flash?.pickupError ? flash.message : null,
   cartReview: flash?.reviewCart ? flash.message : null,
 };
 const closeIcon = "M6 6l12 12M18 6L6 18";
@@ -147,7 +151,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     </div>
   </header>
 
-  <main class="group/main mx-auto max-w-xl px-5 pb-36" data-day={day} data-closed={String(closedByDay[day])}>
+  <main class="group/main mx-auto max-w-xl px-5 pb-36" data-day={day} data-closed={String(!byDate[day].gate.open || byDate[day].full)}>
     <section class="rise pt-8 pb-7">
       <p class="text-sm font-medium text-stone-500">{greeting}</p>
       <h1 class="mt-1 text-[2rem] leading-[1.15] font-semibold tracking-tight text-balance">
@@ -452,10 +456,14 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       </div>
 
       <div class="hidden" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off" /></div>
-      <input type="hidden" name="order_date" id="order-date" value={day} />
       <div id="payload" hidden></div>
 
-      <div class="sticky bottom-0 mt-5 border-t border-black/5 bg-white/90 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
+      <div class="sticky bottom-0 mt-5 border-t border-black/5 bg-white px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <label class="text-sm font-medium text-stone-600" for="order-date">Tanggal pengambilan</label>
+          <DateField id="order-date" name="order_date" value={day} min={todayDate} max={dates.at(-1)} required />
+        </div>
+        <p id="cart-date-message" class="mb-3 text-sm font-medium text-red-700 empty:hidden" role="status"></p>
         <p id="cart-blocked" class="mb-3 text-center text-sm font-medium text-red-700" role="status" hidden>Ganti pilihan yang habis dulu, baru pesanan bisa dikirim.</p>
         <button id="submit" class="btn-primary h-14 w-full rounded-full text-base md:text-base">
           <svg id="spinner" viewBox="0 0 24 24" class="hidden size-5 animate-spin" fill="none" aria-hidden="true">
@@ -512,19 +520,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       </div>
     )
   }
-  <!-- Konfirmasi ganti tanggal saat keranjang berisi -->
-  <dialog id="switch-sheet" class="sheet confirm-sheet" role="alertdialog" aria-labelledby="switch-title" aria-describedby="switch-detail">
-    <div class="mx-auto mt-2.5 h-1 w-10 rounded-full bg-stone-200 md:hidden" aria-hidden="true"></div>
-    <div class="px-5 pt-5 pb-5 text-center md:pt-6">
-      <h2 id="switch-title" class="text-xl font-semibold tracking-tight text-stone-900">Ganti tanggal pesanan?</h2>
-      <p id="switch-detail" class="mt-1.5 text-sm text-stone-500">Pesanan di keranjang akan dikosongkan karena satu pesanan hanya untuk satu tanggal.</p>
-      <div class="mt-6 grid grid-cols-2 gap-2">
-        <button type="button" data-close class="btn-secondary w-full">Batal</button>
-        <button type="button" id="switch-ok" class="btn w-full bg-stone-900 text-white hover:bg-stone-800">Kosongkan &amp; ganti</button>
-      </div>
-    </div>
-  </dialog>
-
   <!-- Lembar QRIS -->
   <dialog id="qris-sheet" class="sheet" aria-label="QRIS">
     <div class="flex flex-col">
@@ -585,13 +580,20 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
 <script>
   import { alignOptionChoices, applicableChoices, isSoldOut, optionApplies, optionError, optionExtra, startingPrice } from "../lib/menuOptions";
+  import { orderCapacityMessage } from "../lib/orderHours";
 
   import type { MenuOptionGroup as Opt } from "../db/schema";
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
   type Addon = { id: number; name: string; price: number };
   type Line = { id: number; qty: number; opts: string[]; addons: number[]; addonNames?: Record<number, string>; notices?: string[] };
 
-  const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as { menu: Item[]; addons: Addon[]; closed: Record<string, boolean>; cartReview: string | null };
+  const cat = JSON.parse(document.getElementById("catalog")!.textContent!) as {
+    menu: Item[];
+    addons: Addon[];
+    pickup: Record<string, { closed: string | null; remaining: number | null }>;
+    pickupError: string | null;
+    cartReview: string | null;
+  };
   const rp = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -601,9 +603,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   const CART_KEY = "fk_cart";
   const LAST_KEY = "fk_last_order";
   const NAME_KEY = "fk_name";
-  const CART_DAY_KEY = "fk_cart_day";
   const NOTES_KEY = "fk_order_notes";
   const mainEl = document.querySelector<HTMLElement>("main[data-day]")!;
+  const orderDate = $<HTMLInputElement>("order-date");
   let DAY = mainEl.dataset.day!;
 
   const itemById = (id: number) => cat.menu.find((m) => m.id === id);
@@ -615,6 +617,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     return (m ? m.price + optionExtra(m.options, l.opts) : 0) + l.addons.reduce((s, a) => s + (addonById(a)?.price ?? 0), 0);
   };
   const cartTotal = () => cart.reduce((sum, line) => sum + unit(line) * line.qty, 0);
+  const cartCount = () => cart.reduce((sum, line) => sum + line.qty, 0);
+  const pickupIssue = (cups: number) => cat.pickup[DAY].closed ?? orderCapacityMessage(cat.pickup[DAY].remaining, cups);
   // Pilihan di keranjang yang sudah tidak bisa dipesan (mis. beans habis): pesan untuk pembeli, atau null.
   const problem = (l: Line) => {
     const m = itemById(l.id)!;
@@ -707,12 +711,10 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     });
   }
 
-  // ---------- Keranjang (disimpan di sessionStorage agar tidak hilang saat validasi gagal) ----------
+  // ---------- Keranjang satu tab, mengikuti tanggal pengambilan aktif ----------
   let cart: Line[] = [];
   let cartReview = cat.cartReview ?? "";
-  // Draf dengan tanggal lain atau penanda relatif lama tidak aman dipindahkan ke tanggal ini.
-  const cartDay = sessionStorage.getItem(CART_DAY_KEY);
-  if (cartDay !== DAY) sessionStorage.removeItem(CART_KEY);
+  let pickupError = cat.pickupError ?? "";
   try {
     const raw = JSON.parse(sessionStorage.getItem(CART_KEY) ?? "[]") as Line[];
     // Menu yang sudah ditarik dari katalog tidak bisa dipesan. Gelas dengan tambahan lama tetap ada.
@@ -737,7 +739,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       addonNames: Object.fromEntries(line.addons.map((id) => [id, addonById(id)?.name ?? ""])),
     }));
     sessionStorage.setItem(CART_KEY, JSON.stringify(draft));
-    sessionStorage.setItem(CART_DAY_KEY, DAY);
   };
 
   const quantityLimit = `Maksimal ${MAX_QTY} gelas untuk satu racikan.`;
@@ -784,7 +785,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (!cart.length) cartReview = "";
     save();
     const total = cartTotal();
-    const count = cart.reduce((s, l) => s + l.qty, 0);
+    const count = cartCount();
     $("cart-count").textContent = String(count);
     tween($("cart-total"), total);
     $("sheet-total").textContent = rp.format(total);
@@ -849,7 +850,9 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       })
       .join("");
     const blocked = cart.some(isBlocked);
-    $<HTMLButtonElement>("submit").disabled = blocked;
+    const dateIssue = pickupIssue(count);
+    $("cart-date-message").textContent = dateIssue ?? pickupError;
+    $<HTMLButtonElement>("submit").disabled = !count || blocked || Boolean(dateIssue);
     $("cart-blocked").hidden = !blocked;
     $("cart-blocked").textContent = "Periksa item yang ditandai sebelum mengirim pesanan.";
     if (!cart.length && cartSheet.open) closeSheet(cartSheet);
@@ -879,15 +882,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   }
 
   // ---------- Ganti tanggal ----------
-  const switchSheet = $<HTMLDialogElement>("switch-sheet");
-  switchSheet.addEventListener("cancel", (e) => {
-    e.preventDefault();
-    closeSheet(switchSheet);
-  });
-  switchSheet.addEventListener("click", (e) => {
-    const t = e.target as HTMLElement;
-    if (t === switchSheet || t.closest("[data-close]")) closeSheet(switchSheet);
-  });
   const dayTabs = [...mainEl.querySelectorAll<HTMLAnchorElement>("[data-day-tab]")];
   const dateBlocks = mainEl.querySelectorAll<HTMLElement>("[data-for-day]");
   const laterToggle = $<HTMLButtonElement>("later-toggle");
@@ -899,9 +893,11 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   laterToggle.addEventListener("click", () => showLaterDates(laterDates.hasAttribute("hidden")));
 
   function setDay(d: string) {
+    if (d === DAY || !Object.hasOwn(cat.pickup, d)) return;
     DAY = d;
+    pickupError = "";
     mainEl.dataset.day = d;
-    mainEl.dataset.closed = String(!!cat.closed[d]);
+    mainEl.dataset.closed = String(Boolean(cat.pickup[d].closed) || cat.pickup[d].remaining === 0);
     const selected = dayTabs.find((a) => a.dataset.dayTab === d);
     const later = laterDates.contains(selected ?? null);
     laterToggle.dataset.selected = String(later);
@@ -913,28 +909,21 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       else a.removeAttribute("aria-current");
     }
     for (const block of dateBlocks) block.hidden = block.dataset.forDay !== d;
-    $<HTMLInputElement>("order-date").value = d;
+    if (orderDate.value !== d) {
+      orderDate.value = d;
+      orderDate.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     history.replaceState(null, "", `/?tanggal=${d}`);
     render();
   }
-  let switchTo = "";
   dayTabs.forEach((a) =>
     a.addEventListener("click", (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
-      const d = a.dataset.dayTab!;
-      if (d === DAY) return;
-      if (!cart.length) return setDay(d);
-      switchTo = d;
-      switchSheet.showModal();
+      setDay(a.dataset.dayTab!);
     }),
   );
-  $("switch-ok").addEventListener("click", () => {
-    cart = [];
-    cartReview = "";
-    sessionStorage.removeItem(CART_KEY);
-    closeSheet(switchSheet, () => setDay(switchTo));
-  });
+  orderDate.addEventListener("change", () => setDay(orderDate.value));
 
   // ---------- Lembar varian / add on ----------
   let editing: { id: number; index: number | null; qty: number } = { id: 0, index: null, qty: 1 };
@@ -1108,6 +1097,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       }
       cart[i].qty = qty;
       if (cart[i].qty < 1) cart.splice(i, 1);
+      pickupError = "";
       render();
     } else if (t.closest("[data-edit]")) {
       closeSheet(cartSheet, () => openItem(cart[i].id, i));
@@ -1121,7 +1111,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   const orderForm = $<HTMLFormElement>("order-form");
   orderForm.addEventListener("submit", (e) => {
-    if (!cart.length || cart.some(isBlocked)) {
+    if (!cart.length || pickupIssue(cartCount()) || cart.some(isBlocked)) {
       e.preventDefault();
       return;
     }
@@ -1278,6 +1268,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   render();
   // Validasi gagal: buka lagi keranjang supaya pembeli bisa langsung memperbaiki.
-  if (cartReview && cart.length) toast?.remove();
-  if ((toast || cartReview) && cart.length) cartSheet.showModal();
+  if ((cartReview || pickupError) && cart.length) toast?.remove();
+  if ((toast || cartReview || pickupError) && cart.length) cartSheet.showModal();
 </script>
