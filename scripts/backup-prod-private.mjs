@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -9,6 +9,7 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createGzip } from "node:zlib";
 import { unstable_readConfig } from "wrangler";
+import { applyBackupRetention } from "./backup-retention.mjs";
 
 const {
   CLOUDFLARE_ACCOUNT_ID: account,
@@ -164,7 +165,8 @@ async function backup() {
 
     const dump = join(directory, "backup.sql");
     const archive = join(directory, "backup.sql.gz");
-    const key = `fotokopi-db-${new Date().toISOString().slice(0, 10)}-${BACKUP_RELEASE_SHA.slice(0, 12)}-${run}-${attempt}.sql.gz`;
+    const createdAt = new Date().toISOString();
+    const key = `fotokopi-db-${createdAt.slice(0, 10)}-${BACKUP_RELEASE_SHA.slice(0, 12)}-${run}-${attempt}.sql.gz`;
     const location = `storage/kv/namespaces/${namespace.id}/values/${encodeURIComponent(key)}`;
     wrangler(config, "Ekspor D1 produksi", "d1", "export", database, "--remote", "--output", dump);
     if ((await stat(dump)).size === 0) throw new Error("Ekspor D1 kosong.");
@@ -172,12 +174,12 @@ async function backup() {
     if ((await stat(archive)).size > 25 * 1024 * 1024) throw new Error("Ukuran backup melebihi batas nilai Workers KV.");
 
     const data = await readFile(archive);
-    await cloudflare(location, "Simpan backup ke KV privat", {
-      method: "PUT",
-      body: data,
-      contentType: "application/octet-stream",
-    });
+    const upload = new FormData();
+    upload.set("value", new Blob([data], { type: "application/octet-stream" }), "backup.sql.gz");
+    upload.set("metadata", JSON.stringify({ createdAt }));
+    await cloudflare(location, "Simpan backup ke KV privat", { method: "PUT", body: upload });
     await confirmStored(location, data);
+    if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `verified_key=${key}\n`);
     const checksum = createHash("sha256").update(data).digest("hex");
     console.log(`Backup privat terverifikasi: KV ${namespaceTitle}, kunci ${key} (SHA-256 ${checksum}).`);
 
@@ -186,7 +188,37 @@ async function backup() {
   }
 }
 
-backup().catch(error => {
+async function retainBackups() {
+  const verifiedBackup = process.env.BACKUP_VERIFIED_KEY ?? "";
+  if (!/^[a-f0-9]{32}$/i.test(account ?? "") || !token
+    || namespaceTitle !== "fotokopi-d1-backup-privat"
+    || BACKUP_CREATE_KV_NAMESPACE === "1"
+    || !/^[a-f0-9]{40}$/i.test(BACKUP_RELEASE_SHA ?? "")
+    || !/^\d+$/.test(run ?? "") || !/^\d+$/.test(attempt ?? "")
+    || !/^fotokopi-db-\d{4}-\d{2}-\d{2}-/.test(verifiedBackup)
+    || !verifiedBackup.endsWith(`-${BACKUP_RELEASE_SHA.slice(0, 12)}-${run}-${attempt}.sql.gz`)) {
+    throw new Error("Retensi memerlukan kunci backup privat yang baru diverifikasi oleh run ini.");
+  }
+  const namespace = await getBackupNamespace();
+  if (namespace?.title !== namespaceTitle) throw new Error("Namespace retensi bukan KV backup privat.");
+  const path = `storage/kv/namespaces/${namespace.id}`;
+  const result = await applyBackupRetention({
+    verifiedBackup,
+    listPage(cursor) {
+      const query = new URLSearchParams({ prefix: "fotokopi-db-", limit: "1000" });
+      if (cursor) query.set("cursor", cursor);
+      return cloudflare(`${path}/keys?${query}`, "Pembacaan daftar backup KV");
+    },
+    deleteBackup(name) {
+      return cloudflare(`${path}/values/${encodeURIComponent(name)}`, "Penghapusan backup di luar retensi", { method: "DELETE" });
+    },
+    waitForListing: () => setTimeout(5_000),
+  });
+  console.log(`Retensi backup privat: ${result.kept} dipertahankan, ${result.removed} dihapus.`);
+}
+
+const task = process.argv[2] === "--retention" ? retainBackups : backup;
+task().catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });
