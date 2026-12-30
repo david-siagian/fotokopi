@@ -579,7 +579,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 </script>
 
 <script>
-  import { alignOptionChoices, applicableChoices, isSoldOut, optionApplies, optionError, optionExtra, startingPrice } from "../lib/menuOptions";
+  import { alignOptionChoices, applicableChoices, BEANS_GROUP, isSoldOut, optionApplies, optionError, optionExtra, startingPrice } from "../lib/menuOptions";
   import { orderCapacityMessage } from "../lib/orderHours";
 
   import type { MenuOptionGroup as Opt } from "../db/schema";
@@ -984,10 +984,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       const choice = group.choices[0]!;
       const price = group.extra?.[choice];
       const hidden = `<input type="hidden" name="o${index}" value="${esc(choice)}">`;
-      if (!price && !group.requires) return hidden;
+      if (!price && !group.requires && group.name !== BEANS_GROUP) return hidden;
+      const surcharge = group.name === BEANS_GROUP && !price
+        ? '<span class="shrink-0 text-stone-500">Termasuk</span>'
+        : priceTag(price);
       return `${fieldset}${legend(group.name)}${hidden}
         <p class="flex min-h-11 items-center justify-between gap-2 border-b border-stone-200 px-1.5 text-sm">
-          <span>${esc(choice)}</span>${priceTag(price)}
+          <span class="min-w-0 wrap-anywhere">${esc(choice)}</span>${surcharge}
         </p></fieldset>`;
     }
 

@@ -63,7 +63,7 @@ export const addons = sqliteTable("addons", {
 export const beans = sqliteTable("beans", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull().unique(),
-  /** Tambahan harga di atas harga menu; 0 = beans standar. */
+  /** Tambahan bawaan jika menu tidak menetapkan harga khusus. */
   surcharge: integer("surcharge").notNull().default(0),
   isAvailable: integer("is_available", { mode: "boolean" }).notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
@@ -93,6 +93,8 @@ export const menuBeans = sqliteTable(
     beanId: integer("bean_id")
       .notNull()
       .references(() => beans.id, { onDelete: "cascade" }),
+    /** Null mengikuti harga bawaan Beans, nol berarti sudah termasuk di harga menu. */
+    surcharge: integer("surcharge"),
   },
   (t) => [primaryKey({ columns: [t.menuItemId, t.beanId] })],
 );

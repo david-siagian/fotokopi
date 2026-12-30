@@ -15,7 +15,7 @@ const { id, name = "", surcharge = 0, sortOrder } = Astro.props;
 </div>
 <div class="grid grid-cols-2 gap-3">
   <div>
-    <label class="label" for={`${id}-surcharge`}>Tambahan harga (Rp)</label>
+    <label class="label" for={`${id}-surcharge`}>Tambahan bawaan (Rp)</label>
     <input class="input" type="number" inputmode="numeric" id={`${id}-surcharge`} name="surcharge" data-rupiah value={surcharge} min="0" required aria-describedby={`${id}-hint`} />
   </div>
   <div>
@@ -23,4 +23,4 @@ const { id, name = "", surcharge = 0, sortOrder } = Astro.props;
     <input class="input" type="number" id={`${id}-sort`} name="sort_order" value={sortOrder} min="0" />
   </div>
 </div>
-<p id={`${id}-hint`} class="text-sm text-stone-500">Isi 0 untuk beans standar. Tambahan dan nama baru hanya berlaku untuk pesanan berikutnya.</p>
+<p id={`${id}-hint`} class="text-sm text-stone-500">Tambahan bawaan dipakai jika menu tidak punya harga khusus. Atur harga khusus di Ubah Menu → Beans.</p>
