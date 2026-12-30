@@ -1,30 +1,48 @@
 ---
-// Centang beans yang dijual di sebuah menu (lembar Tambah Menu dan Ubah Menu).
 import { rupiah } from "../../lib/format";
 
 interface Props {
+  id: string;
   beans: { id: number; name: string; surcharge: number; isAvailable: boolean }[];
-  picked: Set<number>;
+  picked: Map<number, number | null>;
 }
-const { beans, picked } = Astro.props;
+const { id, beans, picked } = Astro.props;
 ---
 
 <fieldset>
-  <legend class="label">Beans <span class="font-normal text-stone-400">(opsional)</span></legend>
-  {
-    beans.length === 0 ? (
-      <p class="text-sm text-stone-500">Belum ada beans. Tambahkan di bagian Beans, lalu centang di sini.</p>
-    ) : (
-      <div class="flex flex-wrap gap-2">
-        {beans.map((b) => (
-          <label class="chip">
-            <input type="checkbox" class="sr-only" name="bean_ids" value={b.id} checked={picked.has(b.id)} />
-            {b.name}
-            {b.surcharge > 0 && <span class="opacity-70 tabular-nums">+{rupiah(b.surcharge)}</span>}
-            {!b.isAvailable && <span class="opacity-70">· habis</span>}
-          </label>
-        ))}
+  <legend class="label">Beans</legend>
+  {beans.length === 0 ? (
+    <p class="text-sm text-stone-500">Belum ada beans. Tambahkan di bagian Beans, lalu centang di sini.</p>
+  ) : (
+    <>
+      <p class="mb-2 text-sm text-stone-600">Centang beans untuk menu ini. Isi 0 kalau sudah termasuk.</p>
+      <div class="divide-y divide-stone-200 rounded-xl border border-stone-200 px-3">
+        {beans.map((bean) => {
+          const inputId = `${id}-${bean.id}-price`;
+          return (
+            <div class="bean-assignment">
+              <label class="flex min-h-11 cursor-pointer items-center gap-2.5 py-2.5 text-sm">
+                <input type="checkbox" class="size-5 shrink-0 accent-maroon-700" name="bean_ids" value={bean.id} checked={picked.has(bean.id)} />
+                <span class="min-w-0 wrap-anywhere">{bean.name}</span>
+                {!bean.isAvailable && <span class="ml-auto shrink-0 text-xs text-stone-500">Habis</span>}
+              </label>
+              <div class="bean-price pb-3 pl-7">
+                <label class="label !mb-1" for={inputId}>Tambahan harga (Rp)<span class="sr-only"> untuk {bean.name}</span></label>
+                <input class="input min-h-11 max-w-44 tabular-nums" type="text" inputmode="numeric" data-rupiah
+                  id={inputId} name={`bean_surcharge_${bean.id}`} value={picked.get(bean.id) ?? ""}
+                  placeholder={bean.surcharge.toLocaleString("id-ID")} aria-describedby={`${inputId}-hint`} />
+                <p class="mt-1 text-xs text-stone-600" id={`${inputId}-hint`}>Kosong memakai harga bawaan {bean.surcharge > 0 ? `+${rupiah(bean.surcharge)}` : "Rp0"}.</p>
+              </div>
+            </div>
+          );
+        })}
       </div>
-    )
-  }
+    </>
+  )}
 </fieldset>
+
+<style>
+  .bean-assignment:not(:has(input[type="checkbox"]:checked)) .bean-price {
+    display: none;
+  }
+</style>

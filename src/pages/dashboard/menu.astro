@@ -34,9 +34,11 @@ const MenuInput = z.object({
   isActive: z.boolean(),
   servingMode: z.enum(SERVING_MODES, "Pilih Penyajian.").optional(),
 });
+const BeanSurcharge = z.coerce.number().int("Tambahan harga harus bilangan bulat")
+  .min(0, "Tambahan harga tidak boleh negatif").max(1_000_000, "Tambahan harga maksimal Rp1.000.000.");
 const BeanInput = z.object({
   name: z.string().trim().min(1, "Nama beans wajib diisi").max(60),
-  surcharge: z.coerce.number().int("Tambahan harga harus bilangan bulat").min(0, "Tambahan harga tidak boleh negatif").max(1_000_000),
+  surcharge: BeanSurcharge,
   sortOrder: z.coerce.number().int().min(0).max(999),
 });
 const AddonInput = z.object({
@@ -135,6 +137,23 @@ if (Astro.request.method === "POST") {
         update ? db.select().from(menuAddons).where(eq(menuAddons.menuItemId, id)) : [],
       ]);
       const selectedBeans = allBeans.filter((bean) => wantedBeans.has(bean.id));
+      const beanPrices = new Map<number, number | null>();
+      for (const bean of selectedBeans) {
+        const field = `bean_surcharge_${bean.id}`;
+        const submitted = form.get(field);
+        if (submitted === null) {
+          beanPrices.set(bean.id, oldBeans.find((link) => link.beanId === bean.id)?.surcharge ?? null);
+        } else if (submitted === "") {
+          beanPrices.set(bean.id, null);
+        } else {
+          if (typeof submitted !== "string" || !/^\d+$/.test(submitted)) {
+            return fail("Isi tambahan harga dengan bilangan bulat mulai dari 0.", { field });
+          }
+          const surcharge = BeanSurcharge.safeParse(submitted);
+          if (!surcharge.success) return fail(firstIssue(surcharge.error), { field });
+          beanPrices.set(bean.id, surcharge.data);
+        }
+      }
       const selectedAddons = allAddons.filter((addon) => wantedAddons.has(addon.id));
       const duplicate = newAddonConflict(
         {
@@ -151,7 +170,10 @@ if (Astro.request.method === "POST") {
       }
       // Semua relasi memakai ID menu yang baru saja ditambahkan dalam batch yang sama.
       const menuId = current?.id ?? sql<number>`(select max(id) from menu_items)`;
-      const beanIds = selectedBeans.map((bean) => bean.id);
+      const beanLinks = [...beanPrices].map(([beanId, surcharge]) => ({ menuItemId: menuId, beanId, surcharge }));
+      // Satu relasi memakai tiga parameter. Kelompokkan di bawah batas 100 parameter D1.
+      const beanInserts = Array.from({ length: Math.ceil(beanLinks.length / 33) }, (_, index) =>
+        db.insert(menuBeans).values(beanLinks.slice(index * 33, (index + 1) * 33)));
       const addonIds = selectedAddons.map((addon) => addon.id);
       const updates = current ? [
         db.delete(menuBeans).where(eq(menuBeans.menuItemId, current.id)),
@@ -160,7 +182,7 @@ if (Astro.request.method === "POST") {
       ] : [db.insert(menuItems).values(values)];
       if (!(await saveCatalog(db, revision, [
         ...updates,
-        ...(beanIds.length ? [db.insert(menuBeans).values(beanIds.map((beanId) => ({ menuItemId: menuId, beanId })))] : []),
+        ...beanInserts,
         ...(addonIds.length ? [db.insert(menuAddons).values(addonIds.map((addonId) => ({ menuItemId: menuId, addonId })))] : []),
       ], { value: stored?.raw }))) return reload(catalogChangedMessage);
       setFlash(Astro.cookies, { type: "success", message: `Menu "${values.name}" tersimpan.` });
@@ -279,9 +301,9 @@ const shared = sharedVariantsForAdmin(menu, storedShared.config);
 const visibleCount = menu.filter((item) => matchesMenuName(item.name, menuQuery)).length;
 const menusOfAddon = (addonId: number) => menu.filter((m) => addonLinks.some((l) => l.addonId === addonId && l.menuItemId === m.id));
 const addonsOfMenu = (menuId: number) => new Set(addonLinks.filter((l) => l.menuItemId === menuId).map((l) => l.addonId));
-const beansOf = (menuId: number) => new Set(links.filter((l) => l.menuItemId === menuId).map((l) => l.beanId));
+const beansOf = (menuId: number) => new Map(links.filter((l) => l.menuItemId === menuId).map((l) => [l.beanId, l.surcharge]));
 const menusOf = (beanId: number) => menu.filter((m) => links.some((l) => l.beanId === beanId && l.menuItemId === m.id));
-const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
+const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "Rp0");
 ---
 
 <Layout title="Menu & Add On" flash={flash}>
@@ -340,7 +362,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
 
   <section class="mb-6">
     <h2 class="text-lg font-semibold">Beans</h2>
-    <p class="mb-2 text-sm text-stone-500">Ketuk status untuk menandai habis. Beans yang habis tidak tampil di halaman pesan.</p>
+    <p class="mb-2 text-sm text-stone-500">Atur ketersediaan di sini. Untuk harga khusus, buka Ubah Menu → Beans.</p>
     <ul class="card divide-y divide-stone-100 overflow-hidden">
       {beanList.length === 0 && <li class="px-4 py-8 text-center text-stone-500">Belum ada beans. Tambahkan, lalu centang di menu yang memakainya.</li>}
       {
@@ -349,7 +371,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
             <button type="button" data-sheet-open={`bean-sheet-${b.id}`} class="flex min-w-0 flex-1 flex-col items-start px-4 py-3 text-left hover:bg-stone-50">
               <span class:list={["font-semibold", !b.isAvailable && "text-stone-500 line-through decoration-stone-300"]}>{b.name}</span>
               <span class="text-sm text-stone-500">
-                <span class:list={["tabular-nums", b.surcharge > 0 && "font-medium text-maroon-700"]}>{surchargeLabel(b.surcharge)}</span>
+                <span class:list={["tabular-nums", b.surcharge > 0 && "font-medium text-maroon-700"]}>Bawaan {surchargeLabel(b.surcharge)}</span>
                 {" · "}
                 {menusOf(b.id).length ? menusOf(b.id).map((m) => m.name).join(", ") : "belum dipakai di menu"}
               </span>
@@ -430,7 +452,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
       <ServingModeField required />
       <p class="text-xs text-stone-600">Setelah menu disimpan, buka Varian untuk mengatur Espresso, Sugar Level, Milk Option, dan Ice Level.</p>
       <VariantEditor />
-      <BeanPicker beans={beanList} picked={new Set()} />
+      <BeanPicker id="new-menu-beans" beans={beanList} picked={new Map()} />
       <AddonPicker addons={addonList} picked={new Set(addonList.filter((a) => a.isActive).map((a) => a.id))} />
       <div class="sticky bottom-0 -mx-4 border-t border-black/5 bg-white px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
         <button class="btn-primary w-full">Tambah Menu</button>
@@ -497,7 +519,7 @@ const surchargeLabel = (n: number) => (n > 0 ? `+${rupiah(n)}` : "standar");
               <input class="input" id={`m-desc-${m.id}`} name="description" value={m.description ?? ""} maxlength="200" />
             </div>
             <VariantEditor groups={withLocalOptionIds(m.options).filter((group) => !isServingGroup(group.name) && !isSharedSource(m, group, shared))} />
-            <BeanPicker beans={beanList} picked={beansOf(m.id)} />
+            <BeanPicker id={`menu-${m.id}-beans`} beans={beanList} picked={beansOf(m.id)} />
             <AddonPicker addons={addonList} picked={addonsOfMenu(m.id)} />
             <label class="flex items-center gap-2 text-sm">
               <input type="checkbox" name="is_active" checked={m.isActive} class="h-5 w-5 accent-maroon-700" /> Aktif dijual

@@ -307,7 +307,13 @@ const activeMenuItemsQuery = (db: Db) =>
 
 const menuBeansLinksQuery = (db: Db) =>
   db
-    .select({ menuItemId: menuBeans.menuItemId, beanId: beans.id, name: beans.name, surcharge: beans.surcharge, available: beans.isAvailable })
+    .select({
+      menuItemId: menuBeans.menuItemId,
+      beanId: beans.id,
+      name: beans.name,
+      surcharge: sql<number>`coalesce(${menuBeans.surcharge}, ${beans.surcharge})`,
+      available: beans.isAvailable,
+    })
     .from(menuBeans)
     .innerJoin(beans, eq(beans.id, menuBeans.beanId))
     .orderBy(asc(beans.sortOrder), asc(beans.name));
