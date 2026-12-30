@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 
 const {
   CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, DATABASE_ID: id,
@@ -71,12 +72,25 @@ const applied = await request("/query", { batch: [
 assert.ok(applied.length === 3 && applied.every(row => row.success));
 console.log("Katalog staging memakai satu Blueberry Waves untuk Dirty Latte dan upgrade Rp10.000 untuk Josjis.");
 
-const home = await fetch(base, { redirect: "manual", signal: AbortSignal.timeout(15000) });
-assert.equal(home.status, 200);
-const html = await home.text();
-const catalogTag = html.match(/<script\b[^>]*id="catalog"[^>]*>([\s\S]*?)<\/script>/);
-assert.ok(catalogTag);
-const catalog = JSON.parse(catalogTag[1]);
+async function freshCatalog() {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    if (attempt) await setTimeout(3000);
+    const url = new URL(base);
+    url.searchParams.set("uji-harga-beans", `${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.${attempt}`);
+    const home = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15000) });
+    if (home.status !== 200) continue;
+    const html = await home.text();
+    const tag = html.match(/<script\b[^>]*id="catalog"[^>]*>([\s\S]*?)<\/script>/);
+    if (!tag) continue;
+    const data = JSON.parse(tag[1]);
+    const dirtyGroup = data.menu.find(menu => menu.id === dirty.id)?.options.find(group => group.name === "Beans");
+    const josjisGroup = data.menu.find(menu => menu.id === josjis.id)?.options.find(group => group.name === "Beans");
+    if (dirtyGroup?.choices.length === 1 && dirtyGroup.choices[0] === name && !dirtyGroup.extra[name]
+      && josjisGroup?.extra[name] === 10000) return data;
+  }
+  throw new Error("Katalog pelanggan belum menampilkan harga Beans yang baru.");
+}
+const catalog = await freshCatalog();
 const date = Object.entries(catalog.pickup).find(([, slot]) => !slot.closed && (slot.remaining === null || slot.remaining >= 2))?.[0];
 assert.ok(date, "Perlu satu tanggal staging dengan kuota dua gelas.");
 
