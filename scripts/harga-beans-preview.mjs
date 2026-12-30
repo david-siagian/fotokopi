@@ -13,7 +13,10 @@ async function request(path = "", body) {
     signal: AbortSignal.timeout(20000),
   });
   const payload = await response.json();
-  if (!response.ok || !payload.success) throw new Error(`Permintaan D1 preview gagal (HTTP ${response.status}).`);
+  if (!response.ok || !payload.success) {
+    const failures = (payload.errors ?? []).map(({ code, message }) => `${code}: ${message}`);
+    throw new Error(`Permintaan D1 preview gagal (HTTP ${response.status}). ${failures.join("; ")}`);
+  }
   return payload.result;
 }
 const db = await request();
@@ -46,7 +49,7 @@ const duplicates = await select(`
 `, [...menus.map(menu => menu.id), "blueberry waves"]);
 assert.equal(duplicates.length, 0, "Blueberry Waves masih dipakai sebagai add-on aktif.");
 
-const applied = await request("/query", [
+const applied = await request("/query", { batch: [
   {
     sql: `INSERT INTO beans (name,surcharge,is_available,sort_order)
       SELECT 'Blueberry Waves', 0, 1, COALESCE((SELECT max(sort_order) FROM beans),0)+1
@@ -54,7 +57,7 @@ const applied = await request("/query", [
   },
   {
     sql: `INSERT INTO menu_beans (menu_item_id, bean_id, surcharge)
-      SELECT m.id, b.id, CASE m.id WHEN ? THEN ? ELSE ? END
+      SELECT m.id, b.id, CASE WHEN m.id=CAST(? AS integer) THEN CAST(? AS integer) ELSE CAST(? AS integer) END
       FROM menu_items m CROSS JOIN beans b
       WHERE m.id IN (?,?) AND lower(trim(b.name))='blueberry waves' AND b.is_available=1
       ON CONFLICT (menu_item_id, bean_id) DO UPDATE SET surcharge=excluded.surcharge`,
@@ -64,7 +67,7 @@ const applied = await request("/query", [
     sql: `INSERT INTO settings (key,value) VALUES ('menu_catalog_revision','1')
       ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS integer)+1 AS text)`,
   },
-]);
+] });
 assert.ok(applied.length === 3 && applied.every(row => row.success));
 const saved = await select(`
   SELECT m.name AS menu, m.price AS harga_dasar, b.name AS beans, mb.surcharge AS tambahan
