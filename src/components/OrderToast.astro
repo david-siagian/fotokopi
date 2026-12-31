@@ -37,6 +37,14 @@
   let current: { token: string; ready: boolean } | null = null;
   let timer = 0;
   let checking = false;
+  // Tautan "Aktifkan Notifikasi" di bagian bawah halaman: tetap tersedia walau toast sudah ditutup.
+  const links = document.querySelectorAll<HTMLButtonElement>("[data-notify-open]");
+  let linkToken = "";
+  function offerLink(token = "") {
+    linkToken = token;
+    links.forEach((l) => (l.closest<HTMLElement>("[data-notify-wrap]")!.hidden = !token));
+  }
+  links.forEach((l) => l.addEventListener("click", () => linkToken && show(linkToken, false)));
 
   function show(token: string, ready: boolean, items = "") {
     // Jangan menimpa pesan yang sedang dibaca untuk toast yang sama.
@@ -63,7 +71,10 @@
   async function check() {
     if (checking || document.hidden) return;
     const orders = buyerOrders();
-    if (!orders.length) return hide();
+    if (!orders.length) {
+      offerLink();
+      return hide();
+    }
     // Layar "Pesanan terkirim" sudah punya tombolnya sendiri; tunggu sampai ditutup.
     if (document.getElementById("success")) return schedule(2000);
     checking = true;
@@ -83,10 +94,14 @@
       // Baca ulang: pembeli bisa saja mengetuk "Nanti" selagi permintaan berjalan.
       const fresh = buyerOrders();
       const canAsk = pushSupported() && Notification.permission !== "denied";
-      const waiting = results.find((r) => r?.status === "waiting" && canAsk && fresh.some((o) => o.token === r.order.token && !o.on && !o.later));
+      const inactive = results.flatMap((r) => (r?.status === "waiting" && canAsk ? fresh.filter((o) => o.token === r.order.token && !o.on) : []));
+      const waiting = inactive.find((o) => !o.later);
+      const complete = results.every((r) => r !== null);
+      if (inactive.length || complete) offerLink(inactive.at(-1)?.token);
       if (ready) show(ready.order.token, true, ready.items);
-      else if (waiting) show(waiting.order.token, false);
-      else if (results.every((r) => r !== null)) hide();
+      else if (waiting) show(waiting.token, false);
+      // Toast yang dibuka lewat tautan bawah dibiarkan selama pesanannya masih bisa diaktifkan.
+      else if (complete && !inactive.some((o) => o.token === current?.token)) hide();
     } finally {
       checking = false;
       if (buyerOrders().length) schedule(30_000);
@@ -97,6 +112,7 @@
     ok.disabled = true;
     try {
       if (await subscribeOrder(token)) {
+        offerLink();
         title.textContent = "Notifikasi aktif";
         text.textContent = "Siap, kamu akan diberi tahu begitu kopimu jadi.";
         ok.hidden = later.hidden = true;
@@ -104,6 +120,7 @@
       } else {
         text.textContent = "Notifikasi diblokir. Izinkan notifikasi untuk situs ini di pengaturan browser.";
         updateOrder(token, { later: true });
+        offerLink();
         ok.hidden = true;
         later.textContent = "Tutup";
       }
