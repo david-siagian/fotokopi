@@ -494,7 +494,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 
   {
     flash?.type === "success" && (
-      <div id="success" class="fixed inset-0 z-50 flex overflow-y-auto overscroll-contain bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
+      <div id="success" data-token={flash.notifyToken} class="fixed inset-0 z-50 flex overflow-y-auto overscroll-contain bg-paper px-6 py-10 text-center transition duration-300" style="animation: fade-in .3s ease-out">
         <div class="m-auto flex w-full flex-col items-center">
         <svg viewBox="0 0 52 52" class="pop size-20 text-emerald-600" fill="none" aria-hidden="true">
           <circle cx="26" cy="26" r="25" fill="currentColor" opacity="0.12" />
@@ -514,13 +514,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
             <p id="pay-hint" class="text-sm text-stone-600" hidden>Kalau gambarnya tidak muncul di galeri atau unduhan, screenshot layar ini saja.</p>
             <button type="button" id="qris-open" class="min-h-11 cursor-pointer rounded-lg px-2 text-sm font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-800 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none">QR tidak terbaca? Pakai QRIS biasa</button>
           </section>
-        )}
-        {flash.notifyToken && (
-          <div id="ready-notify" data-token={flash.notifyToken} class="rise mt-6 w-full max-w-sm" style="--d:360ms">
-            <p id="ready-notify-cta" class="mb-2 text-sm font-medium text-stone-600" hidden>Mau dikabari saat kopimu siap?</p>
-            <button type="button" id="ready-notify-btn" class="btn-secondary h-12 w-full rounded-full text-base md:text-base" hidden>Beri tahu saya</button>
-            <p id="ready-notify-note" class="text-sm text-stone-600" role="status" hidden></p>
-          </div>
         )}
         <div class="rise mt-6 flex w-full max-w-sm flex-col gap-3" style="--d:380ms">
           {!payQr && <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>}
@@ -592,7 +585,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 <script>
   import { alignOptionChoices, applicableChoices, BEANS_GROUP, isSoldOut, optionApplies, optionError, optionExtra, startingPrice } from "../lib/menuOptions";
   import { orderCapacityMessage } from "../lib/orderHours";
-  import { pushSupported, rememberOrder, subscribeOrder } from "../lib/buyerOrders";
 
   import type { MenuOptionGroup as Opt } from "../db/schema";
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
@@ -1214,7 +1206,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       success.style.opacity = "0";
       setTimeout(() => success.remove(), 300);
     };
-    setupReadyNotify();
     success.querySelectorAll("[data-success-close]").forEach((b) => b.addEventListener("click", closeSuccess));
     // Simpan QR sebagai PNG (dengan nominal di bawahnya) supaya bisa dibayar lewat galeri dari HP yang sama.
     // PNG dibuat saat layar tampil, jadi saat diketuk unduh langsung jalan selagi gestur ketuk masih berlaku.
@@ -1271,49 +1262,6 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       if (qrisSheet?.open) qrisSheet.close();
       closeSuccess();
     });
-  }
-
-  // Notifikasi "pesanan siap" di HP pembeli (Web Push), terikat ke token pesanan yang baru terkirim.
-  function setupReadyNotify() {
-    const box = document.getElementById("ready-notify");
-    if (!box) return;
-    const token = box.dataset.token!;
-    rememberOrder(token);
-    const btn = $<HTMLButtonElement>("ready-notify-btn");
-    const note = $("ready-notify-note");
-    const cta = $("ready-notify-cta");
-    const say = (text: string) => {
-      note.textContent = text;
-      note.hidden = false;
-    };
-    if (!pushSupported()) {
-      // iPhone/iPad hanya mendukung push bila situs dipasang di Layar Utama.
-      if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
-        say("Mau diberi tahu saat kopi siap? Di iPhone, pasang dulu lewat Safari (Bagikan → Tambah ke Layar Utama), lalu pesan dari ikon itu.");
-      }
-      return;
-    }
-    const enable = async () => {
-      btn.disabled = true;
-      try {
-        if (!(await subscribeOrder(token))) {
-          say("Notifikasi diblokir. Izinkan notifikasi untuk situs ini di pengaturan browser, lalu coba lagi.");
-          return;
-        }
-        btn.hidden = true;
-        cta.hidden = true;
-        say("Siap, kamu akan diberi tahu begitu kopimu jadi.");
-      } catch {
-        say("Gagal mengaktifkan notifikasi. Coba lagi.");
-      } finally {
-        btn.disabled = false;
-      }
-    };
-    btn.addEventListener("click", enable);
-    btn.hidden = false;
-    cta.hidden = false;
-    // Sudah pernah diizinkan: langsung aktif tanpa perlu diketuk lagi.
-    if (Notification.permission === "granted") void enable();
   }
 
   const toast = document.getElementById("toast");

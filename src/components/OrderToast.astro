@@ -1,13 +1,13 @@
 ---
-// Toast pesanan untuk pembeli: ajakan mengaktifkan notifikasi selama kopinya belum siap,
-// dan kabar "sudah siap" saat halaman dibuka. Didahulukan daripada ajakan pasang aplikasi.
+// Toast pesanan untuk pembeli: ajakan mengaktifkan notifikasi (di layar "Pesanan terkirim" dan selama
+// kopinya belum siap), serta kabar "sudah siap" saat halaman dibuka. Didahulukan daripada ajakan pasang aplikasi.
 ---
 
 <div
   id="order-toast"
   role="region"
   aria-label="Pesananmu"
-  class="pop fixed inset-x-4 top-[calc(4.5rem+env(safe-area-inset-top))] z-40 mx-auto max-w-md rounded-2xl bg-white p-4 text-sm text-stone-900 shadow-xl ring-1 ring-black/10"
+  class="pop fixed inset-x-4 top-[calc(4.5rem+env(safe-area-inset-top))] z-60 mx-auto max-w-md rounded-2xl bg-white p-4 text-sm text-stone-900 shadow-xl ring-1 ring-black/10"
   hidden
 >
   <p data-title class="font-semibold"></p>
@@ -25,7 +25,7 @@
 </style>
 
 <script>
-  import { buyerOrders, forgetOrder, pushSupported, subscribeOrder, updateOrder } from "../lib/buyerOrders";
+  import { buyerOrders, forgetOrder, pushSupported, rememberOrder, subscribeOrder, updateOrder } from "../lib/buyerOrders";
 
   type Status = { status: "waiting" | "ready" | "gone"; items?: string };
 
@@ -93,18 +93,7 @@
     }
   }
 
-  later.addEventListener("click", () => {
-    if (current) updateOrder(current.token, { later: true });
-    hide();
-  });
-  ok.addEventListener("click", async () => {
-    if (!current) return;
-    const { token, ready } = current;
-    if (ready) {
-      forgetOrder(token);
-      hide();
-      return schedule(500);
-    }
+  async function enable(token: string) {
     ok.disabled = true;
     try {
       if (await subscribeOrder(token)) {
@@ -123,8 +112,45 @@
     } finally {
       ok.disabled = false;
     }
+  }
+
+  // Layar "Pesanan terkirim": ajak segera setelah pesanan masuk.
+  function offerOnSuccess(token: string) {
+    if (pushSupported()) {
+      if (Notification.permission === "denied") return;
+      show(token, false);
+      // Sudah pernah diizinkan: langsung aktif tanpa perlu diketuk.
+      if (Notification.permission === "granted") void enable(token);
+    } else if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+      // iPhone/iPad hanya mendukung push bila situs dipasang di Layar Utama.
+      show(token, false);
+      text.textContent = "Di iPhone, pasang dulu lewat Safari (Bagikan → Tambah ke Layar Utama), lalu pesan dari ikon itu.";
+      ok.hidden = true;
+      later.textContent = "Tutup";
+    }
+  }
+
+  later.addEventListener("click", () => {
+    // "Nanti" di layar sukses belum final: diajak sekali lagi setelah layar itu ditutup.
+    if (current && !document.getElementById("success")) updateOrder(current.token, { later: true });
+    hide();
+  });
+  ok.addEventListener("click", async () => {
+    if (!current) return;
+    const { token, ready } = current;
+    if (ready) {
+      forgetOrder(token);
+      hide();
+      return schedule(500);
+    }
+    await enable(token);
   });
 
   document.addEventListener("visibilitychange", () => !document.hidden && schedule(300));
+  const token = document.getElementById("success")?.dataset.token;
+  if (token) {
+    rememberOrder(token);
+    setTimeout(() => offerOnSuccess(token), 500);
+  }
   schedule(1200);
 </script>
