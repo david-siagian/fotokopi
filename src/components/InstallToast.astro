@@ -51,6 +51,9 @@
   }
 
   let timer = 0;
+  // Tautan "Pasang Aplikasi" di halaman: tetap tersedia walau toast sudah ditunda.
+  const links = document.querySelectorAll<HTMLButtonElement>("[data-install-open]");
+  const showLinks = (show: boolean) => links.forEach((l) => (l.closest<HTMLElement>("[data-install-wrap]")!.hidden = !show));
   function offer() {
     if (installed || snoozed()) return;
     clearTimeout(timer);
@@ -68,10 +71,18 @@
   if (ios && /Safari/.test(ua) && !/FBAN|FBAV|Instagram|Line\//.test(ua)) {
     box.querySelector("[data-install-text]")!.textContent = "Ketuk tombol Bagikan di browser, lalu pilih “Tambah ke Layar Utama”.";
     offer();
+    if (!installed) showLinks(true);
+    links.forEach((l) =>
+      l.addEventListener("click", () => {
+        clearTimeout(timer);
+        box.hidden = false;
+      }),
+    );
   } else {
     const ready = () => {
       if (!w.installPrompt) return;
       installBtn.hidden = false;
+      if (!installed) showLinks(true);
       offer();
     };
     addEventListener("installready", ready);
@@ -79,16 +90,22 @@
   }
 
   box.querySelector("[data-install-later]")!.addEventListener("click", dismiss);
-  installBtn.addEventListener("click", async () => {
+  async function install() {
     const event = w.installPrompt;
     if (!event) return;
     w.installPrompt = undefined; // hanya bisa dipakai sekali
+    clearTimeout(timer);
     box.hidden = true;
+    showLinks(false);
     await event.prompt();
     if ((await event.userChoice).outcome === "dismissed") dismiss();
-  });
+  }
+  installBtn.addEventListener("click", install);
+  // Di iPhone/iPad tidak ada dialog pasang (install() tidak berbuat apa-apa); petunjuknya lewat toast di atas.
+  links.forEach((l) => l.addEventListener("click", install));
   addEventListener("appinstalled", () => {
     clearTimeout(timer);
     box.hidden = true;
+    showLinks(false);
   });
 </script>

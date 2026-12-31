@@ -357,6 +357,13 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         );
       })
     }
+    {/* Ditampilkan oleh InstallToast hanya bila perangkat bisa memasang aplikasinya. */}
+    <p data-install-wrap hidden class="mt-6 text-center text-xs text-stone-500">
+      Tambahkan ke layar utama?
+      <button type="button" data-install-open class="min-h-11 cursor-pointer rounded-full px-1 font-semibold text-maroon-700 underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none">
+        Pasang Aplikasi
+      </button>
+    </p>
   </main>
 
   <!-- Keranjang mengambang -->
