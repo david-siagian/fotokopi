@@ -95,13 +95,14 @@ export async function handleOrderForm(db: Db, form: FormData, now = new Date()):
   }
 
   // Tulis seluruh item, add-on, dan pengecekan kuota dalam 1 batch (1 transaksi SQLite atomik).
+  const notifyToken = crypto.randomUUID();
   const stmts: ReturnType<Db["$client"]["prepare"]>[] = [];
   for (const l of lines) {
     stmts.push(
       db.$client
         .prepare(
-          `INSERT INTO sales (buyer_name, menu_item_id, item_name, variant, item_price, option_extra, option_price_details, qty, notes, sale_date, source)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'order')`,
+          `INSERT INTO sales (buyer_name, menu_item_id, item_name, variant, item_price, option_extra, option_price_details, qty, notes, sale_date, source, notify_token)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'order', ?)`,
         )
         .bind(
           parsed.data.buyerName,
@@ -114,6 +115,7 @@ export async function handleOrderForm(db: Db, form: FormData, now = new Date()):
           l.qty,
           parsed.data.notes ?? null,
           saleDate,
+          notifyToken,
         ),
     );
     if (l.addons.length) {
@@ -161,5 +163,5 @@ export async function handleOrderForm(db: Db, form: FormData, now = new Date()):
   const summary = lines.map(
     (l) => `${l.qty}× ${l.item.name}${l.variant ? ` (${l.variant})` : ""}${l.addons.length ? ` + ${l.addons.map((a) => a.name).join(", ")}` : ""}`,
   );
-  return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.`, amount, lines: summary };
+  return { type: "success", message: `Terima kasih, ${parsed.data.buyerName}! Pesananmu sudah kami terima.`, amount, notifyToken, lines: summary };
 }

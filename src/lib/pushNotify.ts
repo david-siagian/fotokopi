@@ -4,7 +4,7 @@ import { pushSubscriptions, settings } from "../db/schema";
 import { generateVapidKeys, sendPush, type VapidKeys } from "./webpush";
 
 const KEY = "vapid_keys";
-const SUBJECT = "mailto:admin@fotokopi.party";
+export const VAPID_SUBJECT = "mailto:admin@fotokopi.party";
 
 /** Kunci VAPID dibuat sekali saat pertama dipakai dan disimpan di tabel settings (tanpa secret tambahan). */
 export async function getVapidKeys(db: Db): Promise<VapidKeys> {
@@ -27,7 +27,7 @@ export async function notifyAdmins(db: Db, message: { title: string; body: strin
   await Promise.allSettled(
     subs.map(async (s) => {
       try {
-        const r = await sendPush(s, { ...message, url: message.url ?? "/dashboard/pesanan" }, keys, SUBJECT);
+        const r = await sendPush(s, { ...message, url: message.url ?? "/dashboard/pesanan" }, keys, VAPID_SUBJECT);
         if (r.gone) dead.push(s.id);
       } catch (e) {
         console.error("push", e);

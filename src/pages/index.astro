@@ -513,6 +513,12 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         )}
         <ul id="success-lines" class="rise mt-6 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
         {!payQr && <p id="success-total" class="rise mt-6 text-lg font-semibold tabular-nums empty:hidden" style="--d:340ms"></p>}
+        {flash.notifyToken && (
+          <div id="ready-notify" data-token={flash.notifyToken} class="rise mt-6 w-full max-w-sm" style="--d:360ms">
+            <button type="button" id="ready-notify-btn" class="btn-secondary h-12 w-full rounded-full text-base md:text-base" hidden>Beri tahu saya kalau sudah siap</button>
+            <p id="ready-notify-note" class="text-sm text-stone-600" role="status" hidden></p>
+          </div>
+        )}
         <div class="rise mt-6 flex w-full max-w-sm flex-col gap-3" style="--d:380ms">
           {payQr ? (
             <button type="button" id="pay-save" data-amount={payAmount} class="btn-primary h-12 w-full rounded-full text-base md:text-base">Simpan QR</button>
@@ -1209,6 +1215,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       success.style.opacity = "0";
       setTimeout(() => success.remove(), 300);
     };
+    setupReadyNotify();
     success.querySelectorAll("[data-success-close]").forEach((b) => b.addEventListener("click", closeSuccess));
     // Simpan QR sebagai PNG (dengan nominal di bawahnya) supaya bisa dibayar lewat galeri dari HP yang sama.
     // PNG dibuat saat layar tampil, jadi saat diketuk unduh langsung jalan selagi gestur ketuk masih berlaku.
@@ -1265,6 +1272,62 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       if (qrisSheet?.open) qrisSheet.close();
       closeSuccess();
     });
+  }
+
+  // Notifikasi "pesanan siap" di HP pembeli (Web Push), terikat ke token pesanan yang baru terkirim.
+  function setupReadyNotify() {
+    const box = document.getElementById("ready-notify");
+    if (!box) return;
+    const btn = $<HTMLButtonElement>("ready-notify-btn");
+    const note = $("ready-notify-note");
+    const say = (text: string) => {
+      note.textContent = text;
+      note.hidden = false;
+    };
+    if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
+      // iPhone/iPad hanya mendukung push bila situs dipasang di Layar Utama.
+      if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+        say("Mau diberi tahu saat kopi siap? Di iPhone, pasang dulu lewat Safari (Bagikan → Tambah ke Layar Utama), lalu pesan dari ikon itu.");
+      }
+      return;
+    }
+    const subscribe = async () => {
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const { publicKey } = (await (await fetch("/notifikasi")).json()) as { publicKey: string };
+        const key = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      }
+      const res = await fetch("/notifikasi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: box.dataset.token, ...sub.toJSON() }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+    };
+    const enable = async () => {
+      btn.disabled = true;
+      try {
+        const perm = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+        if (perm !== "granted") {
+          say("Notifikasi diblokir. Izinkan notifikasi untuk situs ini di pengaturan browser, lalu coba lagi.");
+          return;
+        }
+        await subscribe();
+        btn.hidden = true;
+        say("Siap, kamu akan diberi tahu begitu kopimu jadi.");
+      } catch {
+        say("Gagal mengaktifkan notifikasi. Coba lagi.");
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    btn.addEventListener("click", enable);
+    btn.hidden = false;
+    // Sudah pernah diizinkan: langsung aktif tanpa perlu diketuk lagi.
+    if (Notification.permission === "granted") void enable();
   }
 
   const toast = document.getElementById("toast");

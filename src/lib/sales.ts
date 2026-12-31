@@ -6,6 +6,7 @@ import type { Flash } from "./flash";
 import type { FieldRef } from "./formErrors.ts";
 import { readSaleForm } from "./saleForm";
 import { getMenuAddonMap, withBeans } from "../db/queries";
+import { notifyReadyBuyers } from "./buyerNotify";
 import { applicableChoices, editedSaleVariant, hasSubmittedOptionFields, newSalePrice, optionErrorAt, repriceEdit, savedVariantChoices, type SalePrice } from "./menuOptions";
 
 /**
@@ -135,6 +136,7 @@ export async function editSale(db: Db, form: FormData): Promise<SaleResult> {
   if (add.length) {
     await db.insert(saleAddons).values(add.map((a) => ({ saleId: id, addonId: a.id, addonName: a.name, addonPrice: a.price })));
   }
+  if (input.ready) notifyReadyBuyers(db, [id]);
   return { flash: { type: "success", message: `Penjualan ${input.buyerName} diperbarui.` }, redirectDate };
 }
 
@@ -147,5 +149,6 @@ export async function cancelSale(db: Db, form: FormData): Promise<SaleResult> {
     .where(and(eq(sales.id, id), isNull(sales.cancelledAt)))
     .returning({ buyerName: sales.buyerName, itemName: sales.itemName });
   if (!row) return { flash: null };
+  notifyReadyBuyers(db, [id]);
   return { flash: { type: "success", message: `${row.itemName} milik ${row.buyerName} dibatalkan. Pulihkan lewat Pesanan → Batal.` } };
 }

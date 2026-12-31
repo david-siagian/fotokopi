@@ -9,7 +9,7 @@ Dibangun dengan **Astro 7 (SSR) + TypeScript**, berjalan di **Cloudflare Workers
 
 | Halaman | Isi |
 |---|---|
-| `/` | Pemesanan kopi oleh pembeli: tab **Hari ini** / **Besok**, pilih menu, varian (mis. Hot/Iced, beans), add on, jumlah, dan catatan. Menu dan beans yang habis ditandai. Harga awal dan tambahan harga beans tampil otomatis. Pemesanan mengikuti jam buka-tutup, batas jam pesan, dan limit cup per hari dari Pengaturan. Setelah pesanan berhasil, layar sukses menampilkan **QRIS bernominal** sesuai total pesanan. Tombol Admin di header menuju login. |
+| `/` | Pemesanan kopi oleh pembeli: tab **Hari ini** / **Besok**, pilih menu, varian (mis. Hot/Iced, beans), add on, jumlah, dan catatan. Menu dan beans yang habis ditandai. Harga awal dan tambahan harga beans tampil otomatis. Pemesanan mengikuti jam buka-tutup, batas jam pesan, dan limit cup per hari dari Pengaturan. Setelah pesanan berhasil, layar sukses menampilkan **QRIS bernominal** sesuai total pesanan dan tombol **notifikasi saat pesanan siap** (Web Push; di iPhone harus dipasang ke Layar Utama). Tombol Admin di header menuju login. |
 | `/login`, `/daftar` | Masuk admin. `/daftar` hanya aktif selama belum ada akun. |
 
 ### Dashboard admin (wajib login)
@@ -121,7 +121,8 @@ npm run deploy           # produksi (fotokopi-db)
 src/
   db/schema.ts        skema tabel (Drizzle): users, sessions, menu_items, addons, beans,
                       menu_addons, menu_beans, recipe_items, trial_recipes, trial_items,
-                      sales, sale_addons, capital_expenses, settings
+                      sales, sale_addons, capital_expenses, settings,
+                      push_subscriptions, order_push_subscriptions
   db/queries.ts       query penjualan, pesanan, distribusi, modal, rekap, pengaturan
   db/client.ts        koneksi D1
   lib/                auth (PBKDF2, sesi), orders (pesanan publik), sales, orderHours (jam buka-tutup),
@@ -131,7 +132,7 @@ src/
                       StatusConfirm, CancelButton, StatCard, dan komponen per halaman
   middleware.ts       proteksi /dashboard
   pages/              index (pesan), login, daftar, dashboard/{pesanan,index,modal,rekap,menu,resep,pengaturan}
-migrations/           SQL migrasi D1 (0000–0014)
+migrations/           SQL migrasi D1 (0000–0024)
 scripts/              create-user.mjs, table-order.mjs (urutan impor tabel untuk staging)
 tests/                prepareOrders.test.mjs
 docs/superpowers/     spesifikasi dan rencana fitur
