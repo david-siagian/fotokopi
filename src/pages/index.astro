@@ -592,6 +592,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
 <script>
   import { alignOptionChoices, applicableChoices, BEANS_GROUP, isSoldOut, optionApplies, optionError, optionExtra, startingPrice } from "../lib/menuOptions";
   import { orderCapacityMessage } from "../lib/orderHours";
+  import { pushSupported, rememberOrder, subscribeOrder } from "../lib/buyerOrders";
 
   import type { MenuOptionGroup as Opt } from "../db/schema";
   type Item = { photo: string | null; id: number; name: string; description: string | null; price: number; options: Opt[]; addonIds: number[] };
@@ -1276,6 +1277,8 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
   function setupReadyNotify() {
     const box = document.getElementById("ready-notify");
     if (!box) return;
+    const token = box.dataset.token!;
+    rememberOrder(token);
     const btn = $<HTMLButtonElement>("ready-notify-btn");
     const note = $("ready-notify-note");
     const cta = $("ready-notify-cta");
@@ -1283,38 +1286,20 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
       note.textContent = text;
       note.hidden = false;
     };
-    if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
+    if (!pushSupported()) {
       // iPhone/iPad hanya mendukung push bila situs dipasang di Layar Utama.
       if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
         say("Mau diberi tahu saat kopi siap? Di iPhone, pasang dulu lewat Safari (Bagikan → Tambah ke Layar Utama), lalu pesan dari ikon itu.");
       }
       return;
     }
-    const subscribe = async () => {
-      const reg = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        const { publicKey } = (await (await fetch("/notifikasi")).json()) as { publicKey: string };
-        const key = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      }
-      const res = await fetch("/notifikasi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: box.dataset.token, ...sub.toJSON() }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-    };
     const enable = async () => {
       btn.disabled = true;
       try {
-        const perm = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
-        if (perm !== "granted") {
+        if (!(await subscribeOrder(token))) {
           say("Notifikasi diblokir. Izinkan notifikasi untuk situs ini di pengaturan browser, lalu coba lagi.");
           return;
         }
-        await subscribe();
         btn.hidden = true;
         cta.hidden = true;
         say("Siap, kamu akan diberi tahu begitu kopimu jadi.");

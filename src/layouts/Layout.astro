@@ -10,6 +10,7 @@ import Sheet from "../components/Sheet.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
 import OrderNotify from "../components/OrderNotify.astro";
 import InstallToast from "../components/InstallToast.astro";
+import OrderToast from "../components/OrderToast.astro";
 
 interface Props {
   title: string;
@@ -230,6 +231,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       <slot />
     </main>
     <InstallToast />
+    <OrderToast />
     {!bare && <SelectEnhance />}
     {!bare && <RupiahInput />}
     <script>
