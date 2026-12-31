@@ -502,31 +502,29 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         </svg>
         <h1 class="rise mt-6 text-2xl font-semibold tracking-tight" style="--d:200ms">Pesanan terkirim</h1>
         <p class="rise mt-2 max-w-xs text-stone-500" style="--d:260ms">{flash.message}</p>
+        <ul id="success-lines" class="rise mt-8 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:300ms" />
+        {!payQr && <p id="success-total" class="rise mt-6 text-lg font-semibold tabular-nums empty:hidden" style="--d:320ms"></p>}
         {payQr && (
-          <section class="rise mt-8 w-full max-w-sm rounded-3xl bg-white px-5 pt-5 pb-4" style="--d:300ms" aria-labelledby="pay-title">
+          <section class="rise mt-6 w-full max-w-sm rounded-3xl bg-white px-5 pt-5 pb-4" style="--d:340ms" aria-labelledby="pay-title">
             <p id="pay-title" class="text-sm font-medium text-stone-600">Scan untuk bayar</p>
             <p class="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{rupiah(payAmount!)}</p>
             <div id="pay-qr" class="mx-auto mt-3 w-full max-w-64" set:html={payQr} />
             <p class="mt-2 text-sm text-stone-600">Nominal sudah terisi saat di-scan, tinggal konfirmasi di aplikasimu.</p>
-            <button type="button" id="qris-open" class="mt-1 min-h-11 cursor-pointer rounded-lg px-2 text-sm font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-800 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none">QR tidak terbaca? Pakai QRIS biasa</button>
+            <button type="button" id="pay-save" data-amount={payAmount} class="mx-auto mt-2 block min-h-11 cursor-pointer rounded-lg px-3 text-lg font-semibold text-maroon-700 underline underline-offset-4 hover:text-maroon-800 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none">Simpan QR</button>
+            <p id="pay-hint" class="text-sm text-stone-600" hidden>Kalau gambarnya tidak muncul di galeri atau unduhan, screenshot layar ini saja.</p>
+            <button type="button" id="qris-open" class="min-h-11 cursor-pointer rounded-lg px-2 text-sm font-medium text-maroon-700 underline underline-offset-2 hover:text-maroon-800 focus-visible:ring-2 focus-visible:ring-maroon-200 focus-visible:outline-none">QR tidak terbaca? Pakai QRIS biasa</button>
           </section>
         )}
-        <ul id="success-lines" class="rise mt-6 w-full max-w-sm space-y-2 text-left text-sm empty:hidden" style="--d:320ms" />
-        {!payQr && <p id="success-total" class="rise mt-6 text-lg font-semibold tabular-nums empty:hidden" style="--d:340ms"></p>}
         {flash.notifyToken && (
           <div id="ready-notify" data-token={flash.notifyToken} class="rise mt-6 w-full max-w-sm" style="--d:360ms">
-            <button type="button" id="ready-notify-btn" class="btn-secondary h-12 w-full rounded-full text-base md:text-base" hidden>Beri tahu saya kalau sudah siap</button>
+            <p id="ready-notify-cta" class="mb-2 text-sm font-medium text-stone-600" hidden>Mau dikabari saat kopimu siap?</p>
+            <button type="button" id="ready-notify-btn" class="btn-secondary h-12 w-full rounded-full text-base md:text-base" hidden>Beri tahu saya</button>
             <p id="ready-notify-note" class="text-sm text-stone-600" role="status" hidden></p>
           </div>
         )}
         <div class="rise mt-6 flex w-full max-w-sm flex-col gap-3" style="--d:380ms">
-          {payQr ? (
-            <button type="button" id="pay-save" data-amount={payAmount} class="btn-primary h-12 w-full rounded-full text-base md:text-base">Simpan QR</button>
-          ) : (
-            <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>
-          )}
+          {!payQr && <button type="button" id="qris-open" class="btn-primary h-12 w-full rounded-full text-base md:text-base">Lihat QRIS</button>}
           <button type="button" data-success-close class="btn-secondary h-12 w-full rounded-full text-base md:text-base">Selesai</button>
-          {payQr && <p id="pay-hint" class="text-sm text-stone-600" hidden>Kalau gambarnya tidak muncul di galeri atau unduhan, screenshot layar ini saja.</p>}
         </div>
 
         </div>
@@ -1280,6 +1278,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     if (!box) return;
     const btn = $<HTMLButtonElement>("ready-notify-btn");
     const note = $("ready-notify-note");
+    const cta = $("ready-notify-cta");
     const say = (text: string) => {
       note.textContent = text;
       note.hidden = false;
@@ -1317,6 +1316,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
         }
         await subscribe();
         btn.hidden = true;
+        cta.hidden = true;
         say("Siap, kamu akan diberi tahu begitu kopimu jadi.");
       } catch {
         say("Gagal mengaktifkan notifikasi. Coba lagi.");
@@ -1326,6 +1326,7 @@ const closeIcon = "M6 6l12 12M18 6L6 18";
     };
     btn.addEventListener("click", enable);
     btn.hidden = false;
+    cta.hidden = false;
     // Sudah pernah diizinkan: langsung aktif tanpa perlu diketuk lagi.
     if (Notification.permission === "granted") void enable();
   }
