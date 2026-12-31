@@ -9,6 +9,7 @@ import RupiahInput from "../components/RupiahInput.astro";
 import Sheet from "../components/Sheet.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
 import OrderNotify from "../components/OrderNotify.astro";
+import InstallToast from "../components/InstallToast.astro";
 
 interface Props {
   title: string;
@@ -58,6 +59,16 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
     <link rel="icon" href="/favicon-64.png" type="image/png" sizes="64x64" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Fotokopi" />
+    <script is:inline>
+      // Bisa terpicu sebelum skrip komponen InstallToast dimuat, jadi ditangkap sedini mungkin.
+      addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        window.installPrompt = e;
+        dispatchEvent(new Event("installready"));
+      });
+    </script>
     <title>{title} · Fotokopi</title>
     <meta name="description" content={ogDesc} />
     <meta property="og:type" content="website" />
@@ -218,6 +229,7 @@ const isActive = (href: string) => (href === "/dashboard" ? path === href || pat
       }
       <slot />
     </main>
+    <InstallToast />
     {!bare && <SelectEnhance />}
     {!bare && <RupiahInput />}
     <script>
