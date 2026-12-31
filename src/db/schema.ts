@@ -169,9 +169,11 @@ export const sales = sqliteTable(
     optionPriceDetails: text("option_price_details", { mode: "json" }).$type<OptionPriceDetail[]>(),
     /** Waktu pesanan dibatalkan; null = aktif. Pesanan batal tidak dihitung di mana pun. */
     cancelledAt: integer("cancelled_at", { mode: "timestamp" }),
+    /** Token rahasia per pesanan publik, dipakai pembeli untuk berlangganan notifikasi "siap". */
+    notifyToken: text("notify_token"),
     createdAt: createdAt(),
   },
-  (t) => [index("sales_sale_date_idx").on(t.saleDate)],
+  (t) => [index("sales_sale_date_idx").on(t.saleDate), index("sales_notify_token_idx").on(t.notifyToken)],
 );
 
 export const saleAddons = sqliteTable(
@@ -228,4 +230,18 @@ export const pushSubscriptions = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("push_subscriptions_endpoint_idx").on(t.endpoint)],
+);
+
+/** Langganan push pembeli, terikat ke satu pesanan lewat `sales.notify_token`. Dihapus setelah terkirim. */
+export const orderPushSubscriptions = sqliteTable(
+  "order_push_subscriptions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    token: text("token").notNull(),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("order_push_token_endpoint_idx").on(t.token, t.endpoint)],
 );

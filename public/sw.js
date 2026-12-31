@@ -1,5 +1,5 @@
-// Service worker: halaman "sedang offline" untuk seluruh aplikasi, dan notifikasi push pesanan baru
-// di perangkat admin (juga saat dasbor ditutup). Halaman tidak disimpan di cache supaya menu, harga,
+// Service worker: halaman "sedang offline" untuk seluruh aplikasi, dan notifikasi push: pesanan baru
+// di perangkat admin dan pesanan siap di perangkat pembeli (juga saat aplikasi ditutup). Halaman tidak disimpan di cache supaya menu, harga,
 // dan data dasbor selalu yang terbaru.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
@@ -42,7 +42,7 @@ self.addEventListener("push", (e) => {
       body: d.body || "",
       icon: "/icon-192.png",
       badge: "/favicon-64.png",
-      tag: "pesanan-baru",
+      tag: d.tag || "pesanan-baru",
       renotify: true,
       data: { url: d.url || "/dashboard/pesanan" },
     }),
