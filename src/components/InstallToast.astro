@@ -1,7 +1,7 @@
 ---
 // Ajakan memasang aplikasi (PWA). Chrome/Edge/Android: tombol "Pasang" memanggil dialog pasang browser.
 // iPhone/iPad tidak menyediakan dialog itu, jadi yang tampil petunjuk "Tambah ke Layar Utama".
-// Tidak muncul bila sudah dibuka sebagai aplikasi; "Nanti" menundanya 14 hari.
+// Tidak muncul bila sudah dibuka sebagai aplikasi; "Nanti" menundanya 30 hari.
 ---
 
 <div
@@ -31,7 +31,7 @@
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
   const KEY = "install-later";
-  const SNOOZE = 14 * 24 * 60 * 60 * 1000;
+  const SNOOZE = 30 * 24 * 60 * 60 * 1000;
   const box = document.getElementById("install-toast")!;
   const installBtn = box.querySelector<HTMLButtonElement>("[data-install-now]")!;
   const installed = matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
