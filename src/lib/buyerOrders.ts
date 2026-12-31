@@ -7,8 +7,6 @@ export type BuyerOrder = {
   at: number;
   /** Notifikasi sudah aktif untuk pesanan ini. */
   on?: boolean;
-  /** Pembeli memilih "Nanti": jangan diajak lagi untuk pesanan ini. */
-  later?: boolean;
 };
 
 const KEY = "fk_buyer_orders";

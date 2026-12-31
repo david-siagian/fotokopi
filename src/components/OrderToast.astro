@@ -1,6 +1,6 @@
 ---
-// Toast pesanan untuk pembeli: ajakan mengaktifkan notifikasi (di layar "Pesanan terkirim" dan selama
-// kopinya belum siap), serta kabar "sudah siap" saat halaman dibuka. Didahulukan daripada ajakan pasang aplikasi.
+// Toast pesanan untuk pembeli: ajakan mengaktifkan notifikasi (hanya di layar "Pesanan terkirim" atau lewat
+// tautan di bawah halaman), serta kabar "sudah siap" saat halaman dibuka. Didahulukan daripada ajakan pasang aplikasi.
 ---
 
 <div
@@ -22,10 +22,14 @@
   body:has(#order-toast:not([hidden])) #install-toast {
     display: none;
   }
+  /* Layar "Pesanan terkirim" tidak punya header, jadi toast bisa lebih ke atas. */
+  body:has(#success) #order-toast {
+    top: calc(0.75rem + env(safe-area-inset-top));
+  }
 </style>
 
 <script>
-  import { buyerOrders, forgetOrder, pushSupported, rememberOrder, subscribeOrder, updateOrder } from "../lib/buyerOrders";
+  import { buyerOrders, forgetOrder, pushSupported, rememberOrder, subscribeOrder } from "../lib/buyerOrders";
 
   type Status = { status: "waiting" | "ready" | "gone"; items?: string };
 
@@ -91,15 +95,13 @@
       );
       results.forEach((r) => r?.status === "gone" && forgetOrder(r.order.token));
       const ready = results.find((r) => r?.status === "ready");
-      // Baca ulang: pembeli bisa saja mengetuk "Nanti" selagi permintaan berjalan.
+      // Baca ulang: notifikasi bisa saja baru diaktifkan selagi permintaan berjalan.
       const fresh = buyerOrders();
       const canAsk = pushSupported() && Notification.permission !== "denied";
       const inactive = results.flatMap((r) => (r?.status === "waiting" && canAsk ? fresh.filter((o) => o.token === r.order.token && !o.on) : []));
-      const waiting = inactive.find((o) => !o.later);
       const complete = results.every((r) => r !== null);
       if (inactive.length || complete) offerLink(inactive.at(-1)?.token);
       if (ready) show(ready.order.token, true, ready.items);
-      else if (waiting) show(waiting.token, false);
       // Toast yang dibuka lewat tautan bawah dibiarkan selama pesanannya masih bisa diaktifkan.
       else if (complete && !inactive.some((o) => o.token === current?.token)) hide();
     } finally {
@@ -119,7 +121,6 @@
         setTimeout(() => current?.token === token && !current.ready && hide(), 4000);
       } else {
         text.textContent = "Notifikasi diblokir. Izinkan notifikasi untuk situs ini di pengaturan browser.";
-        updateOrder(token, { later: true });
         offerLink();
         ok.hidden = true;
         later.textContent = "Tutup";
@@ -147,10 +148,11 @@
     }
   }
 
-  later.addEventListener("click", () => {
-    // "Nanti" di layar sukses belum final: diajak sekali lagi setelah layar itu ditutup.
-    if (current && !document.getElementById("success")) updateOrder(current.token, { later: true });
-    hide();
+  later.addEventListener("click", hide);
+  // Layar sukses ditutup: ajakannya ikut hilang (konfirmasi "Notifikasi aktif" dibiarkan menutup sendiri).
+  addEventListener("successclose", () => {
+    if (current && !current.ready && title.textContent !== "Notifikasi aktif") hide();
+    schedule(500);
   });
   ok.addEventListener("click", async () => {
     if (!current) return;
