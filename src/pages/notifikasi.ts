@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { orderPushSubscriptions, sales } from "../db/schema";
 import { getVapidKeys } from "../lib/pushNotify";
@@ -21,7 +21,20 @@ function isPushEndpoint(value: string) {
   }
 }
 
-export const GET: APIRoute = async () => json({ publicKey: (await getVapidKeys(getDb())).publicKey });
+/** Tanpa parameter: kunci publik push. ?pesanan=<token>: status pesanan milik pemegang token. */
+export const GET: APIRoute = async ({ url }) => {
+  const token = url.searchParams.get("pesanan");
+  if (token === null) return json({ publicKey: (await getVapidKeys(getDb())).publicKey });
+  if (!token || token.length > 50) return json({ error: "invalid" }, 400);
+  const rows = await getDb()
+    .select({ name: sales.itemName, qty: sales.qty, readyAt: sales.readyAt })
+    .from(sales)
+    .where(and(eq(sales.notifyToken, token), isNull(sales.cancelledAt)));
+  // Tidak ada baris aktif: pesanan dibatalkan atau dihapus.
+  if (!rows.length) return json({ status: "gone" });
+  if (rows.some((r) => !r.readyAt)) return json({ status: "waiting" });
+  return json({ status: "ready", items: rows.map((r) => `${r.qty}× ${r.name}`).join(", ") });
+};
 
 export const POST: APIRoute = async ({ request }) => {
   const b = (await request.json().catch(() => null)) as

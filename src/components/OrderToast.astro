@@ -1,0 +1,173 @@
+---
+// Toast pesanan untuk pembeli: ajakan mengaktifkan notifikasi (di layar "Pesanan terkirim" dan selama
+// kopinya belum siap), serta kabar "sudah siap" saat halaman dibuka. Didahulukan daripada ajakan pasang aplikasi.
+---
+
+<div
+  id="order-toast"
+  role="region"
+  aria-label="Pesananmu"
+  class="pop fixed inset-x-4 top-[calc(4.5rem+env(safe-area-inset-top))] z-60 mx-auto max-w-md rounded-2xl bg-white p-4 text-sm text-stone-900 shadow-xl ring-1 ring-black/10"
+  hidden
+>
+  <p data-title class="font-semibold"></p>
+  <p data-text class="mt-0.5 text-stone-500" role="status"></p>
+  <div class="mt-3 flex justify-end gap-2">
+    <button type="button" data-later class="btn text-stone-500 hover:bg-black/5 hover:text-stone-900">Nanti</button>
+    <button type="button" data-ok class="btn-primary"></button>
+  </div>
+</div>
+
+<style is:global>
+  body:has(#order-toast:not([hidden])) #install-toast {
+    display: none;
+  }
+</style>
+
+<script>
+  import { buyerOrders, forgetOrder, pushSupported, rememberOrder, subscribeOrder, updateOrder } from "../lib/buyerOrders";
+
+  type Status = { status: "waiting" | "ready" | "gone"; items?: string };
+
+  const box = document.getElementById("order-toast")!;
+  const title = box.querySelector<HTMLElement>("[data-title]")!;
+  const text = box.querySelector<HTMLElement>("[data-text]")!;
+  const later = box.querySelector<HTMLButtonElement>("[data-later]")!;
+  const ok = box.querySelector<HTMLButtonElement>("[data-ok]")!;
+  let current: { token: string; ready: boolean } | null = null;
+  let timer = 0;
+  let checking = false;
+  // Tautan "Aktifkan Notifikasi" di bagian bawah halaman: tetap tersedia walau toast sudah ditutup.
+  const links = document.querySelectorAll<HTMLButtonElement>("[data-notify-open]");
+  let linkToken = "";
+  function offerLink(token = "") {
+    linkToken = token;
+    links.forEach((l) => (l.closest<HTMLElement>("[data-notify-wrap]")!.hidden = !token));
+  }
+  links.forEach((l) => l.addEventListener("click", () => linkToken && show(linkToken, false)));
+
+  function show(token: string, ready: boolean, items = "") {
+    // Jangan menimpa pesan yang sedang dibaca untuk toast yang sama.
+    if (!box.hidden && current?.token === token && current.ready === ready) return;
+    current = { token, ready };
+    title.textContent = ready ? "Kopimu sudah siap ☕" : "Mau dikabari saat kopimu siap?";
+    text.textContent = ready ? `Silakan ambil: ${items}` : "Aktifkan notifikasi, kami kabari begitu pesananmu jadi.";
+    later.hidden = ready;
+    later.textContent = "Nanti";
+    ok.textContent = ready ? "Oke" : "Aktifkan";
+    ok.hidden = false;
+    box.hidden = false;
+  }
+  function hide() {
+    box.hidden = true;
+    current = null;
+  }
+
+  function schedule(ms: number) {
+    clearTimeout(timer);
+    timer = window.setTimeout(check, ms);
+  }
+
+  async function check() {
+    if (checking || document.hidden) return;
+    const orders = buyerOrders();
+    if (!orders.length) {
+      offerLink();
+      return hide();
+    }
+    // Layar "Pesanan terkirim" sudah punya tombolnya sendiri; tunggu sampai ditutup.
+    if (document.getElementById("success")) return schedule(2000);
+    checking = true;
+    try {
+      const results = await Promise.all(
+        orders.map(async (order) => {
+          try {
+            const res = await fetch(`/notifikasi?pesanan=${encodeURIComponent(order.token)}`);
+            return res.ok ? { order, ...((await res.json()) as Status) } : null;
+          } catch {
+            return null; // offline: coba lagi nanti
+          }
+        }),
+      );
+      results.forEach((r) => r?.status === "gone" && forgetOrder(r.order.token));
+      const ready = results.find((r) => r?.status === "ready");
+      // Baca ulang: pembeli bisa saja mengetuk "Nanti" selagi permintaan berjalan.
+      const fresh = buyerOrders();
+      const canAsk = pushSupported() && Notification.permission !== "denied";
+      const inactive = results.flatMap((r) => (r?.status === "waiting" && canAsk ? fresh.filter((o) => o.token === r.order.token && !o.on) : []));
+      const waiting = inactive.find((o) => !o.later);
+      const complete = results.every((r) => r !== null);
+      if (inactive.length || complete) offerLink(inactive.at(-1)?.token);
+      if (ready) show(ready.order.token, true, ready.items);
+      else if (waiting) show(waiting.token, false);
+      // Toast yang dibuka lewat tautan bawah dibiarkan selama pesanannya masih bisa diaktifkan.
+      else if (complete && !inactive.some((o) => o.token === current?.token)) hide();
+    } finally {
+      checking = false;
+      if (buyerOrders().length) schedule(30_000);
+    }
+  }
+
+  async function enable(token: string) {
+    ok.disabled = true;
+    try {
+      if (await subscribeOrder(token)) {
+        offerLink();
+        title.textContent = "Notifikasi aktif";
+        text.textContent = "Siap, kamu akan diberi tahu begitu kopimu jadi.";
+        ok.hidden = later.hidden = true;
+        setTimeout(() => current?.token === token && !current.ready && hide(), 4000);
+      } else {
+        text.textContent = "Notifikasi diblokir. Izinkan notifikasi untuk situs ini di pengaturan browser.";
+        updateOrder(token, { later: true });
+        offerLink();
+        ok.hidden = true;
+        later.textContent = "Tutup";
+      }
+    } catch {
+      text.textContent = "Gagal mengaktifkan notifikasi. Coba lagi.";
+    } finally {
+      ok.disabled = false;
+    }
+  }
+
+  // Layar "Pesanan terkirim": ajak segera setelah pesanan masuk.
+  function offerOnSuccess(token: string) {
+    if (pushSupported()) {
+      if (Notification.permission === "denied") return;
+      show(token, false);
+      // Sudah pernah diizinkan: langsung aktif tanpa perlu diketuk.
+      if (Notification.permission === "granted") void enable(token);
+    } else if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+      // iPhone/iPad hanya mendukung push bila situs dipasang di Layar Utama.
+      show(token, false);
+      text.textContent = "Di iPhone, pasang dulu lewat Safari (Bagikan → Tambah ke Layar Utama), lalu pesan dari ikon itu.";
+      ok.hidden = true;
+      later.textContent = "Tutup";
+    }
+  }
+
+  later.addEventListener("click", () => {
+    // "Nanti" di layar sukses belum final: diajak sekali lagi setelah layar itu ditutup.
+    if (current && !document.getElementById("success")) updateOrder(current.token, { later: true });
+    hide();
+  });
+  ok.addEventListener("click", async () => {
+    if (!current) return;
+    const { token, ready } = current;
+    if (ready) {
+      forgetOrder(token);
+      hide();
+      return schedule(500);
+    }
+    await enable(token);
+  });
+
+  document.addEventListener("visibilitychange", () => !document.hidden && schedule(300));
+  const token = document.getElementById("success")?.dataset.token;
+  if (token) {
+    rememberOrder(token);
+    setTimeout(() => offerOnSuccess(token), 500);
+  }
+  schedule(1200);
+</script>
