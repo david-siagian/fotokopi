@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupOrderCardItems } from "../src/lib/orderCardItems.ts";
+import { groupOrderCardItems, orderCardCupLabels } from "../src/lib/orderCardItems.ts";
 
 const sale = (id, fields = {}) => ({
   id,
@@ -47,5 +47,13 @@ test("keeps menu, variant and add-on differences, including explicit standard va
       ["Es Kopi Josjis", "No sugar", ["Almond milk"], 1],
       ["Americano", null, [], 1],
     ],
+  );
+});
+
+test("numbers individual cups and consecutive ranges within the same checklist", () => {
+  assert.deepEqual(orderCardCupLabels([sale(1), sale(2)]), ["Gelas 1", "Gelas 2"]);
+  assert.deepEqual(
+    orderCardCupLabels([sale(1, { qty: 2 }), sale(2), sale(3, { qty: 3 })]),
+    ["Gelas 1–2", "Gelas 3", "Gelas 4–6"],
   );
 });

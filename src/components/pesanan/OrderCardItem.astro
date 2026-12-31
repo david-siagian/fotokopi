@@ -1,7 +1,7 @@
 ---
 import ReadyCheckbox from "./ReadyCheckbox.astro";
 import { number } from "../../lib/format";
-import type { OrderCardItem } from "../../lib/orderCardItems";
+import { orderCardCupLabels, type OrderCardItem } from "../../lib/orderCardItems";
 
 interface Props {
   item: OrderCardItem;
@@ -10,6 +10,7 @@ interface Props {
 const { item, checklist } = Astro.props;
 const first = item.rows[0]!;
 const grouped = checklist && item.rows.length > 1;
+const cupLabels = grouped ? orderCardCupLabels(item.rows) : [];
 const checked = checklist && item.readyQty === item.qty;
 const Wrapper = grouped ? "details" : "div";
 const Row = grouped ? "summary" : checklist ? "label" : "div";
@@ -54,9 +55,9 @@ const Row = grouped ? "summary" : checklist ? "label" : "div";
               <ReadyCheckbox
                 id={row.id}
                 checked={row.readyAt !== null}
-                label={item.name + ", Baris " + (i + 1) + ", " + number(row.qty) + " gelas"}
+                label={`${item.name}, ${cupLabels[i]}`}
               />
-              Baris {i + 1} · {number(row.qty)} gelas
+              {cupLabels[i]}
             </label>
           </li>
         ))}

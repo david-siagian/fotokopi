@@ -1,4 +1,5 @@
 import type { SaleRow } from "../db/queries";
+import { number } from "./format.ts";
 
 type CardRow = Pick<SaleRow, "id" | "itemName" | "variant" | "addons" | "qty" | "readyAt">;
 export type OrderCardItem = {
@@ -23,4 +24,14 @@ export function groupOrderCardItems(rows: readonly CardRow[]): OrderCardItem[] {
     items.set(key, item);
   }
   return [...items.values()].sort((a, b) => b.qty - a.qty);
+}
+
+/** Nomor gelas di dalam satu racikan. Satu centang dapat mencakup beberapa gelas. */
+export function orderCardCupLabels(rows: readonly Pick<CardRow, "qty">[]): string[] {
+  let cups = 0;
+  return rows.map(({ qty }) => {
+    const first = cups + 1;
+    cups += qty;
+    return `Gelas ${number(first)}${first === cups ? "" : `–${number(cups)}`}`;
+  });
 }
